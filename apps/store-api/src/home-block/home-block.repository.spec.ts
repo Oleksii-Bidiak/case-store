@@ -23,6 +23,7 @@ const homeBlock = {
   findMany: jest.fn(),
   findUnique: jest.fn(),
   findUniqueOrThrow: jest.fn(),
+  findFirst: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
   updateMany: jest.fn(),
@@ -182,19 +183,29 @@ describe('HomeBlockRepository (TASK-661)', () => {
     );
   });
 
-  it('replaces the tab list under the page lock, AFTER writing the block row', async () => {
-    homeBlock.findUniqueOrThrow.mockResolvedValue(row);
+  /** TASK-2537: every edit echoes the `updatedAt` its dialog loaded. */
+  const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
-    await repository.update('block', { tabCarouselIds: ['b', 'a'] });
+  it('replaces the tab list under the page lock, AFTER the guarded write of the block row', async () => {
+    homeBlock.findUniqueOrThrow.mockResolvedValue(row);
+    homeBlock.updateMany.mockResolvedValue({ count: 1 });
+
+    await repository.update('block', { tabCarouselIds: ['b', 'a'] }, LOADED_AT);
 
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
       homeBlockTab.deleteMany.mock.invocationCallOrder[0],
     );
-    // The block row first: a block deleted underneath answers P2025 (404), not an FK error.
-    expect(homeBlock.update.mock.invocationCallOrder[0]).toBeLessThan(
+    // The block row first: a block deleted underneath answers 404, not an FK error; and
+    // the row lock the guard takes makes the tab replace atomic with the version check.
+    expect(homeBlock.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
       homeBlockTab.deleteMany.mock.invocationCallOrder[0],
     );
+    expect(homeBlock.updateMany).toHaveBeenCalledWith({
+      where: { id: 'block', updatedAt: new Date(LOADED_AT) },
+      // A tabs-only edit stamps the row, or the tab list would move under the same token.
+      data: expect.objectContaining({ updatedAt: expect.any(Date) }),
+    });
     expect(homeBlockTab.deleteMany).toHaveBeenCalledWith({ where: { homeBlockId: 'block' } });
     expect(homeBlockTab.createMany).toHaveBeenCalledWith({
       data: [
@@ -206,8 +217,9 @@ describe('HomeBlockRepository (TASK-661)', () => {
 
   it('leaves the tabs and the lock alone when the edit does not name them', async () => {
     homeBlock.findUniqueOrThrow.mockResolvedValue(row);
+    homeBlock.updateMany.mockResolvedValue({ count: 1 });
 
-    await repository.update('block', { title: 'Y' });
+    await repository.update('block', { title: 'Y' }, LOADED_AT);
 
     expect(homeBlockTab.deleteMany).not.toHaveBeenCalled();
     expect(tx.$executeRaw).not.toHaveBeenCalled();
@@ -215,19 +227,35 @@ describe('HomeBlockRepository (TASK-661)', () => {
 
   it('never writes null for a field it was handed as null (defence in depth)', async () => {
     homeBlock.findUniqueOrThrow.mockResolvedValue(row);
+    homeBlock.updateMany.mockResolvedValue({ count: 1 });
 
-    await repository.update('block', {
-      title: null,
-      carouselId: null,
-      tabCarouselIds: null,
-    } as unknown as Parameters<HomeBlockRepository['update']>[1]);
+    await repository.update(
+      'block',
+      {
+        title: null,
+        carouselId: null,
+        tabCarouselIds: null,
+      } as unknown as Parameters<HomeBlockRepository['update']>[1],
+      LOADED_AT,
+    );
 
-    expect(homeBlock.update).toHaveBeenCalledWith(
+    expect(homeBlock.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ title: undefined, carouselId: undefined }),
       }),
     );
     expect(homeBlockTab.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stale edit with 409 STALE_WRITE before the tabs are touched (TASK-2537)', async () => {
+    homeBlock.updateMany.mockResolvedValue({ count: 0 });
+    homeBlock.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+    await expect(
+      repository.update('block', { tabCarouselIds: ['a'] }, LOADED_AT),
+    ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
+    expect(homeBlockTab.deleteMany).not.toHaveBeenCalled();
+    expect(homeBlockTab.createMany).not.toHaveBeenCalled();
   });
 
   // W3: delete compacts the page so `position` and the stored order agree.

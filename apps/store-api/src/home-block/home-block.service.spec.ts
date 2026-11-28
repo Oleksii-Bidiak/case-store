@@ -291,13 +291,16 @@ describe('HomeBlockService', () => {
   });
 
   describe('update', () => {
+    /** TASK-2537: every edit echoes the `updatedAt` its dialog loaded. */
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
     it('rejects a field that does not belong to the stored type', async () => {
       repository.findById.mockResolvedValue(record({ type: HomeBlockType.HERO }));
 
-      await expect(service.update('block', { title: 'X' })).rejects.toBeInstanceOf(
+      await expect(service.update('block', { title: 'X' }, LOADED_AT)).rejects.toBeInstanceOf(
         BadRequestException,
       );
-      await expect(service.update('block', { carouselId: 'c' })).rejects.toBeInstanceOf(
+      await expect(service.update('block', { carouselId: 'c' }, LOADED_AT)).rejects.toBeInstanceOf(
         BadRequestException,
       );
       expect(repository.update).not.toHaveBeenCalled();
@@ -309,7 +312,11 @@ describe('HomeBlockService', () => {
       carouselService.findByIds.mockResolvedValue([{ id: 'b' }, { id: 'a' }]);
       repository.update.mockResolvedValue(block);
 
-      await service.update('block', { tabs: ['b', 'a'], status: PublishStatus.PUBLISHED });
+      await service.update(
+        'block',
+        { tabs: ['b', 'a'], status: PublishStatus.PUBLISHED },
+        LOADED_AT,
+      );
 
       expect(repository.update).toHaveBeenCalledWith(
         'block',
@@ -318,13 +325,16 @@ describe('HomeBlockService', () => {
           status: PublishStatus.PUBLISHED,
           publishedAt: at,
         }),
+        LOADED_AT,
       );
       expect(revalidation.revalidate).toHaveBeenCalledWith(target);
     });
 
     it('404s for a missing block', async () => {
       repository.findById.mockResolvedValue(null);
-      await expect(service.update('missing', {})).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.update('missing', {}, LOADED_AT)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
 
     // W1 defence in depth: a null that slipped past the DTO means "leave as is".
@@ -333,17 +343,25 @@ describe('HomeBlockService', () => {
       repository.findById.mockResolvedValue(block);
       repository.update.mockResolvedValue(block);
 
-      await service.update('block', {
-        title: null,
-        tabs: null,
-        status: null,
-      } as unknown as UpdateHomeBlockDto);
+      await service.update(
+        'block',
+        {
+          title: null,
+          tabs: null,
+          status: null,
+        } as unknown as UpdateHomeBlockDto,
+        LOADED_AT,
+      );
 
-      expect(repository.update).toHaveBeenCalledWith('block', {
-        title: undefined,
-        carouselId: undefined,
-        tabCarouselIds: undefined,
-      });
+      expect(repository.update).toHaveBeenCalledWith(
+        'block',
+        {
+          title: undefined,
+          carouselId: undefined,
+          tabCarouselIds: undefined,
+        },
+        LOADED_AT,
+      );
     });
   });
 

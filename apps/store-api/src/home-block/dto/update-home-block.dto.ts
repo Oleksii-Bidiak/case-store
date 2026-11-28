@@ -11,6 +11,7 @@ import {
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 import { MAX_HOME_BLOCK_TABS } from './create-home-block.dto';
 import { HomeBlockPublishFieldsDto, whenSent } from './home-block-publish-fields.dto';
 
@@ -65,4 +66,13 @@ export class UpdateHomeBlockDto extends HomeBlockPublishFieldsDto {
   @ArrayUnique({ message: 'A carousel can be a tab of one block only once' })
   @IsUUID('loose', { each: true, message: 'Each tab must be a carousel UUID' })
   tabs?: string[];
+
+  /**
+   * TASK-2537 / TASK-1906: REQUIRED, unlike every field above — the `updatedAt` the
+   * dialog loaded. Every client of this PUT sends it: the block dialog, the schedule
+   * dialog and «Додати на головну» (which appends a tab). Of two tabs saving one block,
+   * the later save is refused (409 STALE_WRITE) instead of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

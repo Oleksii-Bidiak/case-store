@@ -56,10 +56,17 @@ describe('CreateHomeBlockDto — fields per type (TASK-661)', () => {
   });
 });
 
-const updateErrorsOf = async (body: Record<string, unknown>) =>
+/** TASK-2537: every edit carries the `updatedAt` its dialog loaded. */
+const LOADED_AT = '2026-11-28T10:15:30.123Z';
+
+/** Validate an edit WITHOUT adding the token — what a client that forgets it sends. */
+const rawUpdateErrorsOf = async (body: Record<string, unknown>) =>
   (
     await validate(plainToInstance(UpdateHomeBlockDto, body, { enableImplicitConversion: true }))
   ).map((error) => error.property);
+
+const updateErrorsOf = (body: Record<string, unknown>) =>
+  rawUpdateErrorsOf({ expectedUpdatedAt: LOADED_AT, ...body });
 
 const FUTURE = '2099-01-01T09:00:00.000Z';
 
@@ -135,5 +142,23 @@ describe('CreateHomeBlockDto — null and schedule (TASK-661)', () => {
     expect(await errorsOf({ ...carouselBlock, status: 'DRAFT', scheduledAt: FUTURE })).toContain(
       'scheduledAt',
     );
+  });
+});
+
+/**
+ * TASK-2537 / TASK-1906: the edit carries the `updatedAt` its dialog loaded, and it is
+ * REQUIRED — an optional token would let any client that forgets it overwrite silently.
+ * A missing or malformed one is a 400 naming the field, before the service is reached.
+ */
+describe('UpdateHomeBlockDto — the stale-write token is required (TASK-2537)', () => {
+  it('refuses an edit without expectedUpdatedAt, or with a malformed one', async () => {
+    expect(await rawUpdateErrorsOf({ title: 'Аксесуари' })).toEqual(['expectedUpdatedAt']);
+    expect(await rawUpdateErrorsOf({ title: 'Аксесуари', expectedUpdatedAt: 'yesterday' })).toEqual(
+      ['expectedUpdatedAt'],
+    );
+  });
+
+  it('accepts the updatedAt the read handed out', async () => {
+    expect(await updateErrorsOf({ tabs: [UUID, UUID2] })).toEqual([]);
   });
 });

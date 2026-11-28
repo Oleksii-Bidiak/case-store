@@ -132,8 +132,14 @@ export class HomeBlockService {
   /**
    * Edit a block: title / tabs (TABS), the carousel (CAROUSEL), publish state (any).
    * A field that does not belong to the stored type is a 400 — the type is fixed.
+   * 409 STALE_WRITE when `expectedUpdatedAt` — the `updatedAt` the dialog loaded — is no
+   * longer the block's (TASK-2537, TASK-1906); nothing is written then, tabs included.
    */
-  async update(id: string, dto: UpdateHomeBlockDto): Promise<HomeBlockEntity> {
+  async update(
+    id: string,
+    dto: Omit<UpdateHomeBlockDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<HomeBlockEntity> {
     const block = await this.requireBlock(id);
     this.assertFieldsFitType(block.type, dto);
 
@@ -164,7 +170,7 @@ export class HomeBlockService {
           : resolved.publishedAt;
     }
 
-    const updated = await this.homeBlockRepository.update(id, input);
+    const updated = await this.homeBlockRepository.update(id, input, expectedUpdatedAt);
     if (wasPublished || updated.status === PublishStatus.PUBLISHED) {
       await this.notifyRevalidation();
     }
@@ -241,7 +247,10 @@ export class HomeBlockService {
     return block;
   }
 
-  private assertFieldsFitType(type: HomeBlockType, dto: UpdateHomeBlockDto): void {
+  private assertFieldsFitType(
+    type: HomeBlockType,
+    dto: Omit<UpdateHomeBlockDto, 'expectedUpdatedAt'>,
+  ): void {
     const stray: string[] = [];
     if (dto.carouselId !== undefined && type !== HomeBlockType.CAROUSEL) stray.push('carouselId');
     if (dto.title !== undefined && type !== HomeBlockType.TABS) stray.push('title');
