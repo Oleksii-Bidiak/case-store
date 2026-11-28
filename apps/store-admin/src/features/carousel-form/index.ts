@@ -1,4 +1,9 @@
-export { CarouselForm, flattenCategoryTree } from "./ui/carousel-form";
+export {
+  CarouselForm,
+  flattenCategoryTree,
+  type CarouselFormLock,
+  type CarouselSaveLock,
+} from "./ui/carousel-form";
 export {
   CAROUSEL_TITLE_MAX_LENGTH,
   carouselSchema,
@@ -10,6 +15,7 @@ export {
   type CarouselFormValues,
   type CarouselSourceValue,
   type CarouselStatusValue,
+  type CarouselUpdateFields,
 } from "./model/carousel-schema";
 export {
   placeCarouselSaveError,

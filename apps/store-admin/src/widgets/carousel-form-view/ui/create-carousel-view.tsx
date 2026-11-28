@@ -14,6 +14,7 @@ import {
 } from "@/features/carousel-form";
 import type { CarouselPickedItem } from "@/features/carousel-item-picker";
 import {
+  fetchFreshCarouselItems,
   getAdminCarouselControllerFindAllQueryKey,
   useAdminCarouselControllerCreate,
   useAdminCarouselControllerSetItems,
@@ -32,6 +33,10 @@ import { CarouselHomeRow } from "./carousel-home-row";
  * «Вибрані вручну» — the item list right away, built before the carousel
  * exists. «Створити карусель» creates it, then writes the list to the new id
  * (`PUT /admin/carousels/:id/items`); the list is only a draft until then.
+ *
+ * TASK-2537: that write carries the new list's `expectedVersion`, read with a
+ * GET first — the create does not return it yet (TASK-2668), and a guessed
+ * version would only work until the server's hash changes.
  */
 export function CreateCarouselView() {
   const router = useRouter();
@@ -61,9 +66,10 @@ export function CreateCarouselView() {
 
     if (values.source === "MANUAL" && items.length > 0) {
       try {
+        const fresh = await fetchFreshCarouselItems(queryClient, createdId);
         await setItems.mutateAsync({
           id: createdId,
-          data: itemsPayload(items),
+          data: { ...itemsPayload(items), expectedVersion: fresh.meta.version },
         });
       } catch {
         toast.error(dict.carousels.toastItemsFailed);

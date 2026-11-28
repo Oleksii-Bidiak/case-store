@@ -6,17 +6,18 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";
 import {
+  fetchFreshSearchSynonyms,
   getAdminGetSearchSynonymsQueryKey,
   useAdminUpdateSearchSynonyms,
   type SearchSynonymsEntity,
   type SearchSynonymsSaveResultEntity,
-  type UpdateSearchSynonymsDto,
 } from "@/entities/search-synonyms";
 import { Button, FormActionsBar, Input, useConfirmDialog } from "@/shared/ui";
 import { RowActionsMenu } from "@/shared/ui/data-registry";
 import { toast } from "@/shared/ui/toast";
 import { apiErrorMessage, apiErrorStatus, cn } from "@/shared/lib";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import { dict } from "@/shared/config";
 import {
   SYNONYMS_SERVER_MESSAGES,
@@ -26,6 +27,7 @@ import {
   synonymsServerFieldMap,
   type SearchSynonymsFormInput,
   type SearchSynonymsFormValues,
+  type SearchSynonymsUpdateFields,
 } from "../model/search-synonyms-schema";
 
 const d = dict.searchSynonyms;
@@ -98,6 +100,13 @@ function changedGroups(
  *
  * The search text, «показати всі» and which cards are open are view state, not
  * form state: none of them is seeded from the server, so none needs a guard.
+ *
+ * A COLLEAGUE SAVED FIRST (TASK-2537). The save carries the list's `version`
+ * the draft started from as `expectedVersion`; a save in another tab in
+ * between is a 409 and the panel in the bar. For the same all-or-nothing
+ * reason, «Залишити мої зміни» keeps the operator's WHOLE list and only moves
+ * the version — the next «Зберегти» replaces the colleague's list with it (the
+ * hint under the panel says so). «Перечитати» shows the colleague's list.
  */
 export function SearchSynonymsForm({ settings }: SearchSynonymsFormProps) {
   const queryClient = useQueryClient();
@@ -148,27 +157,53 @@ export function SearchSynonymsForm({ settings }: SearchSynonymsFormProps) {
   const update = useAdminUpdateSearchSynonyms();
 
   const resetTo = (values: SearchSynonymsFormInput) => {
-    reset(values);
+    reset(values, { keepDirtyValues: false });
     setEditing(new Set());
   };
 
-  const save = (body: UpdateSearchSynonymsDto, restoring: boolean) => {
+  // TASK-2537: the version the operator started editing the list from. The
+  // pristine-only re-seed above leaves a dirty list alone when the fresh one
+  // lands, so «Залишити мої зміни» keeps it whole and only takes the version.
+  const stale = useStaleWriteGuard<SearchSynonymsFormInput>({
+    isDirty,
+    current: settings.version,
+    fetchFresh: async () => {
+      const fresh = await fetchFreshSearchSynonyms(queryClient);
+      return {
+        version: fresh.version,
+        values: mapSynonymsToFormValues(fresh),
+      };
+    },
+    resetTo: (fresh) => {
+      if (fresh.values) resetTo(fresh.values);
+    },
+  });
+
+  const save = (body: SearchSynonymsUpdateFields, restoring: boolean) => {
     // The rows as typed — what a server refusal's group index is mapped onto.
     const rows = getValues("groups");
     update.mutate(
-      { data: body },
+      { data: { ...body, expectedVersion: stale.token } },
       {
         onSuccess: (res) => {
           const saved: SearchSynonymsSaveResultEntity = res.data;
           resetTo(mapSynonymsToFormValues(saved));
+          // The echoed version goes into the cache the token is read from —
+          // the next edit must not start from the version this save replaced.
           queryClient.setQueryData(getAdminGetSearchSynonymsQueryKey(), {
-            data: { groups: saved.groups, isDefault: saved.isDefault },
+            data: {
+              groups: saved.groups,
+              isDefault: saved.isDefault,
+              version: saved.version,
+            },
           });
           // A save the engine did not take is still a save; the explanation
           // stays on screen (below) instead of fading with the toast.
           toast.success(restoring ? d.toastRestored : d.toastSaved);
         },
         onError: (error) => {
+          // A colleague saved the list first: the panel in the bar.
+          if (stale.onSaveError(error)) return;
           // TASK-1984 Rule 6b: a refused group lands under its own row; only
           // what no row takes (or a non-400) is a toast.
           if (!restoring && apiErrorStatus(error) === 400) {
@@ -461,6 +496,10 @@ export function SearchSynonymsForm({ settings }: SearchSynonymsFormProps) {
 
       <p className="text-sm text-muted-foreground">{d.reindexNote}</p>
 
+      {stale.conflict ? (
+        <p className="text-sm text-muted-foreground">{d.staleKeepMineHint}</p>
+      ) : null}
+
       {update.data?.data.appliedToSearch === false && (
         <p
           role="status"
@@ -480,8 +519,9 @@ export function SearchSynonymsForm({ settings }: SearchSynonymsFormProps) {
         saveLabel={update.isPending ? d.saving : d.submit}
         isSaving={update.isPending}
         // TASK-2538: a menu link or closing the tab asks before dropping the
-        // edited list (its stale-write token comes with the content forms).
+        // edited list.
         guardUnsaved
+        conflict={stale.panel}
       />
       {confirmDialog}
     </form>

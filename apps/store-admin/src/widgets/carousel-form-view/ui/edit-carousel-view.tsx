@@ -9,9 +9,11 @@ import {
   CarouselForm,
   carouselFormValuesToUpdateDto,
   type CarouselFormInput,
+  type CarouselFormLock,
   placeCarouselSaveError,
   type CarouselFormSetError,
   type CarouselFormValues,
+  type CarouselSaveLock,
 } from "@/features/carousel-form";
 import type { CarouselPickedItem } from "@/features/carousel-item-picker";
 import {
@@ -24,6 +26,8 @@ import {
   useAdminCarouselControllerSetItems,
   useAdminCarouselControllerUpdate,
   DuplicateCarouselItemsError,
+  fetchFreshCarousel,
+  fetchFreshCarouselItems,
   useDuplicateCarousel,
   type CarouselEntity,
 } from "@/entities/carousel";
@@ -33,6 +37,7 @@ import { Badge, RowActionsMenu, useConfirmDialog } from "@/shared/ui";
 import { dict } from "@/shared/config";
 import { refusalMessage } from "@/shared/lib/refusal-message";
 import { formatDate, toKyivDateTimeLocal } from "@/shared/lib";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import { CarouselFormSkeleton } from "./carousel-form-skeleton";
 import {
   AutoSourcePanel,
@@ -60,6 +65,15 @@ interface EditCarouselViewProps {
  * The draft is an OVERLAY, not a seeded copy (forms.md): `null` means «the
  * saved list», so a background refetch shows through until the operator
  * touches the list, and «Скасувати зміни» is simply `null` again.
+ *
+ * ── A colleague saved first (TASK-2537) ─────────────────────────────────────
+ * Two writes, two tokens: the carousel goes with its `updatedAt` (`lock`, the
+ * panel in the bar), the item list with its own `meta.version` (the panel
+ * above the list). Neither write moves the other's token, so the one
+ * «Зберегти» never refuses its own second step; each answer goes straight
+ * into its cache, so the next save does not send the version it replaced.
+ * «Залишити мої зміни» on the list keeps the operator's whole list — the list
+ * is one value, there is no per-product merge.
  */
 export function EditCarouselView({ carouselId }: EditCarouselViewProps) {
   const router = useRouter();
@@ -96,6 +110,33 @@ export function EditCarouselView({ carouselId }: EditCarouselViewProps) {
   const itemsDirty =
     draftItems !== null && !sameItemOrder(draftItems, savedItems);
 
+  // TASK-2537: the item list's own version, held from the first edit of it.
+  const itemsStale = useStaleWriteGuard({
+    isDirty: itemsDirty,
+    current: itemsQuery.data?.meta?.version ?? "",
+    fetchFresh: async () => {
+      const fresh = await fetchFreshCarouselItems(queryClient, carouselId);
+      return { version: fresh.meta.version };
+    },
+    // The fetch put the colleague's list into the cache: «the saved list».
+    resetTo: () => setDraftItems(null),
+  });
+
+  // TASK-2537: the version the carousel's own fields are judged against, and
+  // the way back to the server's one when a colleague saved first.
+  const lock: CarouselFormLock | undefined = carousel
+    ? {
+        current: carousel.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshCarousel(queryClient, carouselId);
+          return {
+            version: fresh.updatedAt,
+            values: mapCarouselToFormValues(fresh),
+          };
+        },
+      }
+    : undefined;
+
   const invalidate = () => {
     void queryClient.invalidateQueries({
       queryKey: getAdminCarouselControllerFindAllQueryKey(),
@@ -111,31 +152,53 @@ export function EditCarouselView({ carouselId }: EditCarouselViewProps) {
   const handleSubmit = async (
     values: CarouselFormValues,
     setError: CarouselFormSetError,
-  ) => {
+    save: CarouselSaveLock,
+  ): Promise<boolean> => {
     try {
-      await update.mutateAsync({
+      const response = await update.mutateAsync({
         id: carouselId,
-        data: carouselFormValuesToUpdateDto(values),
+        data: {
+          ...carouselFormValuesToUpdateDto(values),
+          expectedUpdatedAt: save.expectedUpdatedAt,
+        },
       });
+      // The new `updatedAt` into the cache the token is read from: the form
+      // turns pristine once this resolves, and its next edit must not start
+      // from the version this save just replaced.
+      queryClient.setQueryData(
+        getAdminCarouselControllerFindByIdQueryKey(carouselId),
+        response,
+      );
     } catch (error) {
+      // A colleague saved first: the panel in the bar — checked before any
+      // field mapping, which shares the status.
+      if (save.onSaveError(error)) return false;
       // TASK-1984 Rule 6b: a refused field lands under it; anything else is a
       // toast in the server's words.
       if (!placeCarouselSaveError(error, setError)) {
         toast.error(refusalMessage(error) ?? d.toastUpdateFailed);
       }
-      return;
+      return false;
     }
 
     if (values.source === "MANUAL" && itemsDirty) {
       try {
-        await setItems.mutateAsync({
+        const response = await setItems.mutateAsync({
           id: carouselId,
-          data: itemsPayload(items),
+          data: { ...itemsPayload(items), expectedVersion: itemsStale.token },
         });
-      } catch {
+        // The echoed version, into the cache the list's token is read from.
+        queryClient.setQueryData(
+          getAdminCarouselControllerGetItemsQueryKey(carouselId),
+          response,
+        );
+      } catch (error) {
+        // A colleague changed the list: its panel above the list says so.
+        // The carousel DID save — its form takes the new baseline.
+        if (itemsStale.onSaveError(error)) return true;
         invalidate();
         toast.error(d.toastItemsFailed);
-        return;
+        return true;
       }
     }
 
@@ -143,6 +206,7 @@ export function EditCarouselView({ carouselId }: EditCarouselViewProps) {
     setDraftItems(null);
     toast.success(d.toastUpdated);
     router.push("/carousels");
+    return true;
   };
 
   const handleDuplicate = async (source: CarouselEntity) => {
@@ -244,6 +308,7 @@ export function EditCarouselView({ carouselId }: EditCarouselViewProps) {
         <CarouselForm
           id={carouselId}
           defaultValues={mapCarouselToFormValues(carousel)}
+          lock={lock}
           onSubmit={handleSubmit}
           isPending={update.isPending || setItems.isPending}
           submitLabel={dict.common.save}
@@ -257,6 +322,7 @@ export function EditCarouselView({ carouselId }: EditCarouselViewProps) {
                 onChange={setDraftItems}
                 isLoading={itemsQuery.isLoading}
                 isError={itemsQuery.isError}
+                conflict={itemsStale.panel}
               />
             ) : (
               <AutoSourcePanel source={source} saved={carousel} />

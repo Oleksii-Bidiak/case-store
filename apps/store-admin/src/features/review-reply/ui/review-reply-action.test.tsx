@@ -10,9 +10,25 @@ import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { PERM } from "@/entities/permission";
 import type { AdminReviewEntity } from "@/entities/review";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
+import { toast } from "@/shared/ui/toast";
 import { ReviewReplyAction, ReviewReplyDialog } from "./review-reply-action";
 
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  usePathname: () => "/reviews",
+}));
+
+jest.mock("@/shared/ui/toast", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
+
+beforeEach(() => (toast.error as jest.Mock).mockClear());
+
 const d = dict.reviews;
+
+/** A reply version as the API spells it: 64 hex characters (TASK-2537). */
+const version = (digit: string) => digit.repeat(64);
 
 function makeReview(overrides: Partial<AdminReviewEntity> = {}) {
   return {
@@ -25,6 +41,7 @@ function makeReview(overrides: Partial<AdminReviewEntity> = {}) {
     textStatus: "APPROVED",
     ratingVisible: true,
     reply: null,
+    replyVersion: version("0"),
     createdAt: "2026-06-01T10:00:00.000Z",
     userEmail: "olena@example.com",
     productName: "iPhone 15 Pro Case",
@@ -70,7 +87,11 @@ describe("ReviewReplyAction (TASK-446)", () => {
           const payload = (await request.json()) as { body: string };
           posted = { id: params.id as string, body: payload.body };
           return HttpResponse.json({
-            data: { body: payload.body, createdAt: "2026-06-02T10:00:00.000Z" },
+            data: {
+              body: payload.body,
+              createdAt: "2026-06-02T10:00:00.000Z",
+              version: version("1"),
+            },
           });
         },
       ),
@@ -205,7 +226,11 @@ describe("ReviewReplyAction (TASK-446)", () => {
       http.post("*/api/admin/reviews/:id/reply", () => {
         posted = true;
         return HttpResponse.json({
-          data: { body: "", createdAt: "2026-06-02T10:00:00.000Z" },
+          data: {
+            body: "",
+            createdAt: "2026-06-02T10:00:00.000Z",
+            version: version("1"),
+          },
         });
       }),
     );
@@ -315,7 +340,11 @@ describe("ReviewReplyDialog (wave 198)", () => {
       http.post("*/api/admin/reviews/:id/reply", async ({ request }) => {
         const payload = (await request.json()) as { body: string };
         return HttpResponse.json({
-          data: { body: payload.body, createdAt: "2026-06-02T10:00:00.000Z" },
+          data: {
+            body: payload.body,
+            createdAt: "2026-06-02T10:00:00.000Z",
+            version: version("1"),
+          },
         });
       }),
     );
@@ -339,5 +368,209 @@ describe("ReviewReplyDialog (wave 198)", () => {
     );
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("ReviewReplyDialog — a colleague answered first (TASK-2537, TASK-2538)", () => {
+  const c = dict.canon;
+  const LOADED = makeReview();
+  const THEIRS = "Відповідь колеги";
+
+  /**
+   * The row stays the one the dialog opened with; the server moved on. The
+   * moderation list (the only admin read of a review) serves `served.current`;
+   * a reply with an old version is a 409.
+   */
+  function enforcingServer() {
+    const served = { current: LOADED };
+    const posts: Array<{ body: string; expectedReplyVersion?: string }> = [];
+    let n = 0;
+    server.use(
+      http.get("*/api/admin/reviews", () =>
+        HttpResponse.json({
+          data: [served.current],
+          meta: { total: 1, page: 1, limit: 100, totalPages: 1 },
+        }),
+      ),
+      http.post("*/api/admin/reviews/:id/reply", async ({ request }) => {
+        const body = (await request.json()) as {
+          body: string;
+          expectedReplyVersion?: string;
+        };
+        posts.push(body);
+        if (body.expectedReplyVersion !== served.current.replyVersion) {
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        const reply = {
+          body: body.body,
+          createdAt: "2026-06-03T10:00:00.000Z",
+        };
+        served.current = {
+          ...served.current,
+          reply,
+          replyVersion: version(String(++n)),
+        };
+        return HttpResponse.json({
+          data: { ...reply, version: served.current.replyVersion },
+        });
+      }),
+    );
+    return {
+      posts,
+      served,
+      colleague: () => {
+        served.current = {
+          ...LOADED,
+          reply: { body: THEIRS, createdAt: "2026-06-02T10:00:00.000Z" },
+          replyVersion: version("c"),
+        };
+      },
+    };
+  }
+
+  function renderGuarded(onOpenChange = jest.fn()) {
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <WithAuth isOwner={false} permissions={[PERM.reviewsWrite]}>
+          <ReviewReplyDialog review={LOADED} open onOpenChange={onOpenChange} />
+        </WithAuth>
+      </UnsavedChangesProvider>,
+    );
+    return onOpenChange;
+  }
+
+  const field = () => screen.getByLabelText(d.replyLabel);
+
+  async function typeAndSave(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(await screen.findByLabelText(d.replyLabel), "Дякуємо!");
+    await user.click(screen.getByRole("button", { name: d.replySubmit }));
+  }
+
+  it("refuses to overwrite the colleague's answer: the panel, the draft kept", async () => {
+    const user = userEvent.setup();
+    const { posts, colleague } = enforcingServer();
+    const onOpenChange = renderGuarded();
+    colleague();
+    await typeAndSave(user);
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(posts[0]).toEqual({
+      body: "Дякуємо!",
+      expectedReplyVersion: LOADED.replyVersion,
+    });
+    expect(field()).toHaveValue("Дякуємо!");
+    expect(screen.getByRole("button", { name: d.replySubmit })).toBeDisabled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("«Перечитати» shows the colleague's answer", async () => {
+    const user = userEvent.setup();
+    const { colleague } = enforcingServer();
+    renderGuarded();
+    colleague();
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(field()).toHaveValue(THEIRS));
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+    // Their answer is live now: saving would replace it, and the dialog says so.
+    expect(screen.getByText(d.replyReplaceNote)).toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» keeps the draft, warns, and replaces deliberately", async () => {
+    const user = userEvent.setup();
+    const { posts, colleague } = enforcingServer();
+    const onOpenChange = renderGuarded();
+    colleague();
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(field()).toHaveValue("Дякуємо!");
+    expect(screen.getByText(d.replyReplaceNote)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: d.replySubmit }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(posts[1]).toEqual({
+      body: "Дякуємо!",
+      expectedReplyVersion: version("c"),
+    });
+  });
+
+  it("closing over a draft asks; a clean dialog closes at once", async () => {
+    const user = userEvent.setup();
+    enforcingServer();
+    const onOpenChange = renderGuarded();
+
+    await screen.findByLabelText(d.replyLabel);
+    await user.click(screen.getByRole("button", { name: dict.common.cancel }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    onOpenChange.mockClear();
+
+    await user.type(field(), "Чернетка");
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReviewReplyAction — a correction right after a save (TASK-2537)", () => {
+  it("the second answer carries the version the first one produced", async () => {
+    const user = userEvent.setup();
+    const posts: Array<{ expectedReplyVersion?: string }> = [];
+    let current = version("0");
+    let n = 0;
+    server.use(
+      http.post("*/api/admin/reviews/:id/reply", async ({ request }) => {
+        const body = (await request.json()) as {
+          body: string;
+          expectedReplyVersion?: string;
+        };
+        posts.push(body);
+        if (body.expectedReplyVersion !== current) {
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        current = version(String(++n));
+        return HttpResponse.json({
+          data: {
+            body: body.body,
+            createdAt: "2026-06-03T10:00:00.000Z",
+            version: current,
+          },
+        });
+      }),
+    );
+    // The row is never refetched here: the version must come from the save.
+    renderAction(makeReview());
+
+    await user.click(screen.getByRole("button", { name: d.replyAction }));
+    await user.type(await screen.findByLabelText(d.replyLabel), "Дякуємо!");
+    await user.click(screen.getByRole("button", { name: d.replySubmit }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: d.replyAction }));
+    await user.type(await screen.findByLabelText(d.replyLabel), " Ще раз");
+    await user.click(screen.getByRole("button", { name: d.replySubmit }));
+
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1].expectedReplyVersion).toBe(version("1"));
+    expect(
+      screen.queryByText(dict.canon.staleWriteTitle),
+    ).not.toBeInTheDocument();
   });
 });

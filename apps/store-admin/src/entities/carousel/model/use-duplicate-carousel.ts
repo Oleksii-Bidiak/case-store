@@ -3,13 +3,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getAdminCarouselControllerFindAllQueryKey,
-  getAdminCarouselControllerGetItemsQueryOptions,
   useAdminCarouselControllerCreate,
   useAdminCarouselControllerSetItems,
   type CarouselEntity,
   type CreateCarouselDto,
 } from "@/shared/api";
 import { dict } from "@/shared/config";
+import { fetchFreshCarouselItems } from "../lib/fetch-fresh-carousel";
 
 /** `CreateCarouselDto.title` — `@MaxLength(255)` in the API. */
 const CAROUSEL_TITLE_MAX = 255;
@@ -55,6 +55,9 @@ export function duplicateCarouselPayload(
  * «Вибрані вручну» carousel — give it the same hand-picked list in the same
  * order (`PUT /admin/carousels/:id/items`). Resolves with the copy's id; a
  * failure after the copy exists rejects with `DuplicateCarouselItemsError`.
+ *
+ * TASK-2537: the list write carries the COPY's list version, read with a GET
+ * first — the create does not return it yet (TASK-2668).
  */
 export function useDuplicateCarousel() {
   const queryClient = useQueryClient();
@@ -72,11 +75,10 @@ export function useDuplicateCarousel() {
       });
     if (carousel.source === "MANUAL") {
       try {
-        const items = await queryClient.fetchQuery(
-          getAdminCarouselControllerGetItemsQueryOptions(carousel.id),
-        );
+        const items = await fetchFreshCarouselItems(queryClient, carousel.id);
         const list = items.data ?? [];
         if (list.length > 0) {
+          const copyItems = await fetchFreshCarouselItems(queryClient, copyId);
           await setItems.mutateAsync({
             id: copyId,
             data: {
@@ -84,6 +86,7 @@ export function useDuplicateCarousel() {
                 productId: item.productId,
                 sortOrder: index,
               })),
+              expectedVersion: copyItems.meta.version,
             },
           });
         }

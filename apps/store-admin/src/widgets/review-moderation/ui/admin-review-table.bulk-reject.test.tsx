@@ -44,6 +44,7 @@ function makeReviewRow() {
     hiddenReason: null,
     createdIp: null,
     reply: null,
+    replyVersion: "0".repeat(64),
     createdAt: "2026-06-01T10:00:00.000Z",
     userEmail: "olena@example.com",
     productName: "iPhone 15 Pro Case",

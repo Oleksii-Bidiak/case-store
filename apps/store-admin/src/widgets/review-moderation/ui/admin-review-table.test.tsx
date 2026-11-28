@@ -62,6 +62,8 @@ function makeReviewRow(overrides: Record<string, unknown> = {}) {
     hiddenReason: null as string | null,
     createdIp: null as string | null,
     reply: null as { body: string; createdAt: string } | null,
+    // TASK-2537: the reply's own lock token.
+    replyVersion: "0".repeat(64),
     createdAt: "2026-06-01T10:00:00.000Z",
     userEmail: "olena@example.com",
     productName: "iPhone 15 Pro Case",

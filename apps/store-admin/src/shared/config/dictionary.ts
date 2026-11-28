@@ -4519,6 +4519,9 @@ export const dict = {
     sourceForm: "форма на сайті",
     noteHidden: "клієнт не бачить",
     noteHint: "Бачить лише команда. Клієнту не надсилається.",
+    // TASK-2537: a status change from the list refused as stale (409).
+    rowStatusStale:
+      "Звернення щойно змінив інший співробітник — список оновлено",
   },
 
   orderStatus: {
@@ -7818,6 +7821,9 @@ export const dict = {
       changed > 0
         ? `синоніми (${countLabel(changed, ["група", "групи", "груп"])})`
         : "синоніми",
+    // TASK-2537: the list is saved whole, so «keep mine» is not a merge.
+    staleKeepMineHint:
+      "«Залишити мої зміни» збереже ваш список цілком — замість списку колеги, без злиття груп.",
   },
 
   // --- Канон примітивів (хвиля 198) -------------------------------------------

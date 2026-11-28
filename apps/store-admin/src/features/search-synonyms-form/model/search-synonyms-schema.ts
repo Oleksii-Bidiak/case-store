@@ -8,6 +8,15 @@ import { dict } from "@/shared/config";
 const e = dict.searchSynonyms.errors;
 
 /**
+ * The PUT body without its lock token: the form adds `expectedVersion` from
+ * its stale-write guard (TASK-2537).
+ */
+export type SearchSynonymsUpdateFields = Omit<
+  UpdateSearchSynonymsDto,
+  "expectedVersion"
+>;
+
+/**
  * Limits — mirror of the API's `update-search-synonyms.dto.ts`. Keep them in
  * step: a looser form only earns the operator a generic 400 instead of a hint
  * under the row.
@@ -70,7 +79,7 @@ export const searchSynonymsSchema = z
       .array(groupSchema)
       .max(SYNONYM_GROUPS_MAX, e.tooManyGroups(SYNONYM_GROUPS_MAX)),
   })
-  .transform((values): UpdateSearchSynonymsDto => ({
+  .transform((values): SearchSynonymsUpdateFields => ({
     groups: values.groups
       .map((group) => ({ terms: parseSynonymTerms(group.terms) }))
       .filter((group) => group.terms.length > 0),

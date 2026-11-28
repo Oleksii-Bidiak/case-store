@@ -12,6 +12,9 @@ export {
   getAdminGetSearchSynonymsQueryKey,
 } from "@/shared/api";
 
+// TASK-2537 — the list past the cache, for a save refused as stale.
+export { fetchFreshSearchSynonyms } from "./lib/fetch-fresh-search-synonyms";
+
 export type {
   SearchSynonymsEntity,
   SearchSynonymGroupEntity,

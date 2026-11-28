@@ -142,10 +142,16 @@ export function carouselFormValuesToCreateDto(
 }
 
 /**
+ * The update payload without its lock token: the page adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type CarouselUpdateFields = Omit<UpdateCarouselDto, "expectedUpdatedAt">;
+
+/**
  * Update payload mirrors the create mapper — all fields are optional on the DTO.
  */
 export function carouselFormValuesToUpdateDto(
   values: CarouselFormValues,
-): UpdateCarouselDto {
+): CarouselUpdateFields {
   return carouselFormValuesToCreateDto(values);
 }

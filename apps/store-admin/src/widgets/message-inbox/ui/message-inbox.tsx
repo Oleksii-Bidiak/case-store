@@ -20,7 +20,12 @@ import { useMessageBulkStatus } from "@/features/message-bulk-status";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { useTableSort } from "@/shared/lib/use-table-sort";
 import { OPERATIONAL_LIST_QUERY } from "@/shared/lib/query-freshness";
-import { countLabel, formatDate, formatTime } from "@/shared/lib";
+import {
+  countLabel,
+  formatDate,
+  formatTime,
+  isStaleWriteError,
+} from "@/shared/lib";
 import { cn } from "@/shared/lib/utils";
 import { toast } from "@/shared/ui/toast";
 import {
@@ -410,7 +415,13 @@ function MessageInboxView() {
     next: UpdateContactMessageDtoStatus,
   ) =>
     update.mutate(
-      { id: message.id, data: { status: next } },
+      // TASK-2537: the row's `updatedAt` — a status change from the list
+      // holds no draft, so a colleague's save in between is a toast and a
+      // re-read list, not a panel.
+      {
+        id: message.id,
+        data: { status: next, expectedUpdatedAt: message.updatedAt },
+      },
       {
         onSuccess: () => {
           void queryClient.invalidateQueries({
@@ -421,7 +432,16 @@ function MessageInboxView() {
           });
           toast.success(d.updateSuccess);
         },
-        onError: () => toast.error(d.updateError),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void queryClient.invalidateQueries({
+              queryKey: getAdminContactListQueryKey(),
+            });
+            toast.error(d.rowStatusStale);
+            return;
+          }
+          toast.error(d.updateError);
+        },
       },
     );
 

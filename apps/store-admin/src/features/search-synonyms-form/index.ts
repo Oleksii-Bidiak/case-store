@@ -5,4 +5,5 @@ export {
   parseSynonymTerms,
   type SearchSynonymsFormInput,
   type SearchSynonymsFormValues,
+  type SearchSynonymsUpdateFields,
 } from "./model/search-synonyms-schema";

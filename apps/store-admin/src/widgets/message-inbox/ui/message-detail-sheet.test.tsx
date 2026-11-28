@@ -11,7 +11,20 @@ import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { PERM } from "@/entities/permission";
 import { dict } from "@/shared/config";
 import type { ContactMessageEntity } from "@/entities/contact";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
+import { toast } from "@/shared/ui/toast";
 import { MessageDetailSheet } from "./message-detail-sheet";
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  usePathname: () => "/messages",
+}));
+
+jest.mock("@/shared/ui/toast", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
+
+beforeEach(() => (toast.error as jest.Mock).mockClear());
 
 const d = dict.messages;
 
@@ -158,7 +171,10 @@ describe("MessageDetailSheet — status menu (was four buttons)", () => {
     );
 
     await waitFor(() => expect(patched.id).toBe("msg-uuid-1"));
-    expect(patched.body).toEqual({ status: "IN_PROGRESS" });
+    expect(patched.body).toEqual({
+      status: "IN_PROGRESS",
+      expectedUpdatedAt: "2026-07-05T10:00:00.000Z",
+    });
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 });
@@ -181,7 +197,12 @@ describe("MessageDetailSheet — internal note", () => {
     await userEvent.type(note, "Called back");
     await userEvent.click(screen.getByRole("button", { name: d.saveNote }));
 
-    await waitFor(() => expect(patched).toEqual({ adminNote: "Called back" }));
+    await waitFor(() =>
+      expect(patched).toEqual({
+        adminNote: "Called back",
+        expectedUpdatedAt: "2026-07-05T10:00:00.000Z",
+      }),
+    );
   });
 
   // TASK-1984 (Rule 5d): the DTO's 2000 cap, on the textarea itself.
@@ -247,6 +268,186 @@ describe("MessageDetailSheet — view only", () => {
     expect(
       screen.getByText(d.noteHidden, { exact: false }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("MessageDetailSheet — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const c = dict.canon;
+  const LOADED = makeMessage({ adminNote: "Стара" });
+  const FRESH_AT = "2026-07-06T12:00:00.000Z";
+
+  /** GET serves `served.current`; a PATCH with an old token is a 409. */
+  function enforcingServer() {
+    const served = { current: LOADED };
+    const patches: Record<string, unknown>[] = [];
+    let clock = 0;
+    server.use(
+      http.get("*/api/contact/admin/:id", () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+      http.patch("*/api/contact/admin/:id", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        patches.push(body);
+        if (body.expectedUpdatedAt !== served.current.updatedAt) {
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        const { expectedUpdatedAt: _token, ...change } = body;
+        void _token;
+        served.current = {
+          ...served.current,
+          ...(change as Partial<ContactMessageEntity>),
+          updatedAt: new Date(
+            Date.UTC(2026, 6, 7, 0, 0, ++clock),
+          ).toISOString(),
+        };
+        return HttpResponse.json({ data: served.current });
+      }),
+    );
+    return {
+      patches,
+      served,
+      // The colleague took it into work in another tab.
+      colleague: () => {
+        served.current = {
+          ...LOADED,
+          status: "IN_PROGRESS",
+          updatedAt: FRESH_AT,
+        } as ContactMessageEntity;
+      },
+    };
+  }
+
+  function renderGuarded(onOpenChange = jest.fn()) {
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <WithAuth permissions={[PERM.messagesRead, PERM.messagesWrite]}>
+          <MessageDetailSheet
+            message={LOADED}
+            open
+            onOpenChange={onOpenChange}
+          />
+        </WithAuth>
+      </UnsavedChangesProvider>,
+    );
+    return onOpenChange;
+  }
+
+  const note = () => screen.getByLabelText(d.fieldAdminNote);
+
+  async function typeAndSave(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(note(), " — передзвонити");
+    await user.click(screen.getByRole("button", { name: d.saveNote }));
+  }
+
+  it("shows the panel in the sheet and keeps the typed note", async () => {
+    const user = userEvent.setup();
+    const { patches, colleague } = enforcingServer();
+    renderGuarded();
+    colleague();
+    await typeAndSave(user);
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(patches[0]).toMatchObject({ expectedUpdatedAt: LOADED.updatedAt });
+    expect(note()).toHaveValue("Стара — передзвонити");
+    expect(screen.getByRole("button", { name: d.saveNote })).toBeDisabled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("«Перечитати» drops the draft and shows the saved note", async () => {
+    const user = userEvent.setup();
+    const { colleague, served } = enforcingServer();
+    renderGuarded();
+    colleague();
+    served.current = { ...served.current, adminNote: "Колега" };
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(note()).toHaveValue("Колега"));
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the note against the fresh version", async () => {
+    const user = userEvent.setup();
+    const { patches, colleague, served } = enforcingServer();
+    renderGuarded();
+    colleague();
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(note()).toHaveValue("Стара — передзвонити");
+
+    await user.click(screen.getByRole("button", { name: d.saveNote }));
+
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1]).toEqual({
+      adminNote: "Стара — передзвонити",
+      expectedUpdatedAt: FRESH_AT,
+    });
+    // Only the note travelled: the colleague's status stays.
+    await waitFor(() =>
+      expect(served.current).toMatchObject({
+        status: "IN_PROGRESS",
+        adminNote: "Стара — передзвонити",
+      }),
+    );
+  });
+
+  it("a second save of the note after the first does not refuse itself", async () => {
+    const user = userEvent.setup();
+    const { patches } = enforcingServer();
+    renderGuarded();
+
+    await typeAndSave(user);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: d.saveNote })).toBeDisabled(),
+    );
+    await user.type(note(), "!");
+    await user.click(screen.getByRole("button", { name: d.saveNote }));
+
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1].expectedUpdatedAt).not.toBe(LOADED.updatedAt);
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("a status change refused as stale re-reads the list with a toast", async () => {
+    const { colleague } = enforcingServer();
+    const onOpenChange = renderGuarded();
+    colleague();
+
+    await openStatusMenu("NEW");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.markRead }),
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(d.rowStatusStale),
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("closing over an unsaved note asks; a clean sheet closes at once", async () => {
+    const user = userEvent.setup();
+    enforcingServer();
+    const onOpenChange = renderGuarded();
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    onOpenChange.mockClear();
+
+    await user.type(note(), "!");
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });
 

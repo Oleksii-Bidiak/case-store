@@ -11,7 +11,12 @@ import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { PERM } from "@/entities/permission";
 import { countLabel } from "@/shared/lib";
 import { dict } from "@/shared/config";
+import { toast } from "@/shared/ui/toast";
 import { MessageInbox } from "./message-inbox";
+
+jest.mock("@/shared/ui/toast", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
 
 // next/navigation is unavailable under jsdom — mock the router + URL state.
 const mockReplace = jest.fn();
@@ -232,7 +237,10 @@ describe("MessageInbox — rows (MessagesProposal З1)", () => {
     );
 
     await waitFor(() => expect(patched.id).toBe("msg-uuid-1"));
-    expect(patched.body).toEqual({ status: "READ" });
+    expect(patched.body).toEqual({
+      status: "READ",
+      expectedUpdatedAt: "2026-07-05T10:00:00.000Z",
+    });
   });
 
   it("changes the status straight from «⋯» too", async () => {
@@ -253,7 +261,38 @@ describe("MessageInbox — rows (MessagesProposal З1)", () => {
     await userEvent.click(
       await screen.findByRole("menuitem", { name: d.markInProgress }),
     );
-    await waitFor(() => expect(patched).toEqual({ status: "IN_PROGRESS" }));
+    // TASK-2537: with the row's own version.
+    await waitFor(() =>
+      expect(patched).toEqual({
+        status: "IN_PROGRESS",
+        expectedUpdatedAt: "2026-07-05T10:00:00.000Z",
+      }),
+    );
+  });
+
+  it("a status change from «⋯» refused as stale re-reads the list and says so (TASK-2537)", async () => {
+    const params = stubInbox();
+    server.use(
+      http.patch("*/api/contact/admin/:id", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderInbox();
+    await screen.findByText("Ivan Petrenko");
+    const readsBefore = params.length;
+
+    await userEvent.click(rowMenu());
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.markInProgress }),
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(d.rowStatusStale),
+    );
+    await waitFor(() => expect(params.length).toBeGreaterThan(readsBefore));
   });
 
   it("offers «Профіль клієнта» in «⋯» only for a matched sender (TASK-256)", async () => {

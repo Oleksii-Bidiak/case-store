@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ReviewStars,
+  fetchFreshAdminReview,
+  writeAdminReviewIntoLists,
   getAdminReviewControllerListQueryKey,
   useAdminReviewControllerReply,
   type AdminReviewEntity,
@@ -24,12 +26,15 @@ import {
   DialogTitle,
   FieldError,
   Label,
+  StaleWritePanel,
   Textarea,
 } from "@/shared/ui";
 import { toast } from "@/shared/ui/toast";
 import { apiErrorStatus } from "@/shared/lib";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
 import { refusalMessage } from "@/shared/lib/refusal-message";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import {
   REPLY_MAX_LENGTH,
   replySchema,
@@ -110,6 +115,17 @@ export function ReviewReplyAction({
  * edit, not retyping it from memory — and a line of copy says the replacement
  * is coming before the operator commits to it.
  *
+ * ── A colleague answered first (TASK-2537, TASK-2538) ────────────────────────
+ * Because the POST replaces, it carries the row's `replyVersion` the draft
+ * started from as `expectedReplyVersion`: a colleague's answer or correction in
+ * between is a 409 and the panel above the buttons — never a silent overwrite.
+ * «Перечитати» shows their answer; «Залишити мої зміни» keeps the draft and
+ * judges the next save against their version (the replace note then says
+ * theirs will be replaced). The `review` prop is a list row; the version
+ * fetched for the panel, or written by a save, is held here (`fetched`) and
+ * written into the cached lists until they refetch. Esc, the overlay, ✕ and
+ * «Скасувати» ask before dropping a draft.
+ *
  * The seed is `values` + `keepDirtyValues` (forms.md Rule 2a) rather than
  * `useState(prop)` or a `key` remount, because `review` is async server data
  * that refetches UNDER the open dialog: every mutation on this screen
@@ -131,12 +147,29 @@ export function ReviewReplyDialog({
 }: ReviewReplyDialogProps) {
   const { can } = useAuth();
 
+  // A newer copy than the row, held while the row still carries the version
+  // it had when this copy was taken (the list has not refetched yet).
+  const [fetched, setFetched] = useState<{
+    review: AdminReviewEntity;
+    rowVersion: string;
+  } | null>(null);
+  const source =
+    fetched?.review.id === review.id &&
+    fetched.rowVersion === review.replyVersion
+      ? fetched.review
+      : review;
+  const holdFresh = (next: AdminReviewEntity) =>
+    setFetched({ review: next, rowVersion: review.replyVersion });
+
+  const [isDirty, setIsDirty] = useState(false);
+  const guardedOpenChange = useDirtyDialogGuard(open && isDirty, onOpenChange);
+
   if (!can(PERM.reviewsWrite)) {
     return null;
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={guardedOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{d.replyTitle}</DialogTitle>
@@ -149,9 +182,15 @@ export function ReviewReplyDialog({
             component's docblock for why that lifetime is the fix. */}
         {open && (
           <ReplyForm
-            review={review}
-            existing={review.reply?.body ?? ""}
-            onDone={() => onOpenChange(false)}
+            review={source}
+            existing={source.reply?.body ?? ""}
+            onFresh={holdFresh}
+            onDirtyChange={setIsDirty}
+            onCancel={() => guardedOpenChange(false)}
+            onDone={() => {
+              setIsDirty(false);
+              onOpenChange(false);
+            }}
             onReplied={onReplied}
           />
         )}
@@ -181,11 +220,20 @@ export function ReviewReplyDialog({
 function ReplyForm({
   review,
   existing,
+  onFresh,
+  onDirtyChange,
+  onCancel,
   onDone,
   onReplied,
 }: {
   review: AdminReviewEntity;
   existing: string;
+  /** A newer copy of the row — fetched for the panel or written by a save. */
+  onFresh: (next: AdminReviewEntity) => void;
+  onDirtyChange: (dirty: boolean) => void;
+  /** «Скасувати» — the dialog asks first while a draft is held. */
+  onCancel: () => void;
+  /** Saved: close without asking. */
   onDone: () => void;
   onReplied?: () => void;
 }) {
@@ -196,12 +244,35 @@ function ReplyForm({
     register,
     handleSubmit,
     control,
+    reset,
     setError,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = useForm<ReplyFormValues, unknown, ReplyFormOutput>({
     resolver: zodResolver(replySchema),
     values: { body: existing },
     resetOptions: { keepDirtyValues: true },
+  });
+
+  const isDirty = Boolean(dirtyFields.body);
+  useEffect(() => {
+    onDirtyChange(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  // TASK-2537: the reply version the draft started from.
+  const stale = useStaleWriteGuard<ReplyFormValues>({
+    isDirty,
+    current: review.replyVersion,
+    fetchFresh: async () => {
+      const fresh = await fetchFreshAdminReview(queryClient, review);
+      onFresh(fresh);
+      writeAdminReviewIntoLists(queryClient, fresh);
+      return {
+        version: fresh.replyVersion,
+        values: { body: fresh.reply?.body ?? "" },
+      };
+    },
+    resetTo: (fresh) =>
+      reset(fresh.values ?? { body: "" }, { keepDirtyValues: false }),
   });
 
   // `useWatch`, not the `watch()` returned by `useForm`. They subscribe to the
@@ -214,9 +285,21 @@ function ReplyForm({
   // what arrives here is what gets published.
   const onSubmit = ({ body }: ReplyFormOutput) => {
     reply.mutate(
-      { id: review.id, data: { body } },
+      { id: review.id, data: { body, expectedReplyVersion: stale.token } },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          // The version this save produced, into the row (and every cached
+          // list) right away: a quick reopen must not send the replaced one.
+          const saved: AdminReviewEntity = {
+            ...review,
+            reply: {
+              body: response.data.body,
+              createdAt: response.data.createdAt,
+            },
+            replyVersion: response.data.version,
+          };
+          onFresh(saved);
+          writeAdminReviewIntoLists(queryClient, saved);
           // TASK-248 contract: the list carries `reply`, so it must refetch for
           // the row to stop offering a fresh answer; the needs-action payload
           // goes with it because every review write on this screen shares one
@@ -234,6 +317,8 @@ function ReplyForm({
         // TASK-1984 Rule 6b: a refused body is said under the field; anything
         // else is a toast in the server's words.
         onError: (error) => {
+          // A colleague answered first: the panel, never an overwrite.
+          if (stale.onSaveError(error)) return;
           if (apiErrorStatus(error) === 400) {
             const { mapped, unmapped } = applyServerFieldErrors(
               error,
@@ -296,18 +381,20 @@ function ReplyForm({
         </p>
       </div>
 
+      {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
+
       <DialogFooter>
         <Button
           type="button"
           variant="outline"
-          onClick={onDone}
+          onClick={onCancel}
           disabled={reply.isPending}
         >
           {dict.common.cancel}
         </Button>
         {/* Not disabled while empty (TASK-1984): a dead button explained
             nothing; the submit now says what is missing under the field. */}
-        <Button type="submit" disabled={reply.isPending}>
+        <Button type="submit" disabled={reply.isPending || stale.conflict}>
           {reply.isPending && (
             <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
           )}

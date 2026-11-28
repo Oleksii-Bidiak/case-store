@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ExternalLink, Loader2, Trash2 } from "lucide-react";
 import {
+  fetchFreshMediaAsset,
   getMediaControllerFindByIdQueryKey,
   mediaUsageKindLabel,
   useMediaControllerDelete,
@@ -24,9 +25,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  StaleWritePanel,
 } from "@/shared/ui";
 import { toast } from "@/shared/ui/toast";
-import { apiErrorCode } from "@/shared/lib";
+import { apiErrorCode, isStaleWriteError } from "@/shared/lib";
 import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { formatDateTime, formatFileSize } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
@@ -39,6 +41,21 @@ import { MediaTagsField } from "./media-tags-field";
 const t = dict.mediaLibrary;
 
 type SaveField = "alt" | "tags";
+
+/** What the operator has typed into the fields — the PATCH body sans token. */
+type MediaDraft = { alt?: string; tags?: string[] };
+
+/**
+ * A save refused as stale (TASK-2537), stamped with its asset like every other
+ * transient answer here. `draft` is every field value the server has not
+ * taken yet — the fields keep showing it while the panel is open.
+ */
+interface MediaConflict {
+  assetId: string;
+  draft: MediaDraft;
+  busy: "reload" | "keepMine" | null;
+  fetchFailed: boolean;
+}
 
 interface MediaAssetDialogProps {
   /** The asset to show, or `null` when the dialog is closed. */
@@ -72,6 +89,15 @@ interface MediaAssetDialogProps {
  * can attach the picture to a banner in the meantime. A refused delete therefore
  * REFETCHES and turns the usage section into the alert — the list the operator
  * now has to act on, never a bare "не вдалося видалити".
+ *
+ * ── A colleague saved first (TASK-2537) ─────────────────────────────────────
+ * Each autosave carries the asset's `updatedAt` as `expectedUpdatedAt`, read
+ * from the cache AT SEND TIME — every answer is written there, and the saves
+ * run one after another, so two quick commits (alt then tags, two chips) never
+ * refuse each other. A colleague's save in between is a 409: the panel opens,
+ * the fields keep the operator's values, nothing more is sent until they
+ * answer. «Перечитати» shows the asset as it is now; «Залишити мої зміни»
+ * sends the held values again against the fresh version.
  */
 export function MediaAssetDialog({
   assetId,
@@ -101,17 +127,29 @@ export function MediaAssetDialog({
     status: "saving" | "saved" | "error" | "invalid-tags";
   } | null>(null);
 
+  const [conflictState, setConflictState] = useState<MediaConflict | null>(
+    null,
+  );
+  // Read inside the save queue, which runs past the render that queued it.
+  const conflictRef = useRef(conflictState);
+  useEffect(() => {
+    conflictRef.current = conflictState;
+  });
+
   const isConfirmingDelete =
     assetId !== null && confirmingDeleteFor === assetId;
   const hasUsageConflict = assetId !== null && usageConflictFor === assetId;
   const save = saveState?.assetId === assetId ? saveState : null;
+  const conflict = conflictState?.assetId === assetId ? conflictState : null;
 
   // TASK-2538: the fields save themselves, so the only draft this dialog can
-  // lose is a value the server refused or a tag list that did not parse.
-  // While one is on screen, closing (Esc, overlay, ✕, «Закрити») and a menu
-  // link ask first.
+  // lose is a value the server refused, a tag list that did not parse, or the
+  // values a stale 409 held back (TASK-2537). While one is on screen, closing
+  // (Esc, overlay, ✕, «Закрити») and a menu link ask first.
   const hasUnsaved =
-    save?.status === "error" || save?.status === "invalid-tags";
+    save?.status === "error" ||
+    save?.status === "invalid-tags" ||
+    conflict !== null;
   const guardedOpenChange = useDirtyDialogGuard(hasUnsaved, (open) => {
     if (!open) onClose();
   });
@@ -122,32 +160,142 @@ export function MediaAssetDialog({
   const asset = detail.data?.data;
 
   const update = useMediaControllerUpdate();
+  const { mutateAsync: updateAsync } = update;
   const remove = useMediaControllerDelete();
 
-  const persist = (
-    field: SaveField,
-    data: { alt?: string; tags?: string[] },
-  ) => {
+  // The saves run one at a time, so each reads the token its predecessor's
+  // answer wrote into the cache (TASK-2537).
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  // Which panel answer may still land: bumped by every answer and on unmount.
+  const attempt = useRef(0);
+  useEffect(
+    () => () => {
+      attempt.current += 1;
+    },
+    [],
+  );
+
+  /** The `updatedAt` of the asset as the cache holds it now. */
+  const tokenOf = (id: string) =>
+    queryClient.getQueryData<MediaAssetResponseEnvelope>(
+      getMediaControllerFindByIdQueryKey(id),
+    )?.data.updatedAt ?? "";
+
+  /** Open (or extend) the panel with values the server has not taken. */
+  const holdDraft = (id: string, data: MediaDraft) =>
+    setConflictState((prev) => ({
+      assetId: id,
+      draft: { ...(prev?.assetId === id ? prev.draft : {}), ...data },
+      busy: null,
+      fetchFailed: false,
+    }));
+
+  const send = async (id: string, field: SaveField, data: MediaDraft) => {
+    // A conflict opened while this save waited its turn: hold it with the rest.
+    if (conflictRef.current?.assetId === id) {
+      holdDraft(id, data);
+      setSaveState(null);
+      return;
+    }
+    try {
+      const response = await updateAsync({
+        id,
+        data: { ...data, expectedUpdatedAt: tokenOf(id) },
+      });
+      // Write the server's own answer into the cache rather than
+      // invalidating: a refetch racing the operator's next keystroke is
+      // precisely what the field's sync guard then has to survive, and there
+      // is no reason to create that race when the response IS the new row.
+      // It also carries the next save's token.
+      queryClient.setQueryData(
+        getMediaControllerFindByIdQueryKey(id),
+        response,
+      );
+      setSaveState({ assetId: id, field, status: "saved" });
+      onUpdated();
+    } catch (error) {
+      if (isStaleWriteError(error)) {
+        // Set before the next queued save reads it.
+        conflictRef.current = {
+          assetId: id,
+          draft: data,
+          busy: null,
+          fetchFailed: false,
+        };
+        holdDraft(id, data);
+        setSaveState(null);
+        return;
+      }
+      setSaveState({ assetId: id, field, status: "error" });
+    }
+  };
+
+  const persist = (field: SaveField, data: MediaDraft) => {
     if (!assetId) return;
-    setSaveState({ assetId, field, status: "saving" });
-    update.mutate(
-      { id: assetId, data },
-      {
-        onSuccess: (response: MediaAssetResponseEnvelope) => {
-          // Write the server's own answer into the cache rather than
-          // invalidating: a refetch racing the operator's next keystroke is
-          // precisely what the field's sync guard then has to survive, and there
-          // is no reason to create that race when the response IS the new row.
-          queryClient.setQueryData(
-            getMediaControllerFindByIdQueryKey(assetId),
-            response,
-          );
-          setSaveState({ assetId, field, status: "saved" });
-          onUpdated();
-        },
-        onError: () => setSaveState({ assetId, field, status: "error" }),
-      },
-    );
+    const id = assetId;
+    // The panel is open: nothing is sent until the operator answers it.
+    if (conflictRef.current?.assetId === id) {
+      holdDraft(id, data);
+      return;
+    }
+    setSaveState({ assetId: id, field, status: "saving" });
+    queue.current = queue.current.then(() => send(id, field, data));
+  };
+
+  const answerConflict = async (kind: "reload" | "keepMine") => {
+    const held = conflictRef.current;
+    if (!held) return;
+    const id = held.assetId;
+    attempt.current += 1;
+    const mine = attempt.current;
+    setConflictState({ ...held, busy: kind, fetchFailed: false });
+    const fail = () => {
+      if (attempt.current !== mine) return;
+      setConflictState((prev) =>
+        prev ? { ...prev, busy: null, fetchFailed: true } : prev,
+      );
+    };
+    let fresh;
+    try {
+      fresh = await fetchFreshMediaAsset(queryClient, id);
+    } catch {
+      fail();
+      return;
+    }
+    if (attempt.current !== mine) return;
+    if (kind === "reload") {
+      // The fresh asset is in the cache: the fields re-seed from it.
+      conflictRef.current = null;
+      setConflictState(null);
+      onUpdated();
+      return;
+    }
+    // Keep mine: the held values again, judged against the fresh version.
+    const draft = conflictRef.current?.draft ?? held.draft;
+    try {
+      const response = await updateAsync({
+        id,
+        data: { ...draft, expectedUpdatedAt: fresh.updatedAt },
+      });
+      if (attempt.current !== mine) return;
+      queryClient.setQueryData(
+        getMediaControllerFindByIdQueryKey(id),
+        response,
+      );
+      conflictRef.current = null;
+      setConflictState(null);
+      onUpdated();
+    } catch (error) {
+      if (attempt.current !== mine) return;
+      if (isStaleWriteError(error)) {
+        // Another save in between: the panel again, the draft still held.
+        setConflictState((prev) =>
+          prev ? { ...prev, busy: null, fetchFailed: false } : prev,
+        );
+        return;
+      }
+      fail();
+    }
   };
 
   const confirmDelete = () => {
@@ -241,7 +389,9 @@ export function MediaAssetDialog({
                   placeholder={t.altPlaceholder}
                   maxLength={MAX_MEDIA_ALT_LENGTH}
                   disabled={!canWrite}
-                  value={asset.alt ?? ""}
+                  // A held draft (TASK-2537) wins over the cache while the
+                  // panel is open, so a fresh fetch never flashes it away.
+                  value={conflict?.draft.alt ?? asset.alt ?? ""}
                   normalise={(raw) => raw.trim()}
                   onCommit={(next) => persist("alt", { alt: next })}
                   status={statusFor("alt")}
@@ -250,7 +400,7 @@ export function MediaAssetDialog({
                 <MediaTagsField
                   id="media-tags"
                   disabled={!canWrite}
-                  value={asset.tags}
+                  value={conflict?.draft.tags ?? asset.tags}
                   onCommit={(tags) => persist("tags", { tags })}
                   onInvalid={() =>
                     setSaveState({
@@ -261,6 +411,15 @@ export function MediaAssetDialog({
                   }
                   status={statusFor("tags")}
                 />
+
+                {conflict ? (
+                  <StaleWritePanel
+                    busy={conflict.busy}
+                    fetchFailed={conflict.fetchFailed}
+                    onReload={() => void answerConflict("reload")}
+                    onKeepMine={() => void answerConflict("keepMine")}
+                  />
+                ) : null}
 
                 {(save?.status === "error" ||
                   save?.status === "invalid-tags") && (
