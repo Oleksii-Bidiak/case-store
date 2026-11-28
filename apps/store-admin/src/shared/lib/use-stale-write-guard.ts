@@ -66,8 +66,13 @@ export interface StaleWriteGuard<T = undefined> {
    * the form's own `values` + `keepDirtyValues` once the cache moves.
    */
   keepMine: () => Promise<void>;
-  /** After a successful save: hold the server's new `updatedAt`. */
-  rebaseAfterSave: (newUpdatedAt: string | undefined) => void;
+  /**
+   * After a successful save: hold the server's new `updatedAt`. `nextBase` is
+   * that version's values for a form that keeps a `snapshot` (omitted, the
+   * base follows the live snapshot) — e.g. a sibling write that moved the
+   * record's version without touching the form's fields (the SEO logo).
+   */
+  rebaseAfterSave: (newUpdatedAt: string | undefined, nextBase?: T) => void;
   /** Props for `StaleWritePanel` (or FormActionsBar's `conflict`). */
   panel: {
     busy: StaleWriteBusy;
@@ -196,7 +201,8 @@ export function useStaleWriteGuard<T = undefined>({
   const keepMine = useCallback(() => answer("keepMine"), [answer]);
 
   const rebaseAfterSave = useCallback(
-    (newUpdatedAt: string | undefined) => rebase(newUpdatedAt),
+    (newUpdatedAt: string | undefined, nextBase?: T) =>
+      rebase(newUpdatedAt, nextBase),
     [rebase],
   );
 

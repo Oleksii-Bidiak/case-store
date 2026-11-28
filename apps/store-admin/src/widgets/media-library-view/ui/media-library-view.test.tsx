@@ -23,6 +23,7 @@ import { server } from "@/shared/test/msw-server";
 import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { PERM } from "@/entities/permission";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import {
   makeMediaAsset,
   stubMediaLibrary,
@@ -168,6 +169,8 @@ function stubMedia(initial: Asset[] = []) {
         return HttpResponse.json(
           {
             statusCode: state.deleteStatus,
+            // TASK-2517: the stable code the dialog keys on.
+            ...(state.deleteStatus === 409 ? { error: "MEDIA_IN_USE" } : {}),
             message: "This image is still used in 1 place(s)",
           },
           { status: state.deleteStatus },
@@ -437,6 +440,42 @@ describe("MediaLibraryView — editing tags", () => {
     expect(await within(dialog).findByText(t.tagsInvalid)).toBeInTheDocument();
     // Nothing was sent: a rejected list is caught before it costs a request.
     expect(patches).toHaveLength(0);
+  });
+
+  it("asks before closing over a value that was not saved, and closes a saved one at once (TASK-2538)", async () => {
+    stubMedia([makeAsset("a1")]);
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <WithAuth
+          isOwner={false}
+          permissions={[PERM.mediaRead, PERM.mediaWrite]}
+        >
+          <MediaLibraryView />
+        </WithAuth>
+      </UnsavedChangesProvider>,
+    );
+
+    // Nothing typed: Esc closes straight away.
+    await openCard("a1.webp");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    // A tag list the API would refuse stays on screen, unsaved.
+    const dialog = await openCard("a1.webp");
+    fireEvent.change(await within(dialog).findByLabelText(t.tagsLabel), {
+      target: {
+        value: Array.from({ length: 21 }, (_, i) => `тег${i}`).join(", ") + ",",
+      },
+    });
+    await within(dialog).findByText(t.tagsInvalid);
+    await userEvent.keyboard("{Escape}");
+
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
+    expect(screen.getByText(t.tagsInvalid)).toBeInTheDocument();
   });
 });
 

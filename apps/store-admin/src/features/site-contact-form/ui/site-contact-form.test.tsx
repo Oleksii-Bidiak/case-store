@@ -105,6 +105,8 @@ describe("SiteContactForm — structured working-hours editor (TASK-221)", () =>
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({
       workingHours: "Пн–Пт: 9:00–18:00; Сб: 10:00–17:00; Нд: вихідний",
+      // TASK-2537: the version the form was opened on.
+      expectedUpdatedAt: "2026-06-01T10:00:00.000Z",
     });
   });
 

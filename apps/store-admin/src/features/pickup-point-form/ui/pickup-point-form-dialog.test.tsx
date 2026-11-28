@@ -9,11 +9,17 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import type { AdminPickupPointDto } from "@/entities/delivery";
 import { PickupPointFormDialog } from "./pickup-point-form-dialog";
 
 jest.mock("@/shared/ui/toast", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
+}));
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  usePathname: () => "/settings/delivery",
 }));
 
 const t = dict.pickupPointForm;
@@ -261,5 +267,54 @@ describe("PickupPointFormDialog — field standard (TASK-1984)", () => {
     expect(field(t.phone)).toHaveAttribute("aria-invalid", "true");
     expect(toast.error).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+});
+
+describe("PickupPointFormDialog — unsaved changes (TASK-2538)", () => {
+  function renderGuarded(point: AdminPickupPointDto | null = null) {
+    return renderWithProviders(
+      <UnsavedChangesProvider>
+        <Harness point={point} onOuterSubmit={jest.fn()} />
+      </UnsavedChangesProvider>,
+    );
+  }
+
+  it("closes a clean dialog at once", async () => {
+    renderGuarded(OBOLON);
+    await waitFor(() => expect(field(t.name)).toHaveValue(OBOLON.name));
+
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.common.cancel }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByText(dict.canon.unsavedLeaveTitle),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks before «Скасувати» or Esc drops a typed point, and stays on «Залишитися»", async () => {
+    renderGuarded(OBOLON);
+    await waitFor(() => expect(field(t.name)).toHaveValue(OBOLON.name));
+    await userEvent.type(field(t.name), " 2");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.common.cancel }),
+    );
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.canon.unsavedLeaveStay }),
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText(dict.canon.unsavedLeaveTitle),
+      ).not.toBeInTheDocument(),
+    );
+    expect(field(t.name)).toHaveValue(`${OBOLON.name} 2`);
   });
 });

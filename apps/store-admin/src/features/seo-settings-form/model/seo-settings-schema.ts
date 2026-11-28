@@ -169,7 +169,7 @@ export type SeoSettingsFormValues = z.output<typeof seoSettingsSchema>;
  */
 export function seoSettingsFormValuesToDto(
   values: SeoSettingsFormValues,
-): UpdateSeoSettingsDto {
+): Omit<UpdateSeoSettingsDto, "expectedUpdatedAt"> {
   const clean = (v?: string) => {
     const trimmed = v?.trim();
     return trimmed ? trimmed : undefined;

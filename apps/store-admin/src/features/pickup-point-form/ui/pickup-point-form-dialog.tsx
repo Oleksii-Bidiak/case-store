@@ -22,6 +22,7 @@ import { PhoneInput } from "@/shared/ui/phone-input";
 import { dict } from "@/shared/config";
 import { apiErrorMessage, apiErrorStatus } from "@/shared/lib";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import {
   getListAdminPickupPointsQueryKey,
   useCreatePickupPoint,
@@ -88,8 +89,15 @@ export function PickupPointFormDialog({
     handleSubmit,
     reset,
     setError,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = form;
+
+  // TASK-2538: Esc, the overlay, ✕ and «Скасувати» ask before dropping a
+  // draft, and a menu link or closing the tab does too. Only while open: the
+  // form stays mounted behind a closed dialog and is re-seeded on the next
+  // open, so a closed dialog never keeps the page guarded.
+  const isDirty = Object.keys(dirtyFields).length > 0;
+  const guardedOpenChange = useDirtyDialogGuard(open && isDirty, onOpenChange);
 
   const pointId = point?.id;
   useEffect(() => {
@@ -223,7 +231,7 @@ export function PickupPointFormDialog({
   const activeId = fieldId("isActive");
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={guardedOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{point ? t.editTitle : t.createTitle}</DialogTitle>
@@ -277,7 +285,7 @@ export function PickupPointFormDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => guardedOpenChange(false)}
             >
               {dict.common.cancel}
             </Button>

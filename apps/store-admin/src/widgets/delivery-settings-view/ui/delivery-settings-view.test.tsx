@@ -8,10 +8,26 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { DeliverySettingsView } from "./delivery-settings-view";
 
 const t = dict.deliverySettings;
 const f = dict.deliverySettingsForm;
+const c = dict.canon;
+
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: mockPush }),
+  usePathname: () => "/settings/delivery",
+}));
+
+const toastError = jest.fn();
+jest.mock("@/shared/ui/toast", () => ({
+  toast: {
+    success: jest.fn(),
+    error: (...args: unknown[]) => toastError(...args),
+  },
+}));
 
 function settingsResponse() {
   return {
@@ -27,7 +43,7 @@ function settingsResponse() {
       courierCityName: null,
       courierPrice: "0.00",
       courierFreeFrom: null,
-      updatedAt: null,
+      updatedAt: "2026-10-01T00:00:00.000Z",
     },
   };
 }
@@ -186,5 +202,172 @@ describe("DeliverySettingsView (TASK-644)", () => {
     expect(
       await screen.findByRole("switch", { name: f.npTitle }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("DeliverySettingsView — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const OPENED_AT = "2026-10-01T00:00:00.000Z";
+  const FRESH_AT = "2026-10-02T12:00:00.000Z";
+  const SAVED_AT = "2026-10-03T08:00:00.000Z";
+
+  beforeEach(() => {
+    toastError.mockReset();
+    mockPush.mockReset();
+  });
+
+  /**
+   * GET serves `served.current`. With `stale`, the first PUT is refused and
+   * the row becomes the colleague's: pickup switched off, a new version.
+   */
+  function stubSettings({ stale }: { stale: boolean }) {
+    const served = { current: settingsResponse().data };
+    const putCalls: Record<string, unknown>[] = [];
+    server.use(
+      http.get("*/api/admin/delivery-settings", () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+      http.get("*/api/admin/pickup-points", () =>
+        HttpResponse.json({ data: [point("a", true)] }),
+      ),
+      http.put("*/api/admin/delivery-settings", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        putCalls.push(body);
+        if (stale && putCalls.length === 1) {
+          served.current = {
+            ...served.current,
+            pickupEnabled: false,
+            updatedAt: FRESH_AT,
+          };
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        served.current = {
+          ...served.current,
+          npEnabled: body.npEnabled as boolean,
+          pickupEnabled: body.pickupEnabled as boolean,
+          courierEnabled: body.courierEnabled as boolean,
+          otherEnabled: body.otherEnabled as boolean,
+          updatedAt: SAVED_AT,
+        };
+        return HttpResponse.json({ data: served.current });
+      }),
+    );
+    return { putCalls };
+  }
+
+  function renderGuarded() {
+    return renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* A menu link; its own preventDefault keeps jsdom from navigating
+            once the guard lets a clean form go. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <DeliverySettingsView />
+      </UnsavedChangesProvider>,
+      ADMIN,
+    );
+  }
+
+  const methodSwitch = (title: string) =>
+    screen.getByRole("switch", { name: title });
+
+  /** The operator switches «Інше» off and saves. */
+  async function editAndSave(user: ReturnType<typeof userEvent.setup>) {
+    await waitFor(() => expect(methodSwitch(f.otherTitle)).toBeChecked());
+    await user.click(methodSwitch(f.otherTitle));
+    await user.click(screen.getByRole("button", { name: f.submit }));
+  }
+
+  it("shows the panel instead of a toast and keeps what was switched", async () => {
+    const user = userEvent.setup();
+    const { putCalls } = stubSettings({ stale: true });
+    renderGuarded();
+
+    await editAndSave(user);
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(putCalls[0]).toMatchObject({ expectedUpdatedAt: OPENED_AT });
+    expect(methodSwitch(f.otherTitle)).not.toBeChecked();
+    expect(toastError).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: f.submit })).toBeDisabled();
+  });
+
+  it("«Перечитати» drops the draft and shows the colleague's version", async () => {
+    const user = userEvent.setup();
+    stubSettings({ stale: true });
+    renderGuarded();
+    await editAndSave(user);
+
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(methodSwitch(f.pickupTitle)).not.toBeChecked());
+    expect(methodSwitch(f.otherTitle)).toBeChecked();
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the draft against the fresh version, with the colleague's untouched switch", async () => {
+    const user = userEvent.setup();
+    const { putCalls } = stubSettings({ stale: true });
+    renderGuarded();
+    await editAndSave(user);
+
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(methodSwitch(f.otherTitle)).not.toBeChecked();
+    await waitFor(() => expect(methodSwitch(f.pickupTitle)).not.toBeChecked());
+
+    await user.click(screen.getByRole("button", { name: f.submit }));
+
+    await waitFor(() => expect(putCalls).toHaveLength(2));
+    expect(putCalls[1]).toMatchObject({
+      expectedUpdatedAt: FRESH_AT,
+      otherEnabled: false,
+      pickupEnabled: false,
+    });
+  });
+
+  it("asks before a menu link drops a draft, and lets a clean form go", async () => {
+    const user = userEvent.setup();
+    stubSettings({ stale: false });
+    renderGuarded();
+    await waitFor(() => expect(methodSwitch(f.otherTitle)).toBeChecked());
+
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
+
+    await user.click(methodSwitch(f.otherTitle));
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("lets a just-saved form go, and the next save sends the saved version", async () => {
+    const user = userEvent.setup();
+    const { putCalls } = stubSettings({ stale: false });
+    renderGuarded();
+    await editAndSave(user);
+    await waitFor(() => expect(putCalls).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByText(/Незбережені зміни/)).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
+
+    await user.click(methodSwitch(f.otherTitle));
+    await user.click(screen.getByRole("button", { name: f.submit }));
+    await waitFor(() => expect(putCalls).toHaveLength(2));
+    expect(putCalls[1]).toMatchObject({ expectedUpdatedAt: SAVED_AT });
   });
 });

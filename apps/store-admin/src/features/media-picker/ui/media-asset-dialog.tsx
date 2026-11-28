@@ -26,7 +26,8 @@ import {
   DialogTitle,
 } from "@/shared/ui";
 import { toast } from "@/shared/ui/toast";
-import { apiErrorStatus } from "@/shared/lib";
+import { apiErrorCode } from "@/shared/lib";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { formatDateTime, formatFileSize } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { dict } from "@/shared/config";
@@ -105,6 +106,16 @@ export function MediaAssetDialog({
   const hasUsageConflict = assetId !== null && usageConflictFor === assetId;
   const save = saveState?.assetId === assetId ? saveState : null;
 
+  // TASK-2538: the fields save themselves, so the only draft this dialog can
+  // lose is a value the server refused or a tag list that did not parse.
+  // While one is on screen, closing (Esc, overlay, ✕, «Закрити») and a menu
+  // link ask first.
+  const hasUnsaved =
+    save?.status === "error" || save?.status === "invalid-tags";
+  const guardedOpenChange = useDirtyDialogGuard(hasUnsaved, (open) => {
+    if (!open) onClose();
+  });
+
   const detail = useMediaControllerFindById(assetId ?? "", {
     query: { enabled: assetId !== null },
   });
@@ -150,9 +161,10 @@ export function MediaAssetDialog({
         },
         onError: (error) => {
           setConfirmingDeleteFor(null);
-          if (apiErrorStatus(error) === 409) {
-            // Someone attached it between our read and our delete. Pull the
-            // usage list that is true NOW, and show that.
+          if (apiErrorCode(error) === "MEDIA_IN_USE") {
+            // Someone attached it between our read and our delete (or chose
+            // it as the logo, TASK-2517). Keyed on the API's stable code, not
+            // on a bare 409. Pull the usage list that is true NOW, and show it.
             setUsageConflictFor(assetId);
             void detail.refetch();
             return;
@@ -192,12 +204,7 @@ export function MediaAssetDialog({
   const isInUse = usedIn.length > 0;
 
   return (
-    <Dialog
-      open={assetId !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
+    <Dialog open={assetId !== null} onOpenChange={guardedOpenChange}>
       <DialogContent
         aria-describedby={undefined}
         className={cn(

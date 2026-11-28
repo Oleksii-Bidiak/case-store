@@ -259,6 +259,9 @@ export function mapSettingsToForm(
   };
 }
 
+/** The PUT body without the lock token — the form adds `expectedUpdatedAt`. */
+type DeliverySettingsBody = Omit<UpdateDeliverySettingDto, "expectedUpdatedAt">;
+
 /**
  * The form onto the PUT body. The flags always go; a number goes only when it
  * parses — a switched-off card is not validated (see the schema), so a
@@ -271,8 +274,8 @@ export function mapSettingsToForm(
  */
 export function deliverySettingsFormToDto(
   values: DeliverySettingsFormValues,
-): UpdateDeliverySettingDto {
-  const dto: UpdateDeliverySettingDto = {
+): DeliverySettingsBody {
+  const dto: DeliverySettingsBody = {
     npEnabled: values.npEnabled,
     pickupEnabled: values.pickupEnabled,
     courierEnabled: values.courierEnabled,

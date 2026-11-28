@@ -82,17 +82,26 @@ describe("StoreLogoUpload (TASK-299)", () => {
     expect(fileInput()).toHaveAttribute("accept", ".svg,.png,.webp,.jpg,.jpeg");
   });
 
-  it("uploads the picked file as multipart and invalidates the settings query", async () => {
+  it("uploads the picked file as multipart and writes the stored row into the settings query", async () => {
     const uploaded = stubUpload();
+    const onSaved = jest.fn();
     const { queryClient } = renderWithProviders(
-      <StoreLogoUpload logoUrl={null} />,
+      <StoreLogoUpload logoUrl={null} onSaved={onSaved} />,
     );
-    const invalidate = jest.spyOn(queryClient, "invalidateQueries");
+    const setData = jest.spyOn(queryClient, "setQueryData");
 
     await userEvent.upload(fileInput(), pickFile());
 
     await waitFor(() => expect(uploaded).toEqual(["logo.svg"]));
-    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    // TASK-2537: the answer is the row — cached as is and handed to the SEO
+    // form, which rebases its lock token from it.
+    await waitFor(() =>
+      expect(onSaved).toHaveBeenCalledWith({ id: "s1", logoUrl: LOGO_URL }),
+    );
+    expect(setData).toHaveBeenCalledWith(
+      getSeoSettingsControllerGetSettingsQueryKey(),
+      { data: { id: "s1", logoUrl: LOGO_URL } },
+    );
   });
 
   it("maps a 413 to the size error", async () => {
@@ -198,16 +207,17 @@ describe("StoreLogoUpload (TASK-299)", () => {
         <StoreLogoUpload logoUrl={null} />,
         { auth: { permissions: MEDIA_PERMISSIONS } },
       );
-      const invalidate = jest.spyOn(queryClient, "invalidateQueries");
+      const setData = jest.spyOn(queryClient, "setQueryData");
 
       await userEvent.click(pickerTrigger()!);
       await chooseInOpenPicker();
 
       await waitFor(() => expect(sent).toEqual(["m1"]));
       await waitFor(() =>
-        expect(invalidate).toHaveBeenCalledWith({
-          queryKey: getSeoSettingsControllerGetSettingsQueryKey(),
-        }),
+        expect(setData).toHaveBeenCalledWith(
+          getSeoSettingsControllerGetSettingsQueryKey(),
+          { data: { id: "s1", logoUrl: makeMediaAsset("m1").url } },
+        ),
       );
     });
 
@@ -224,6 +234,28 @@ describe("StoreLogoUpload (TASK-299)", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         dict.storeLogo.errorLibraryRejected,
       );
+    });
+
+    it("says the file is gone when it was deleted meanwhile (404, TASK-2517), and keeps the logo", async () => {
+      stubMediaLibrary();
+      stubSetFromLibrary(404);
+      const onSaved = jest.fn();
+      renderWithProviders(
+        <StoreLogoUpload logoUrl={LOGO_URL} onSaved={onSaved} />,
+        { auth: { permissions: MEDIA_PERMISSIONS } },
+      );
+
+      await userEvent.click(pickerTrigger()!);
+      await chooseInOpenPicker();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        dict.storeLogo.errorPickGone,
+      );
+      expect(screen.getByAltText(dict.storeLogo.alt)).toHaveAttribute(
+        "src",
+        LOGO_URL,
+      );
+      expect(onSaved).not.toHaveBeenCalled();
     });
   });
 

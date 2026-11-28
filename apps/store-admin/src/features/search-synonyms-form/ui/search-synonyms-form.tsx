@@ -479,6 +479,9 @@ export function SearchSynonymsForm({ settings }: SearchSynonymsFormProps) {
         onDiscard={() => resetTo(mapSynonymsToFormValues(settings))}
         saveLabel={update.isPending ? d.saving : d.submit}
         isSaving={update.isPending}
+        // TASK-2538: a menu link or closing the tab asks before dropping the
+        // edited list (its stale-write token comes with the content forms).
+        guardUnsaved
       />
       {confirmDialog}
     </form>

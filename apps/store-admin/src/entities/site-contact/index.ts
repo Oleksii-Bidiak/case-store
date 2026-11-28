@@ -7,6 +7,8 @@ export {
   useSiteContactControllerGetSettings,
   useAdminSiteContactControllerUpdate,
   getSiteContactControllerGetSettingsQueryKey,
+  // TASK-2537: the fresh row past the cache after a stale save.
+  getSiteContactControllerGetSettingsQueryOptions,
 } from "@/shared/api";
 
 export type {

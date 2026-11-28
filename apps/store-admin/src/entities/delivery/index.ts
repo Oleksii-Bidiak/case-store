@@ -23,6 +23,8 @@ export {
   // The singleton settings row (`settings:delivery`).
   useGetDeliverySettings,
   getGetDeliverySettingsQueryKey,
+  // TASK-2537: the fresh row past the cache after a stale save.
+  getGetDeliverySettingsQueryOptions,
   useUpdateDeliverySettings,
   // Pickup points (`settings:delivery`).
   useListAdminPickupPoints,

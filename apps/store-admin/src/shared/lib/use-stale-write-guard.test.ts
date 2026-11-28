@@ -170,4 +170,29 @@ describe("useStaleWriteGuard (TASK-2537)", () => {
 
     expect(result.current.conflict).toBe(true);
   });
+
+  it("rebaseAfterSave holds the base it is given while the draft stays dirty", () => {
+    // A sibling write (the SEO logo) moved the version without touching the
+    // form's fields: the base must stay that version's values, not follow a
+    // later refetch that carries a colleague's save.
+    const { result, rerender } = renderHook(
+      ({ current, snapshot }: { current: string; snapshot: Values }) =>
+        useStaleWriteGuard<Values>({
+          isDirty: true,
+          current,
+          snapshot,
+          fetchFresh: jest.fn(),
+          resetTo: jest.fn(),
+        }),
+      { initialProps: { current: "v1", snapshot: { name: "початкова" } } },
+    );
+
+    act(() => {
+      result.current.rebaseAfterSave("v2", { name: "початкова" });
+    });
+    rerender({ current: "v3", snapshot: { name: "колеги" } });
+
+    expect(result.current.token).toBe("v2");
+    expect(result.current.base).toEqual({ name: "початкова" });
+  });
 });

@@ -9,11 +9,18 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { toast } from "@/shared/ui/toast";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import type { SearchSynonymsEntity } from "@/entities/search-synonyms";
 import { SearchSynonymsForm } from "./search-synonyms-form";
 
 jest.mock("@/shared/ui/toast", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
+}));
+
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: mockPush }),
+  usePathname: () => "/search",
 }));
 
 const s = dict.searchSynonyms;
@@ -484,5 +491,53 @@ describe("SearchSynonymsForm — chip grid by mockup Н3 (TASK-1053)", () => {
     ) as HTMLElement;
     expect(bar).toHaveClass("-mb-4", "lg:-mb-4");
     expect(bar).not.toHaveClass("lg:-mb-6");
+  });
+});
+
+describe("SearchSynonymsForm — unsaved changes (TASK-2538)", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const menuLink = () => screen.getByRole("link", { name: "Замовлення" });
+
+  function renderGuarded() {
+    return renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* A menu link; its own preventDefault keeps jsdom from navigating
+            once the guard lets a clean form go. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <SearchSynonymsForm settings={SAVED} />
+      </UnsavedChangesProvider>,
+    );
+  }
+
+  it("lets a clean list go, asks for an edited one, and lets a just-saved one go", async () => {
+    const bodies = stubSave();
+    renderGuarded();
+
+    await userEvent.click(menuLink());
+    expect(
+      screen.queryByText(dict.canon.unsavedLeaveTitle),
+    ).not.toBeInTheDocument();
+
+    await removeRow(1);
+    await userEvent.click(menuLink());
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.canon.unsavedLeaveStay }),
+    );
+
+    await submit();
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await userEvent.click(menuLink());
+    expect(
+      screen.queryByText(dict.canon.unsavedLeaveTitle),
+    ).not.toBeInTheDocument();
   });
 });
