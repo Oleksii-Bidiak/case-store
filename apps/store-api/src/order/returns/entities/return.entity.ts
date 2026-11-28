@@ -259,6 +259,16 @@ export class ReturnEntity {
 
   @ApiProperty({
     description:
+      'When the return last changed — send it back as `expectedUpdatedAt` on the next ' +
+      'PATCH /admin/returns/:returnId or …/credit (TASK-2537).',
+    type: String,
+    format: 'date-time',
+    example: '2026-07-28T10:15:30.123Z',
+  })
+  updatedAt!: Date;
+
+  @ApiProperty({
+    description:
       'What was paid out on this return, in hryvnias as a string — Σ of its payouts on the ' +
       'order money ledger, net of reversals, voided ignored (R2, TASK-2339); null while ' +
       'nothing was paid out. The legacy returns.refunded_amount column is no longer read.',
@@ -487,6 +497,7 @@ export class ReturnEntity {
     entity.requestedAt = row.requestedAt;
     entity.resolvedAt = row.resolvedAt;
     entity.restockedAt = row.restockedAt;
+    entity.updatedAt = row.updatedAt;
     entity.refundedAmount = paidOutKop > 0 ? centsToString(paidOutKop) : null;
     entity.items = row.items.map((item) => ReturnItemEntity.fromPrisma(item));
     return entity;

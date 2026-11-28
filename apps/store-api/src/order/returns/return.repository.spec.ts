@@ -456,6 +456,9 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
     status: ReturnStatus.RECEIVED,
     decision: ReturnDecision.REFUND,
   };
+  /** The version the operator's screen was loaded with (TASK-2537). */
+  const expectedUpdatedAt = new Date('2026-11-28T10:00:00.000Z');
+  const guarded = { expectedUpdatedAt };
 
   /** Every statement, in the order the transaction issued it. */
   let issued: string[];
@@ -510,7 +513,7 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
   });
 
   it('takes no lock when there is no refund to check', async () => {
-    await repository.resolve(current, { status: ReturnStatus.APPROVED });
+    await repository.resolve(current, { status: ReturnStatus.APPROVED }, guarded);
 
     expect(txMock.$queryRaw).not.toHaveBeenCalled();
     expect(txMock.return.findMany).not.toHaveBeenCalled();
@@ -527,7 +530,7 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
       .resolve(
         { ...current, status: ReturnStatus.APPROVED },
         { status: ReturnStatus.RECEIVED },
-        { restock: true },
+        { restock: true, expectedUpdatedAt },
       )
       .then(
         () => {
@@ -550,11 +553,16 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
   // replacement) must not be overwritten by a write keyed on the id alone.
 
   it('writes only while the return still holds the status and decision the service validated', async () => {
-    await repository.resolve(current, { status: ReturnStatus.REFUNDED });
+    await repository.resolve(current, { status: ReturnStatus.REFUNDED }, guarded);
 
     expect(txMock.return.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: RETURN_ID, status: ReturnStatus.RECEIVED, decision: ReturnDecision.REFUND },
+        where: {
+          id: RETURN_ID,
+          status: ReturnStatus.RECEIVED,
+          decision: ReturnDecision.REFUND,
+          updatedAt: expectedUpdatedAt,
+        },
       }),
     );
     expect(txMock.return.update).not.toHaveBeenCalled();
@@ -564,7 +572,7 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
     txMock.return.updateMany.mockResolvedValue({ count: 0 });
 
     const caught = await repository
-      .resolve(current, { status: ReturnStatus.REFUNDED })
+      .resolve(current, { status: ReturnStatus.REFUNDED }, guarded)
       .catch((error: unknown) => error);
 
     expect(caught).toBeInstanceOf(ConflictException);
@@ -573,10 +581,32 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
     });
   });
 
+  // TASK-2537: same status and decision, but a colleague's notes or credit edit
+  // moved the version — the step was taken from an outdated screen.
+  it('409 STALE_WRITE when only the version moved meanwhile', async () => {
+    txMock.return.updateMany.mockResolvedValue({ count: 0 });
+    txMock.return.findUnique.mockResolvedValue({
+      status: current.status,
+      decision: current.decision,
+      restockedAt: null,
+    });
+
+    const caught = await repository
+      .resolve(current, { status: ReturnStatus.REFUNDED }, guarded)
+      .catch((error: unknown) => error);
+
+    expect(caught).toBeInstanceOf(ConflictException);
+    expect((caught as ConflictException).getResponse()).toMatchObject({ error: 'STALE_WRITE' });
+  });
+
   it('guards the restock stamp with the validated status and decision too', async () => {
     const approved = { ...current, status: ReturnStatus.APPROVED };
 
-    await repository.resolve(approved, { status: ReturnStatus.RECEIVED }, { restock: true });
+    await repository.resolve(
+      approved,
+      { status: ReturnStatus.RECEIVED },
+      { restock: true, expectedUpdatedAt },
+    );
 
     expect(txMock.return.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -584,6 +614,7 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
           id: RETURN_ID,
           status: ReturnStatus.APPROVED,
           decision: ReturnDecision.REFUND,
+          updatedAt: expectedUpdatedAt,
           restockedAt: null,
         },
       }),
@@ -598,7 +629,7 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
       .resolve(
         { ...current, status: ReturnStatus.APPROVED },
         { status: ReturnStatus.RECEIVED },
-        { restock: true },
+        { restock: true, expectedUpdatedAt },
       )
       .catch((error: unknown) => error);
 
@@ -1114,12 +1145,20 @@ describe('ReturnRepository — what each read loads (TASK-1963, TASK-2044, TASK-
 // PATCH keeps the operator's notes writable on every status.
 describe('ReturnRepository.updateNotes — the operator notes on any status', () => {
   const RETURN_ID = 'return-uuid-1';
-  const notesPrismaMock = { return: { update: jest.fn() } };
+  /** The version the operator's screen was loaded with (TASK-2537). */
+  const version = new Date('2026-11-28T10:00:00.000Z');
+  const notesTxMock = {
+    return: { updateMany: jest.fn(), findFirst: jest.fn(), findUniqueOrThrow: jest.fn() },
+  };
+  const notesPrismaMock = {
+    $transaction: jest.fn((fn: (tx: typeof notesTxMock) => Promise<unknown>) => fn(notesTxMock)),
+  };
   let repository: ReturnRepository;
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    notesPrismaMock.return.update.mockResolvedValue({ id: RETURN_ID, items: [] });
+    notesTxMock.return.updateMany.mockResolvedValue({ count: 1 });
+    notesTxMock.return.findUniqueOrThrow.mockResolvedValue({ id: RETURN_ID, items: [] });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -1134,26 +1173,45 @@ describe('ReturnRepository.updateNotes — the operator notes on any status', ()
     repository = module.get(ReturnRepository);
   });
 
-  it('writes the notes and nothing else — no status, no resolution stamp, no decision', async () => {
-    await repository.updateNotes(RETURN_ID, 'Дзвонив клієнт');
+  it('writes the notes and nothing else, under the loaded version — no status, no stamp, no decision', async () => {
+    await repository.updateNotes(RETURN_ID, 'Дзвонив клієнт', version);
 
-    const call = notesPrismaMock.return.update.mock.calls[0]?.[0] as {
-      where: unknown;
-      data: unknown;
+    expect(notesTxMock.return.updateMany).toHaveBeenCalledWith({
+      where: { id: RETURN_ID, updatedAt: version },
+      data: { operatorNotes: 'Дзвонив клієнт' },
+    });
+    // The answer is the full admin card, like every other admin write.
+    const read = notesTxMock.return.findUniqueOrThrow.mock.calls[0]?.[0] as {
       include: Record<string, unknown>;
     };
-    expect(call.where).toEqual({ id: RETURN_ID });
-    expect(call.data).toEqual({ operatorNotes: 'Дзвонив клієнт' });
-    // The answer is the full admin card, like every other admin write.
-    expect(call.include).toHaveProperty('decisionEvents');
-    expect(call.include).toHaveProperty('decidedBy');
+    expect(read.include).toHaveProperty('decisionEvents');
+    expect(read.include).toHaveProperty('decidedBy');
   });
 
   it('clears the notes with null', async () => {
-    await repository.updateNotes(RETURN_ID, null);
+    await repository.updateNotes(RETURN_ID, null, version);
 
-    expect(notesPrismaMock.return.update).toHaveBeenCalledWith(
+    expect(notesTxMock.return.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { operatorNotes: null } }),
     );
+  });
+
+  it('409 STALE_WRITE when a colleague saved since the screen was loaded', async () => {
+    notesTxMock.return.updateMany.mockResolvedValue({ count: 0 });
+    notesTxMock.return.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+    await expect(repository.updateNotes(RETURN_ID, 'x', version)).rejects.toMatchObject({
+      response: { error: 'STALE_WRITE' },
+    });
+    expect(notesTxMock.return.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+
+  it('404 RETURN_NOT_FOUND when the return is gone', async () => {
+    notesTxMock.return.updateMany.mockResolvedValue({ count: 0 });
+    notesTxMock.return.findFirst.mockResolvedValue(null);
+
+    await expect(repository.updateNotes(RETURN_ID, 'x', version)).rejects.toMatchObject({
+      response: { error: 'RETURN_NOT_FOUND' },
+    });
   });
 });

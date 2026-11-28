@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsDateString, IsEnum, IsOptional } from 'class-validator';
+import { IsBoolean, IsDateString, IsEnum, IsNotEmpty, IsOptional } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { OrderStatus } from '@prisma/client';
 
@@ -30,21 +30,21 @@ export class UpdateOrderStatusDto {
    * to everything and surfaces as staleness instead of as a bad request. The
    * controller does the one explicit conversion.
    *
-   * Optional so system callers (payment callback, reconcile worker) — which have no
-   * stale screen to defend — are not forced to invent a version.
+   * REQUIRED on the HTTP route (TASK-2537): without it the plain path was a bare
+   * write by id, so two operators' transitions both passed. System callers (the
+   * reconcile worker) call `OrderService.updateStatus` directly, without a token —
+   * they have no stale screen to defend.
    */
   @ApiProperty({
     description:
-      "The order's `updatedAt` as the client last read it. When supplied and no longer " +
-      'current, the request is rejected with 409 ORDER_STALE (another admin changed the ' +
-      'order first). Omit for system-driven changes.',
-    required: false,
+      "The order's `updatedAt` as the client last read it. If it is no longer current, " +
+      'the request is rejected with 409 ORDER_STALE (another admin changed the order first).',
     format: 'date-time',
     example: '2026-07-28T10:15:30.000Z',
   })
-  @IsOptional()
+  @IsNotEmpty()
   @IsDateString()
-  expectedUpdatedAt?: string;
+  expectedUpdatedAt!: string;
 
   /**
    * TASK-788: the operator's «Все одно відправити» from the admin's

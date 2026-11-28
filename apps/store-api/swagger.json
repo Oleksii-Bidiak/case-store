@@ -14587,7 +14587,7 @@
             }
           },
           "400": {
-            "description": "DELIVERY_* — method switched off, payment not admitted, NP without city ref, pickup point missing or inactive, or a shipping cost on a method other than OTHER; ORDER_VERSION_REQUIRED — a delivery edit without expectedUpdatedAt"
+            "description": "DELIVERY_* — method switched off, payment not admitted, NP without city ref, pickup point missing or inactive, or a shipping cost on a method other than OTHER; or a validation error (expectedUpdatedAt is required for every edit — TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -15520,13 +15520,13 @@
             }
           },
           "400": {
-            "description": "error: RETURN_UPDATE_EMPTY (neither a status nor operatorNotes), RETURN_STATUS_REQUIRED (restock without a status), RETURN_USE_DECISION_ENDPOINT (APPROVED and REJECTED are set only by a decision), RETURN_REFUND_DERIVED (REFUNDED follows from the payouts), or a validation error (an unknown field such as the retired refundedAmount)"
+            "description": "error: RETURN_UPDATE_EMPTY (neither a status nor operatorNotes), RETURN_STATUS_REQUIRED (restock without a status), RETURN_USE_DECISION_ENDPOINT (APPROVED and REJECTED are set only by a decision), RETURN_REFUND_DERIVED (REFUNDED follows from the payouts), or a validation error (a missing expectedUpdatedAt, or an unknown field such as the retired refundedAmount)"
           },
           "404": {
             "description": "Return not found — error: RETURN_NOT_FOUND"
           },
           "409": {
-            "description": "error: RETURN_TRANSITION_INVALID (illegal transition) or RETURN_ALREADY_RESTOCKED (the goods were already credited back to inventory)"
+            "description": "error: RETURN_TRANSITION_INVALID (illegal transition, or the return moved since it was loaded), RETURN_ALREADY_RESTOCKED (the goods were already credited back to inventory), or STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -15577,7 +15577,7 @@
             }
           },
           "400": {
-            "description": "error: RETURN_CREDIT_ABOVE_COMPUTED (more than the computed value), or a validation error (creditKop not a whole number ≥ 0, blank reason)"
+            "description": "error: RETURN_CREDIT_ABOVE_COMPUTED (more than the computed value), or a validation error (creditKop not a whole number ≥ 0, blank reason, missing expectedUpdatedAt)"
           },
           "403": {
             "description": "Forbidden — returns:write required"
@@ -15586,7 +15586,7 @@
             "description": "Return not found — error: RETURN_NOT_FOUND"
           },
           "409": {
-            "description": "error: RETURN_CREDIT_NOT_REFUND (the return is not decided as a refund) or RETURN_CREDIT_BELOW_PAID_OUT (less than was already paid out — reverse a payout first)"
+            "description": "error: RETURN_CREDIT_NOT_REFUND (the return is not decided as a refund), RETURN_CREDIT_BELOW_PAID_OUT (less than was already paid out — reverse a payout first), or STALE_WRITE (expectedUpdatedAt is no longer current — reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -32983,7 +32983,7 @@
           },
           "expectedUpdatedAt": {
             "type": "string",
-            "description": "The order's `updatedAt` as the client last read it. When supplied and no longer current, the request is rejected with 409 ORDER_STALE (another admin changed the order first). Omit for system-driven changes.",
+            "description": "The order's `updatedAt` as the client last read it. If it is no longer current, the request is rejected with 409 ORDER_STALE (another admin changed the order first).",
             "format": "date-time",
             "example": "2026-07-28T10:15:30.000Z"
           },
@@ -32994,7 +32994,8 @@
           }
         },
         "required": [
-          "status"
+          "status",
+          "expectedUpdatedAt"
         ]
       },
       "UpdateOrderDetailsDto": {
@@ -33043,11 +33044,14 @@
           },
           "expectedUpdatedAt": {
             "type": "string",
-            "description": "The order's `updatedAt` as the client last read it. When supplied and no longer current, the request is rejected with 409 ORDER_STALE. REQUIRED with any delivery field (shippingAddress, deliveryMethod, pickupPointId, shippingCost) — 400 ORDER_VERSION_REQUIRED otherwise (TASK-1973); optional for a waybill or notes edit.",
+            "description": "The order's `updatedAt` as the client last read it — REQUIRED for every edit, notes and waybill included (TASK-2537). If it is no longer current, the request is rejected with 409 ORDER_STALE.",
             "format": "date-time",
             "example": "2026-07-28T10:15:30.000Z"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "PaymentStatus": {
         "type": "string",
@@ -33823,6 +33827,12 @@
             "format": "date-time",
             "nullable": true
           },
+          "updatedAt": {
+            "type": "string",
+            "description": "When the return last changed — send it back as `expectedUpdatedAt` on the next PATCH /admin/returns/:returnId or …/credit (TASK-2537).",
+            "format": "date-time",
+            "example": "2026-07-28T10:15:30.123Z"
+          },
           "refundedAmount": {
             "type": "string",
             "description": "What was paid out on this return, in hryvnias as a string — Σ of its payouts on the order money ledger, net of reversals, voided ignored (R2, TASK-2339); null while nothing was paid out. The legacy returns.refunded_amount column is no longer read.",
@@ -33953,6 +33963,7 @@
           "requestedAt",
           "resolvedAt",
           "restockedAt",
+          "updatedAt",
           "refundedAmount",
           "requestedOutcome",
           "channel",
@@ -34116,8 +34127,17 @@
             "type": "boolean",
             "description": "Credit the returned units back to sellable stock. Only meaningful when moving to RECEIVED — the goods are physically back. Guarded so the same return can never be restocked twice.",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "ReduceReturnCreditDto": {
         "type": "object",
@@ -34133,11 +34153,18 @@
             "description": "Why the amount is lowered — required",
             "maxLength": 500,
             "example": "Повернули без зарядного блока"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
         },
         "required": [
           "creditKop",
-          "reason"
+          "reason",
+          "expectedUpdatedAt"
         ]
       },
       "DecideReturnDto": {

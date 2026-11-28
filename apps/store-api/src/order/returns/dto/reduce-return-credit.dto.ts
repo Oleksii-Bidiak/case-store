@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsInt, IsNotEmpty, IsString, Max, Min, MaxLength } from 'class-validator';
+import { IsExpectedUpdatedAt } from '../../../common/concurrency';
 
 /**
  * Body of `PATCH /api/admin/returns/:returnId/credit` (R2 A3, TASK-2046): lower
@@ -34,4 +35,8 @@ export class ReduceReturnCreditDto {
   @IsNotEmpty({ message: 'reason is required' })
   @MaxLength(500)
   reason!: string;
+
+  /** TASK-2537: two operators lowering one credit — the later save must not win silently. */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

@@ -8,7 +8,9 @@ import {
   repairNotInProgressError,
   repairStepAlreadyRecordedError,
   returnAlreadyRestockedError,
+  returnNotFoundError,
 } from './return.errors';
+import { guardedUpdate, StaleWriteException } from '../../common/concurrency';
 import { toCents } from '../../addon-service';
 import { returnCreditFor } from '../order-money';
 import { OrderMoneyRepository } from '../order-money.repository';
@@ -381,9 +383,14 @@ export class ReturnRepository {
    * just become a replacement). The conditional write also row-locks the
    * return, so transitions on one return serialise.
    *
+   * ── The version guard (TASK-2537) ──────────────────────────────────────────
+   * The same WHERE also carries the `updatedAt` the operator's screen was loaded
+   * with: a step taken from a screen a colleague's notes or credit edit has since
+   * outdated is refused rather than overwriting those notes.
+   *
    * @throws ConflictException RETURN_ALREADY_RESTOCKED when the stock was
    *   already credited back; RETURN_TRANSITION_INVALID when the return moved
-   *   since the service read it.
+   *   since the service read it; STALE_WRITE when only its version did.
    */
   async resolve(
     current: ReturnTransitionBasis,
@@ -392,10 +399,15 @@ export class ReturnRepository {
       operatorNotes?: string | null;
       resolvedAt?: Date | null;
     },
-    options: { restock?: boolean } = {},
+    options: { restock?: boolean; expectedUpdatedAt: Date },
   ): Promise<ReturnWithItems> {
     const returnId = current.id;
-    const unchanged = { id: returnId, status: current.status, decision: current.decision };
+    const unchanged = {
+      id: returnId,
+      status: current.status,
+      decision: current.decision,
+      updatedAt: options.expectedUpdatedAt,
+    };
     const updated = (await this.prisma.$transaction(async (tx) => {
       const existing = await tx.return.findUniqueOrThrow({
         where: { id: returnId },
@@ -409,7 +421,7 @@ export class ReturnRepository {
       if (!options.restock) {
         const { count } = await tx.return.updateMany({ where: unchanged, data });
         if (count === 0) {
-          throw invalidReturnTransitionError(current.status, fields.status);
+          throw await this.transitionMiss(tx, current, fields.status, false);
         }
         return tx.return.findUniqueOrThrow({
           where: { id: returnId },
@@ -424,14 +436,7 @@ export class ReturnRepository {
       });
 
       if (count === 0) {
-        // Two reasons a guarded write matches nothing; the operator is told which.
-        const now = await tx.return.findUnique({
-          where: { id: returnId },
-          select: { restockedAt: true },
-        });
-        throw now?.restockedAt
-          ? returnAlreadyRestockedError()
-          : invalidReturnTransitionError(current.status, fields.status);
+        throw await this.transitionMiss(tx, current, fields.status, true);
       }
 
       // The product is reached through the order line rather than stored on the
@@ -460,15 +465,53 @@ export class ReturnRepository {
   }
 
   /**
+   * Why a guarded transition matched nothing — the operator is told which:
+   * the stock was already credited (restock only), the return moved since the
+   * service read it (its own transition code), or only its version did — a
+   * colleague's notes or credit edit (STALE_WRITE, TASK-2537).
+   */
+  private async transitionMiss(
+    tx: Prisma.TransactionClient,
+    current: ReturnTransitionBasis,
+    to: ReturnStatus,
+    restock: boolean,
+  ): Promise<Error> {
+    const now = await tx.return.findUnique({
+      where: { id: current.id },
+      select: { status: true, decision: true, restockedAt: true },
+    });
+    if (restock && now?.restockedAt) return returnAlreadyRestockedError();
+    if (!now || now.status !== current.status || now.decision !== current.decision) {
+      return invalidReturnTransitionError(current.status, to);
+    }
+    return new StaleWriteException();
+  }
+
+  /**
    * The operator's notes alone, on a return of any status — no transition, so
    * no state guard: the notes do not depend on the status or the decision, and
    * `resolvedAt` ("the last step") is left alone. Answers with the admin card.
+   *
+   * Guarded by the version the operator loaded (TASK-2537): of two operators
+   * saving notes from one screen state, the later one gets 409 STALE_WRITE
+   * instead of silently erasing the first one's text.
    */
-  updateNotes(returnId: string, operatorNotes: string | null): Promise<ReturnWithItems> {
-    return this.prisma.return.update({
-      where: { id: returnId },
-      data: { operatorNotes },
-      include: ADMIN_RETURN_DETAIL_INCLUDE,
+  updateNotes(
+    returnId: string,
+    operatorNotes: string | null,
+    expectedUpdatedAt: Date,
+  ): Promise<ReturnWithItems> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(
+        tx.return,
+        { id: returnId, expectedUpdatedAt },
+        { operatorNotes },
+        { notFound: returnNotFoundError },
+      );
+      return tx.return.findUniqueOrThrow({
+        where: { id: returnId },
+        include: ADMIN_RETURN_DETAIL_INCLUDE,
+      });
     }) as Promise<ReturnWithItems>;
   }
 
@@ -581,14 +624,17 @@ export class ReturnRepository {
    * 1. the ceilings are read fresh — the credit as computed now, and the
    *    payouts already made on the return — and handed to the service's rule;
    * 2. the write is conditional on the return still being a REFUND with a
-   *    credit (a decision changed meanwhile → 409 RETURN_CREDIT_NOT_REFUND);
+   *    credit (a decision changed meanwhile → 409 RETURN_CREDIT_NOT_REFUND) and
+   *    on the version the operator loaded (a colleague's credit or notes edit
+   *    meanwhile → 409 STALE_WRITE, TASK-2537). The order lock stays first — the
+   *    order every payout locks in — so the guard comes right after it;
    * 3. the order's totals are recomputed and the return's status re-derived (a
    *    credit lowered to what was paid out makes it REFUNDED).
    */
   async setCredit(
     current: ReturnTransitionBasis,
     change: { creditKop: number; creditReason: string },
-    options: { assertCredit: AssertReturnCredit; actorId: string },
+    options: { assertCredit: AssertReturnCredit; actorId: string; expectedUpdatedAt: Date },
   ): Promise<ReturnWithItems> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM orders WHERE id = ${current.orderId} FOR UPDATE`;
@@ -601,13 +647,15 @@ export class ReturnRepository {
       // cover — the order must leave a REFUNDED it got from the lowered credit.
       const wasFullyRefunded = await this.money.isFullyRefunded(tx, current.orderId);
 
-      const { count } = await tx.return.updateMany({
-        where: { id: current.id, decision: ReturnDecision.REFUND, creditKop: { not: null } },
-        data: { creditKop: change.creditKop, creditReason: change.creditReason },
-      });
-      if (count === 0) {
-        throw creditNotRefundError();
-      }
+      await guardedUpdate(
+        tx.return,
+        {
+          where: { id: current.id, decision: ReturnDecision.REFUND, creditKop: { not: null } },
+          expectedUpdatedAt: options.expectedUpdatedAt,
+        },
+        { creditKop: change.creditKop, creditReason: change.creditReason },
+        { notFound: creditNotRefundError },
+      );
 
       await this.money.recompute(tx, current.orderId, options.actorId, {
         coverageLost: wasFullyRefunded,

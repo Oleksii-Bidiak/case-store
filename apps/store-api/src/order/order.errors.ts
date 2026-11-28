@@ -23,13 +23,6 @@ export const OrderErrorCode = {
   /** The order changed after the client read it — a lost update (edge case E-11). */
   STALE: 'ORDER_STALE',
   /**
-   * A delivery edit (address, method, point, shipping cost) came without the
-   * version the client read (TASK-1973, verifier): the method change, the
-   * matrix verdict and the price are decided from that version, so it must be
-   * the one the write is guarded by.
-   */
-  VERSION_REQUIRED: 'ORDER_VERSION_REQUIRED',
-  /**
    * A delivery edit that would change the total while the buyer holds a live
    * LiqPay link (a PENDING attempt): the link is signed for the old amount, so
    * paying it would leave a debt or an overpayment (review R3, TASK-2373).
@@ -192,19 +185,6 @@ export function cartEmptyError(): BadRequestException {
   return new BadRequestException({
     error: OrderErrorCode.CART_EMPTY,
     message: 'Cart is empty — add items before placing an order',
-  });
-}
-
-/**
- * 400 for a delivery edit without `expectedUpdatedAt` (TASK-1973). The admin
- * always sends it; an unguarded delivery edit could re-price an order from a
- * state that is no longer the stored one.
- */
-export function orderVersionRequiredError(): BadRequestException {
-  return new BadRequestException({
-    error: OrderErrorCode.VERSION_REQUIRED,
-    message:
-      'A delivery change must carry expectedUpdatedAt — the version of the order it was decided on',
   });
 }
 
