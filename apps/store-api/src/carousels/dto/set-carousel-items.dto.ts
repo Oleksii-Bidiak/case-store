@@ -1,6 +1,7 @@
 import { ArrayMaxSize, IsArray, IsInt, IsUUID, Min, ValidateNested } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+import { IsExpectedVersion } from '../../common/concurrency';
 
 /**
  * One hand-picked product entry in a MANUAL carousel item write.
@@ -34,4 +35,13 @@ export class SetCarouselItemsDto {
   @ValidateNested({ each: true })
   @Type(() => SetCarouselItemDto)
   items!: SetCarouselItemDto[];
+
+  /**
+   * TASK-2537: REQUIRED — the `version` of the item list the page loaded (`meta.version`
+   * of `GET /admin/carousels/:id/items`). Of two tabs replacing one carousel's items, the
+   * later save is refused (409 STALE_WRITE) instead of silently undoing the first. It is
+   * a separate token from the carousel's `updatedAt`: neither save moves the other's.
+   */
+  @IsExpectedVersion()
+  expectedVersion!: string;
 }

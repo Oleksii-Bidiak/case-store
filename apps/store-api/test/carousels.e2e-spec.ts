@@ -14,9 +14,14 @@ import { RevalidationNotifier } from '../src/publishing';
 import { HttpExceptionFilter } from '../src/common/filters';
 import { ReorderNotFoundError, ReorderStaleError } from '../src/common/reorder';
 import { PrismaService } from '../src/prisma';
+import { StaleWriteException } from '../src/common/concurrency';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+const ITEMS_VERSION = 'a'.repeat(64);
 
 /**
  * E2E tests for the carousel HTTP contract after TASK-660 removed `Carousel.placement`:
@@ -214,7 +219,7 @@ describe('Carousels (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/carousels/${railId}`)
         .set('Authorization', `Bearer ${token}`)
-        .send({ placement: 'HOME_TABS' })
+        .send({ expectedUpdatedAt: LOADED_AT, placement: 'HOME_TABS' })
         .expect(400);
 
       expect(carouselRepositoryMock.update).not.toHaveBeenCalled();
@@ -228,10 +233,15 @@ describe('Carousels (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put(`/api/admin/carousels/${railId}`)
         .set('Authorization', `Bearer ${token}`)
-        .send({ title: 'Новинки 2' })
+        .send({ expectedUpdatedAt: LOADED_AT, title: 'Новинки 2' })
         .expect(200);
 
       expect(carouselRepositoryMock.update).toHaveBeenCalledTimes(1);
+      expect(carouselRepositoryMock.update).toHaveBeenCalledWith(
+        railId,
+        expect.objectContaining({ title: 'Новинки 2' }),
+        LOADED_AT,
+      );
       expect(response.body.data.title).toBe('Новинки 2');
       expect(response.body.data).not.toHaveProperty('placement');
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({
@@ -247,8 +257,68 @@ describe('Carousels (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/carousels/${railId}`)
         .set('Authorization', `Bearer ${token}`)
-        .send({ title: 'x' })
+        .send({ expectedUpdatedAt: LOADED_AT, title: 'x' })
         .expect(404);
+    });
+
+    // TASK-2537: the token is required, and a stale one is a 409 the panel keys off.
+    it('returns 400 naming expectedUpdatedAt when the form sends no token', async () => {
+      const token = generateAccessToken('admin-e2e-1', 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/carousels/${railId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ title: 'Новинки 2' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(carouselRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 STALE_WRITE when the carousel changed since the form loaded', async () => {
+      const token = generateAccessToken('admin-e2e-1', 'ADMIN');
+      carouselRepositoryMock.findById.mockResolvedValue(railCarousel);
+      carouselRepositoryMock.update.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/carousels/${railId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT, title: 'Новинки 2' })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
+    });
+  });
+
+  // ─── PUT /api/admin/carousels/:id/items (TASK-2537) ─────────────────────────
+
+  describe('PUT /api/admin/carousels/:id/items', () => {
+    it('returns 400 naming expectedVersion when the page sends no list version', async () => {
+      const token = generateAccessToken('admin-e2e-1', 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/carousels/${railId}/items`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ items: [] })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedVersion');
+      expect(carouselRepositoryMock.replaceItems).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 STALE_WRITE when the list changed since the page loaded', async () => {
+      const token = generateAccessToken('admin-e2e-1', 'ADMIN');
+      carouselRepositoryMock.findById.mockResolvedValue(railCarousel);
+      carouselRepositoryMock.replaceItems.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/carousels/${railId}/items`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ items: [], expectedVersion: ITEMS_VERSION })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
+      expect(carouselRepositoryMock.replaceItems).toHaveBeenCalledWith(railId, [], ITEMS_VERSION);
     });
   });
 

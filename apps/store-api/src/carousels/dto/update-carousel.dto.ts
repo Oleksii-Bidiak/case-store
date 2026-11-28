@@ -3,6 +3,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type, Transform } from 'class-transformer';
 import { CarouselSource } from '@prisma/client';
 import { PublishFieldsDto } from '../../publishing';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /** Trim leading/trailing whitespace from string inputs (leave non-strings as-is). */
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -72,4 +73,12 @@ export class UpdateCarouselDto extends PublishFieldsDto {
   @IsInt({ message: 'Sort order must be an integer' })
   @Min(0, { message: 'Sort order must be at least 0' })
   sortOrder?: number;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the carousel form loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

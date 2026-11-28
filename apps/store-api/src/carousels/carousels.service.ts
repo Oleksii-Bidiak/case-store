@@ -5,6 +5,7 @@ import {
   CreateCarouselInput,
   UpdateCarouselInput,
   FindAllAdminParams,
+  type CarouselItemWithProduct,
 } from './carousels.repository';
 import { CarouselEntity, CarouselItemEntity, PublicCarouselEntity } from './entities';
 import {
@@ -20,6 +21,16 @@ import { RevalidationNotifier, resolvePublishState, type RevalidateTarget } from
 import { reorderErrorToHttp } from '../common/reorder';
 import type { Paginated, PaginationMeta } from '../common/pagination';
 import { mapWithConcurrency } from '../common/utils';
+import { carouselItemsVersionOf } from './carousel-items-version';
+
+/**
+ * A carousel's hand-picked items as the admin edit page reads and saves them, with the
+ * list's `version` (TASK-2537) — what the next `PUT …/items` echoes as `expectedVersion`.
+ */
+export interface CarouselItemList {
+  items: CarouselItemEntity[];
+  version: string;
+}
 
 /**
  * How many carousels `resolvePublic` resolves at once (TASK-1894). Each resolution is a
@@ -183,7 +194,11 @@ export class CarouselService {
    * real category. Revalidates the homepage whenever public visibility could
    * have changed.
    */
-  async update(id: string, dto: UpdateCarouselDto): Promise<CarouselEntity> {
+  async update(
+    id: string,
+    dto: Omit<UpdateCarouselDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<CarouselEntity> {
     const carousel = await this.carouselRepository.findById(id);
     if (!carousel) {
       throw new NotFoundException('Carousel not found');
@@ -224,7 +239,7 @@ export class CarouselService {
           : resolved.publishedAt;
     }
 
-    const updated = await this.carouselRepository.update(id, input);
+    const updated = await this.carouselRepository.update(id, input, expectedUpdatedAt);
     const entity = CarouselEntity.fromPrisma(updated);
     // Revalidate whenever public visibility could have changed: the carousel is
     // live now, or it was live before (e.g. just unpublished or edited in place).
@@ -306,13 +321,13 @@ export class CarouselService {
   }
 
   /**
-   * Admin read of a carousel's hand-picked items with joined product summaries.
+   * Admin read of a carousel's hand-picked items with joined product summaries, and the
+   * list's `version` (TASK-2537) the next item save echoes back.
    * Throws NotFoundException when the carousel is missing.
    */
-  async getItems(id: string): Promise<CarouselItemEntity[]> {
+  async getItems(id: string): Promise<CarouselItemList> {
     await this.ensureExists(id);
-    const rows = await this.carouselRepository.findItemsWithProducts(id);
-    return rows.map((row) => CarouselItemEntity.fromRepository(row));
+    return toItemList(await this.carouselRepository.findItemsWithProducts(id));
   }
 
   /**
@@ -321,25 +336,33 @@ export class CarouselService {
    * (never read by the resolver) until an admin switches the source, letting a
    * manual list be staged before flipping the switch. Revalidates the homepage
    * only when the carousel is currently PUBLISHED (a DRAFT write changes
-   * nothing public). Returns the fresh item list.
+   * nothing public). Returns the fresh item list with its new version.
+   *
+   * 409 STALE_WRITE when `expectedVersion` — the list's `version` as the page loaded it
+   * — is no longer the list's (TASK-2537); nothing is written then. The carousel's own
+   * `updatedAt` is not moved, so the form saved from the same load is not refused.
    */
-  async setItems(id: string, dto: SetCarouselItemsDto): Promise<CarouselItemEntity[]> {
+  async setItems(
+    id: string,
+    dto: Omit<SetCarouselItemsDto, 'expectedVersion'>,
+    expectedVersion: string,
+  ): Promise<CarouselItemList> {
     const carousel = await this.carouselRepository.findById(id);
     if (!carousel) {
       throw new NotFoundException('Carousel not found');
     }
 
-    await this.carouselRepository.replaceItems(
+    const rows = await this.carouselRepository.replaceItems(
       id,
       dto.items.map((item) => ({ productId: item.productId, sortOrder: item.sortOrder })),
+      expectedVersion,
     );
 
     if (carousel.status === PublishStatus.PUBLISHED) {
       await this.notifyRevalidation();
     }
 
-    const rows = await this.carouselRepository.findItemsWithProducts(id);
-    return rows.map((row) => CarouselItemEntity.fromRepository(row));
+    return toItemList(rows);
   }
 
   // ─── helpers ──────────────────────────────────────────────────────────────
@@ -456,4 +479,12 @@ export class CarouselService {
   private async notifyRevalidation(): Promise<void> {
     await this.revalidation.revalidate(this.revalidateTarget);
   }
+}
+
+/** Repository rows → the admin item list and its version (TASK-2537). */
+function toItemList(rows: readonly CarouselItemWithProduct[]): CarouselItemList {
+  return {
+    items: rows.map((row) => CarouselItemEntity.fromRepository(row)),
+    version: carouselItemsVersionOf(rows),
+  };
 }

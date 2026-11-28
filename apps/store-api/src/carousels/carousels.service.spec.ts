@@ -9,6 +9,11 @@ import { ProductListQueryDto } from '../product/dto';
 import { CategoryRepository } from '../category';
 import { RevalidationNotifier } from '../publishing';
 import { ReorderNotFoundError, ReorderStaleError } from '../common/reorder';
+import { collectionVersion } from '../common/concurrency';
+
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+const ITEMS_VERSION = 'a'.repeat(64);
 
 const baseCarousel = {
   id: 'carousel-uuid-1',
@@ -432,14 +437,16 @@ describe('CarouselService', () => {
     it('throws NotFoundException when the carousel is missing', async () => {
       carouselRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.update('missing', { title: 'x' })).rejects.toThrow(NotFoundException);
+      await expect(service.update('missing', { title: 'x' }, LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('does not touch publish fields when status is omitted', async () => {
       carouselRepositoryMock.findById.mockResolvedValue(baseCarousel);
       carouselRepositoryMock.update.mockResolvedValue(baseCarousel);
 
-      await service.update('carousel-uuid-1', { title: 'Renamed' });
+      await service.update('carousel-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       const passed = carouselRepositoryMock.update.mock.calls[0][1] as {
         status?: PublishStatus;
@@ -453,7 +460,7 @@ describe('CarouselService', () => {
       carouselRepositoryMock.findById.mockResolvedValue(baseCarousel);
       carouselRepositoryMock.update.mockResolvedValue(baseCarousel);
 
-      await service.update('carousel-uuid-1', { title: 'Renamed' });
+      await service.update('carousel-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(carouselsTarget);
     });
@@ -462,7 +469,7 @@ describe('CarouselService', () => {
       carouselRepositoryMock.findById.mockResolvedValue(draftCarousel);
       carouselRepositoryMock.update.mockResolvedValue(draftCarousel);
 
-      await service.update('carousel-uuid-2', { title: 'Renamed' });
+      await service.update('carousel-uuid-2', { title: 'Renamed' }, LOADED_AT);
 
       expect(revalidationMock.revalidate).not.toHaveBeenCalled();
     });
@@ -471,7 +478,7 @@ describe('CarouselService', () => {
       carouselRepositoryMock.findById.mockResolvedValue(baseCarousel);
       carouselRepositoryMock.update.mockResolvedValue(baseCarousel);
 
-      await service.update('carousel-uuid-1', { status: PublishStatus.PUBLISHED });
+      await service.update('carousel-uuid-1', { status: PublishStatus.PUBLISHED }, LOADED_AT);
 
       const passed = carouselRepositoryMock.update.mock.calls[0][1] as {
         status?: PublishStatus;
@@ -486,10 +493,14 @@ describe('CarouselService', () => {
       categoryRepositoryMock.findById.mockResolvedValue(null);
 
       await expect(
-        service.update('carousel-uuid-2', {
-          source: CarouselSource.CATEGORY,
-          categoryId: 'missing-category',
-        }),
+        service.update(
+          'carousel-uuid-2',
+          {
+            source: CarouselSource.CATEGORY,
+            categoryId: 'missing-category',
+          },
+          LOADED_AT,
+        ),
       ).rejects.toThrow(NotFoundException);
       expect(carouselRepositoryMock.update).not.toHaveBeenCalled();
     });
@@ -498,7 +509,7 @@ describe('CarouselService', () => {
       carouselRepositoryMock.findById.mockResolvedValue(draftCarousel);
 
       await expect(
-        service.update('carousel-uuid-2', { source: CarouselSource.CATEGORY }),
+        service.update('carousel-uuid-2', { source: CarouselSource.CATEGORY }, LOADED_AT),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -510,7 +521,7 @@ describe('CarouselService', () => {
       categoryRepositoryMock.findById.mockResolvedValue({ id: 'category-1' });
       carouselRepositoryMock.update.mockResolvedValue(draftCarousel);
 
-      await service.update('carousel-uuid-2', { source: CarouselSource.CATEGORY });
+      await service.update('carousel-uuid-2', { source: CarouselSource.CATEGORY }, LOADED_AT);
 
       expect(categoryRepositoryMock.findById).toHaveBeenCalledWith('category-1');
       const passed = carouselRepositoryMock.update.mock.calls[0][1] as {
@@ -527,7 +538,7 @@ describe('CarouselService', () => {
       });
       carouselRepositoryMock.update.mockResolvedValue(draftCarousel);
 
-      await service.update('carousel-uuid-2', { source: CarouselSource.MANUAL });
+      await service.update('carousel-uuid-2', { source: CarouselSource.MANUAL }, LOADED_AT);
 
       const passed = carouselRepositoryMock.update.mock.calls[0][1] as {
         categoryId?: string | null;
@@ -618,8 +629,10 @@ describe('CarouselService', () => {
       carouselRepositoryMock.findById.mockResolvedValue(baseCarousel);
       carouselRepositoryMock.findItemsWithProducts.mockResolvedValue([itemRow]);
 
-      const result = await service.getItems('carousel-uuid-1');
+      const { items: result, version } = await service.getItems('carousel-uuid-1');
 
+      // TASK-2537: the list version the next item save echoes back.
+      expect(version).toBe(collectionVersion(['product-1=0']));
       expect(result).toHaveLength(1);
       expect(result[0]).toBeInstanceOf(CarouselItemEntity);
       expect(result[0].product).toMatchObject({
@@ -635,13 +648,15 @@ describe('CarouselService', () => {
   describe('setItems', () => {
     beforeEach(() => {
       carouselRepositoryMock.findItemsWithProducts.mockResolvedValue([]);
-      carouselRepositoryMock.replaceItems.mockResolvedValue(undefined);
+      carouselRepositoryMock.replaceItems.mockResolvedValue([]);
     });
 
     it('throws NotFoundException when the carousel is missing', async () => {
       carouselRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.setItems('missing', { items: [] })).rejects.toThrow(NotFoundException);
+      await expect(service.setItems('missing', { items: [] }, ITEMS_VERSION)).rejects.toThrow(
+        NotFoundException,
+      );
       expect(carouselRepositoryMock.replaceItems).not.toHaveBeenCalled();
     });
 
@@ -651,17 +666,34 @@ describe('CarouselService', () => {
         source: CarouselSource.MANUAL,
       });
 
-      await service.setItems('carousel-uuid-1', {
-        items: [
+      await service.setItems(
+        'carousel-uuid-1',
+        {
+          items: [
+            { productId: 'product-2', sortOrder: 0 },
+            { productId: 'product-1', sortOrder: 1 },
+          ],
+        },
+        ITEMS_VERSION,
+      );
+
+      expect(carouselRepositoryMock.replaceItems).toHaveBeenCalledWith(
+        'carousel-uuid-1',
+        [
           { productId: 'product-2', sortOrder: 0 },
           { productId: 'product-1', sortOrder: 1 },
         ],
-      });
+        ITEMS_VERSION,
+      );
+    });
 
-      expect(carouselRepositoryMock.replaceItems).toHaveBeenCalledWith('carousel-uuid-1', [
-        { productId: 'product-2', sortOrder: 0 },
-        { productId: 'product-1', sortOrder: 1 },
-      ]);
+    it('answers the list the write stored, with its new version (TASK-2537)', async () => {
+      carouselRepositoryMock.findById.mockResolvedValue(draftCarousel);
+      carouselRepositoryMock.replaceItems.mockResolvedValue([]);
+
+      const saved = await service.setItems('carousel-uuid-2', { items: [] }, ITEMS_VERSION);
+
+      expect(saved).toEqual({ items: [], version: collectionVersion([]) });
     });
 
     it('clears to empty via an empty items array', async () => {
@@ -670,21 +702,29 @@ describe('CarouselService', () => {
         source: CarouselSource.MANUAL,
       });
 
-      await service.setItems('carousel-uuid-1', { items: [] });
+      await service.setItems('carousel-uuid-1', { items: [] }, ITEMS_VERSION);
 
-      expect(carouselRepositoryMock.replaceItems).toHaveBeenCalledWith('carousel-uuid-1', []);
+      expect(carouselRepositoryMock.replaceItems).toHaveBeenCalledWith(
+        'carousel-uuid-1',
+        [],
+        ITEMS_VERSION,
+      );
     });
 
     it('accepts a write on a non-MANUAL carousel (inert until switched)', async () => {
       carouselRepositoryMock.findById.mockResolvedValue(draftCarousel);
 
-      await service.setItems('carousel-uuid-2', {
-        items: [{ productId: 'product-1', sortOrder: 0 }],
-      });
+      await service.setItems(
+        'carousel-uuid-2',
+        { items: [{ productId: 'product-1', sortOrder: 0 }] },
+        ITEMS_VERSION,
+      );
 
-      expect(carouselRepositoryMock.replaceItems).toHaveBeenCalledWith('carousel-uuid-2', [
-        { productId: 'product-1', sortOrder: 0 },
-      ]);
+      expect(carouselRepositoryMock.replaceItems).toHaveBeenCalledWith(
+        'carousel-uuid-2',
+        [{ productId: 'product-1', sortOrder: 0 }],
+        ITEMS_VERSION,
+      );
     });
 
     it('revalidates only when the target carousel is currently PUBLISHED', async () => {
@@ -693,7 +733,7 @@ describe('CarouselService', () => {
         source: CarouselSource.MANUAL,
       });
 
-      await service.setItems('carousel-uuid-1', { items: [] });
+      await service.setItems('carousel-uuid-1', { items: [] }, ITEMS_VERSION);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(carouselsTarget);
     });
@@ -701,7 +741,7 @@ describe('CarouselService', () => {
     it('does not revalidate when the target carousel is a DRAFT', async () => {
       carouselRepositoryMock.findById.mockResolvedValue(draftCarousel);
 
-      await service.setItems('carousel-uuid-2', { items: [] });
+      await service.setItems('carousel-uuid-2', { items: [] }, ITEMS_VERSION);
 
       expect(revalidationMock.revalidate).not.toHaveBeenCalled();
     });
