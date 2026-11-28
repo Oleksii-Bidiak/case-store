@@ -237,8 +237,11 @@ export class StaffService {
     // Deactivation is deliberately NOT this: `setStatus(false)` keeps the rows,
     // because `isActive` is a reversible toggle and the account stays in staff
     // scope, where the set remains visible and editable the whole time.
+    //
+    // No version to compare — there is no grid behind a role change — but the clear
+    // still takes the grants lock, so it serialises with a grid save (TASK-2537).
     if (levelOfRole(role) < AccessLevel.MANAGER) {
-      await this.permissionGrants.replaceForUser(id, []);
+      await this.permissionGrants.replaceForUser(id, [], { expectedVersion: null });
     }
 
     // A demoted employee must not keep a working session. PermissionGuard already
@@ -383,22 +386,27 @@ export class StaffService {
    * @throws NotFoundException for a missing id or a customer's
    * @throws ForbiddenException when the target is at or above the caller's level
    * @throws BadRequestException on an unknown or non-grantable key
+   * @throws StaleWriteException (409 STALE_WRITE) when the set is no longer at
+   *   `expectedVersion` — a colleague saved it, or applied a template, meanwhile
    */
   async setPermissions(
     id: string,
     permissions: readonly string[],
     actor: PermissionActor,
+    expectedVersion: string,
   ): Promise<StaffPermissionChange> {
     const account = await this.requireStaff(id);
     assertMayManage(actor, account.user);
 
     const requested = assertGrantablePermissions(permissions);
 
-    // Read the old set inside the same operation that replaces it: this is the
-    // pre-image the audit row needs, and a caller fetching it separately would be
-    // recording a different instant.
-    const before = await this.permissionGrants.findByUserId(id);
-    const after = await this.permissionGrants.replaceForUser(id, requested);
+    // The old set is read by the replace itself, under the person's grants lock and
+    // inside its transaction: this is the pre-image the audit row needs, and a read
+    // taken here, before the lock, would be recording a different instant. The same
+    // read is what `expectedVersion` is compared against (409 STALE_WRITE, TASK-2537).
+    const { before, after } = await this.permissionGrants.replaceForUser(id, requested, {
+      expectedVersion,
+    });
 
     return {
       entity: StaffPermissionsEntity.fromParts(account.user, after),

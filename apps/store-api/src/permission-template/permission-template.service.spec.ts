@@ -71,6 +71,10 @@ const staffServiceMock = {
   getPermissions: jest.fn(),
 };
 
+/** What the editor loaded (TASK-2537): a template's updatedAt, a person's grants version. */
+const LOADED_AT = '2026-03-01T00:00:00.000Z';
+const LOADED_VERSION = 'b'.repeat(64);
+
 describe('PermissionTemplateService (TASK-477)', () => {
   let service: PermissionTemplateService;
 
@@ -145,27 +149,35 @@ describe('PermissionTemplateService (TASK-477)', () => {
       repositoryMock.findById.mockResolvedValue(operatorTemplate);
       repositoryMock.update.mockResolvedValue(operatorTemplate);
 
-      await service.update('template-1', { permissions: ['orders:read'] });
+      await service.update('template-1', { permissions: ['orders:read'] }, LOADED_AT);
 
-      expect(repositoryMock.update).toHaveBeenCalledWith('template-1', {
-        permissions: ['orders:read'],
-      });
+      expect(repositoryMock.update).toHaveBeenCalledWith(
+        'template-1',
+        {
+          permissions: ['orders:read'],
+        },
+        new Date(LOADED_AT),
+      );
     });
 
     it('leaves the set alone when only the name changes', async () => {
       repositoryMock.findById.mockResolvedValue(operatorTemplate);
       repositoryMock.update.mockResolvedValue(operatorTemplate);
 
-      await service.update('template-1', { name: 'Оператор' });
+      await service.update('template-1', { name: 'Оператор' }, LOADED_AT);
 
-      expect(repositoryMock.update).toHaveBeenCalledWith('template-1', { name: 'Оператор' });
+      expect(repositoryMock.update).toHaveBeenCalledWith(
+        'template-1',
+        { name: 'Оператор' },
+        new Date(LOADED_AT),
+      );
     });
 
     it('refuses a non-grantable key on edit as firmly as on create', async () => {
       repositoryMock.findById.mockResolvedValue(operatorTemplate);
 
       await expect(
-        service.update('template-1', { permissions: ['orders:read', 'staff:read'] }),
+        service.update('template-1', { permissions: ['orders:read', 'staff:read'] }, LOADED_AT),
       ).rejects.toThrow(BadRequestException);
       expect(repositoryMock.update).not.toHaveBeenCalled();
     });
@@ -173,16 +185,18 @@ describe('PermissionTemplateService (TASK-477)', () => {
     it('is 404 for a template that does not exist', async () => {
       repositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.update('nope', { name: 'x' })).rejects.toThrow(NotFoundException);
+      await expect(service.update('nope', { name: 'x' }, LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('refuses renaming onto another template’s name', async () => {
       repositoryMock.findById.mockResolvedValue(operatorTemplate);
       repositoryMock.findByName.mockResolvedValue({ ...operatorTemplate, id: 'template-2' });
 
-      await expect(service.update('template-1', { name: 'Контент-менеджер' })).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.update('template-1', { name: 'Контент-менеджер' }, LOADED_AT),
+      ).rejects.toThrow(ConflictException);
     });
   });
 
@@ -217,19 +231,20 @@ describe('PermissionTemplateService (TASK-477)', () => {
     it('hands the template’s keys to the ONE write that grants a person anything', async () => {
       repositoryMock.findById.mockResolvedValue(operatorTemplate);
 
-      await service.apply('template-1', 'manager-1', deputyActor);
+      await service.apply('template-1', 'manager-1', deputyActor, LOADED_VERSION);
 
       expect(staffServiceMock.setPermissions).toHaveBeenCalledWith(
         'manager-1',
         ['orders:read', 'orders:write'],
         deputyActor,
+        LOADED_VERSION,
       );
     });
 
     it('passes a plain array — nothing that could become a link later', async () => {
       repositoryMock.findById.mockResolvedValue(operatorTemplate);
 
-      await service.apply('template-1', 'manager-1', ownerActor);
+      await service.apply('template-1', 'manager-1', ownerActor, LOADED_VERSION);
 
       const [, keys] = staffServiceMock.setPermissions.mock.calls[0] as [string, unknown, unknown];
       expect(Array.isArray(keys)).toBe(true);
@@ -245,7 +260,7 @@ describe('PermissionTemplateService (TASK-477)', () => {
         entity: { userId: 'manager-1' },
       });
 
-      const result = await service.apply('template-1', 'manager-1', ownerActor);
+      const result = await service.apply('template-1', 'manager-1', ownerActor, LOADED_VERSION);
 
       expect(result.before).toEqual(['blog:write']);
       expect(result.after).toEqual(['orders:read', 'orders:write']);
@@ -255,7 +270,7 @@ describe('PermissionTemplateService (TASK-477)', () => {
     it('is 404 for a template that does not exist, and writes nothing', async () => {
       repositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.apply('nope', 'manager-1', ownerActor)).rejects.toThrow(
+      await expect(service.apply('nope', 'manager-1', ownerActor, LOADED_VERSION)).rejects.toThrow(
         NotFoundException,
       );
       expect(staffServiceMock.setPermissions).not.toHaveBeenCalled();
@@ -269,9 +284,9 @@ describe('PermissionTemplateService (TASK-477)', () => {
       repositoryMock.findById.mockResolvedValue(operatorTemplate);
       staffServiceMock.setPermissions.mockRejectedValue(new ForbiddenException());
 
-      await expect(service.apply('template-1', 'admin-2', deputyActor)).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(
+        service.apply('template-1', 'admin-2', deputyActor, LOADED_VERSION),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -319,14 +334,18 @@ describe('PermissionTemplateService (TASK-477)', () => {
     it('editing a template does not change what somebody already set up from it can do', async () => {
       const { granted } = withStore();
 
-      await service.apply('template-1', 'manager-1', ownerActor);
+      await service.apply('template-1', 'manager-1', ownerActor, LOADED_VERSION);
       expect(granted.get('manager-1')).toEqual(['orders:read', 'orders:write']);
 
       // The owner decides order operators should also see payments — for the NEXT
       // hire. Nobody performed a permission change on the person already working.
-      await service.update('template-1', {
-        permissions: ['orders:read', 'orders:write', 'payments:read'],
-      });
+      await service.update(
+        'template-1',
+        {
+          permissions: ['orders:read', 'orders:write', 'payments:read'],
+        },
+        LOADED_AT,
+      );
 
       expect(granted.get('manager-1')).toEqual(['orders:read', 'orders:write']);
     });
@@ -334,7 +353,7 @@ describe('PermissionTemplateService (TASK-477)', () => {
     it('a person given an extra key beyond the template never drifts back to it', async () => {
       const { granted } = withStore();
 
-      await service.apply('template-1', 'manager-1', ownerActor);
+      await service.apply('template-1', 'manager-1', ownerActor, LOADED_VERSION);
 
       // One extra tick on top of the template — the case a live link would
       // desynchronise on.
@@ -342,10 +361,11 @@ describe('PermissionTemplateService (TASK-477)', () => {
         'manager-1',
         ['orders:read', 'orders:write', 'blog:write'],
         ownerActor,
+        LOADED_VERSION,
       );
       expect(granted.get('manager-1')).toEqual(['orders:read', 'orders:write', 'blog:write']);
 
-      await service.update('template-1', { permissions: ['orders:read'] });
+      await service.update('template-1', { permissions: ['orders:read'] }, LOADED_AT);
 
       expect(granted.get('manager-1')).toEqual(['orders:read', 'orders:write', 'blog:write']);
     });
@@ -354,7 +374,7 @@ describe('PermissionTemplateService (TASK-477)', () => {
       const { granted } = withStore();
       repositoryMock.remove.mockResolvedValue(undefined);
 
-      await service.apply('template-1', 'manager-1', ownerActor);
+      await service.apply('template-1', 'manager-1', ownerActor, LOADED_VERSION);
       await service.remove('template-1');
 
       expect(granted.get('manager-1')).toEqual(['orders:read', 'orders:write']);
@@ -363,10 +383,15 @@ describe('PermissionTemplateService (TASK-477)', () => {
     it('applying the same template twice to two people gives each their own copy', async () => {
       const { granted } = withStore();
 
-      await service.apply('template-1', 'manager-1', ownerActor);
-      await service.apply('template-1', 'manager-2', ownerActor);
+      await service.apply('template-1', 'manager-1', ownerActor, LOADED_VERSION);
+      await service.apply('template-1', 'manager-2', ownerActor, LOADED_VERSION);
 
-      await staffServiceMock.setPermissions('manager-1', ['orders:read'], ownerActor);
+      await staffServiceMock.setPermissions(
+        'manager-1',
+        ['orders:read'],
+        ownerActor,
+        LOADED_VERSION,
+      );
 
       expect(granted.get('manager-1')).toEqual(['orders:read']);
       expect(granted.get('manager-2')).toEqual(['orders:read', 'orders:write']);

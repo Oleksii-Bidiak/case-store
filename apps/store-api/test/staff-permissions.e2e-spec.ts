@@ -12,6 +12,7 @@ import { UserRepository } from '../src/user/user.repository';
 import { StaffRepository } from '../src/staff/staff.repository';
 import { PrismaService } from '../src/prisma';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+import { collectionVersion } from '../src/common/concurrency';
 
 /**
  * Per-person permissions and templates over HTTP (TASK-477, plan 181).
@@ -146,6 +147,13 @@ describe('Staff permissions & templates (e2e)', () => {
 
   const keysOf = (userId: string): string[] => [...(grants.get(userId) ?? [])].sort();
 
+  /** The version a screen showing this person's grid holds right now (TASK-2537). */
+  const versionOf = (userId: string): string => collectionVersion(keysOf(userId));
+
+  /** The version a screen showing this template holds right now (TASK-2537). */
+  const updatedAtOf = (templateId: string): string =>
+    (templates.get(templateId)?.updatedAt ?? new Date('2026-03-01T00:00:00.000Z')).toISOString();
+
   const templateRecord = (id: string) => {
     const template = templates.get(id);
     if (!template) {
@@ -167,6 +175,10 @@ describe('Staff permissions & templates (e2e)', () => {
     // callback against this same object is what makes delete-then-insert behave
     // as one unit here as it does in Postgres.
     $transaction: (fn: (tx: unknown) => unknown) => Promise.resolve(fn(prismaServiceMock)),
+    // The grants lock (TASK-2537). One request at a time reaches this store, so taking it
+    // is all there is to model; the serialisation itself is proven on Postgres in
+    // staff-permissions-stale-write.int-spec.ts.
+    $executeRaw: () => Promise.resolve(1),
 
     user: {
       findFirst: ({ where }: { where: { id: string; isActive?: boolean } }) => {
@@ -256,6 +268,33 @@ describe('Staff permissions & templates (e2e)', () => {
           updatedAt: new Date('2026-03-02T00:00:00.000Z'),
         });
         return Promise.resolve(templateRecord(where.id));
+      },
+      // `guardedUpdate` (TASK-2537): a write matches only the version it was given, and
+      // every accepted write moves the version on.
+      updateMany: ({
+        where,
+        data,
+      }: {
+        where: { id: string; updatedAt: Date };
+        data: { name?: string; description?: string | null };
+      }) => {
+        const current = templates.get(where.id);
+        if (!current || current.updatedAt.getTime() !== where.updatedAt.getTime()) {
+          return Promise.resolve({ count: 0 });
+        }
+        templates.set(where.id, {
+          ...current,
+          ...(data.name === undefined ? {} : { name: data.name }),
+          ...(data.description === undefined ? {} : { description: data.description }),
+          updatedAt: new Date(current.updatedAt.getTime() + 1000),
+        });
+        return Promise.resolve({ count: 1 });
+      },
+      findFirst: ({ where }: { where: { id: string } }) =>
+        Promise.resolve(templates.get(where.id) ?? null),
+      findUniqueOrThrow: ({ where }: { where: { id: string } }) => {
+        const row = templateRecord(where.id);
+        return row ? Promise.resolve(row) : Promise.reject(new Error('not found'));
       },
       delete: ({ where }: { where: { id: string } }) => {
         const removed = templateRecord(where.id);
@@ -482,7 +521,10 @@ describe('Staff permissions & templates (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
         .set('Authorization', asDeputy())
-        .send({ permissions: ['orders:read', 'orders:write'] })
+        .send({
+          permissions: ['orders:read', 'orders:write'],
+          expectedVersion: versionOf(TARGET_MANAGER_ID),
+        })
         .expect(200);
 
       expect(response.body.data.permissions).toEqual(['orders:read', 'orders:write']);
@@ -493,7 +535,10 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:read', 'orders:read'] })
+        .send({
+          permissions: ['orders:read', 'orders:read'],
+          expectedVersion: versionOf(TARGET_MANAGER_ID),
+        })
         .expect(200);
 
       expect(keysOf(TARGET_MANAGER_ID)).toEqual(['orders:read']);
@@ -505,7 +550,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
         .set('Authorization', asOwner())
-        .send({ permissions: [] })
+        .send({ permissions: [], expectedVersion: versionOf(TARGET_MANAGER_ID) })
         .expect(200);
 
       expect(keysOf(TARGET_MANAGER_ID)).toEqual([]);
@@ -517,7 +562,10 @@ describe('Staff permissions & templates (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:read', 'staff:write', 'audit:read'] })
+        .send({
+          permissions: ['orders:read', 'staff:write', 'audit:read'],
+          expectedVersion: versionOf(TARGET_MANAGER_ID),
+        })
         .expect(400);
 
       expect(response.body.message).toContain('staff:write');
@@ -529,7 +577,7 @@ describe('Staff permissions & templates (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:teleport'] })
+        .send({ permissions: ['orders:teleport'], expectedVersion: versionOf(TARGET_MANAGER_ID) })
         .expect(400);
 
       expect(response.body.message).toContain('orders:teleport');
@@ -540,7 +588,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_ADMIN_ID}/permissions`)
         .set('Authorization', asDeputy())
-        .send({ permissions: ['orders:read'] })
+        .send({ permissions: ['orders:read'], expectedVersion: versionOf(TARGET_ADMIN_ID) })
         .expect(403);
 
       expect(keysOf(TARGET_ADMIN_ID)).toEqual([]);
@@ -551,7 +599,7 @@ describe('Staff permissions & templates (e2e)', () => {
         await request(app.getHttpServer())
           .put(`/api/admin/staff/${OWNER_ID}/permissions`)
           .set('Authorization', caller)
-          .send({ permissions: ['orders:read'] })
+          .send({ permissions: ['orders:read'], expectedVersion: versionOf(OWNER_ID) })
           .expect(403);
       }
 
@@ -562,7 +610,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_ADMIN_ID}/permissions`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:read'] })
+        .send({ permissions: ['orders:read'], expectedVersion: versionOf(TARGET_ADMIN_ID) })
         .expect(200);
 
       expect(keysOf(TARGET_ADMIN_ID)).toEqual(['orders:read']);
@@ -574,7 +622,10 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
         .set('Authorization', asDeputy())
-        .send({ permissions: ['orders:read', 'orders:write'] })
+        .send({
+          permissions: ['orders:read', 'orders:write'],
+          expectedVersion: versionOf(TARGET_MANAGER_ID),
+        })
         .expect(200);
 
       // One row, not two: the route records its own entry (with the pre-image the
@@ -598,7 +649,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${OWNER_ID}/permissions`)
         .set('Authorization', asDeputy())
-        .send({ permissions: ['orders:read'] })
+        .send({ permissions: ['orders:read'], expectedVersion: versionOf(OWNER_ID) })
         .expect(403);
 
       expect(auditRows).toHaveLength(0);
@@ -612,7 +663,10 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${MANAGER_ACTOR_ID}/permissions`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:read', 'orders:write'] })
+        .send({
+          permissions: ['orders:read', 'orders:write'],
+          expectedVersion: versionOf(MANAGER_ACTOR_ID),
+        })
         .expect(200);
 
       const before = await request(app.getHttpServer())
@@ -624,7 +678,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${MANAGER_ACTOR_ID}/permissions`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:read'] })
+        .send({ permissions: ['orders:read'], expectedVersion: versionOf(MANAGER_ACTOR_ID) })
         .expect(200);
 
       const readsBefore = userReads;
@@ -713,7 +767,11 @@ describe('Staff permissions & templates (e2e)', () => {
       const patched = await request(app.getHttpServer())
         .patch(`/api/admin/permission-templates/${id}`)
         .set('Authorization', asDeputy())
-        .send({ name: 'Контент-менеджер', permissions: ['blog:write', 'pages:write'] })
+        .send({
+          expectedUpdatedAt: updatedAtOf(id),
+          name: 'Контент-менеджер',
+          permissions: ['blog:write', 'pages:write'],
+        })
         .expect(200);
 
       expect(patched.body.data.name).toBe('Контент-менеджер');
@@ -722,7 +780,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .patch(`/api/admin/permission-templates/${id}`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['audit:read'] })
+        .send({ expectedUpdatedAt: updatedAtOf(id), permissions: ['audit:read'] })
         .expect(400);
     });
 
@@ -752,7 +810,7 @@ describe('Staff permissions & templates (e2e)', () => {
       const response = await request(app.getHttpServer())
         .post(`/api/admin/permission-templates/${id}/apply`)
         .set('Authorization', asDeputy())
-        .send({ userId: TARGET_MANAGER_ID })
+        .send({ userId: TARGET_MANAGER_ID, expectedVersion: versionOf(TARGET_MANAGER_ID) })
         .expect(200);
 
       expect(response.body.data.before).toEqual(['blog:write']);
@@ -766,7 +824,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .post(`/api/admin/permission-templates/${id}/apply`)
         .set('Authorization', asDeputy())
-        .send({ userId: TARGET_ADMIN_ID })
+        .send({ userId: TARGET_ADMIN_ID, expectedVersion: versionOf(TARGET_ADMIN_ID) })
         .expect(403);
 
       expect(keysOf(TARGET_ADMIN_ID)).toEqual([]);
@@ -778,13 +836,13 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .post(`/api/admin/permission-templates/${id}/apply`)
         .set('Authorization', asOwner())
-        .send({ userId: CUSTOMER_ID })
+        .send({ userId: CUSTOMER_ID, expectedVersion: versionOf(CUSTOMER_ID) })
         .expect(404);
 
       await request(app.getHttpServer())
         .post(`/api/admin/permission-templates/${MISSING_ID}/apply`)
         .set('Authorization', asOwner())
-        .send({ userId: TARGET_MANAGER_ID })
+        .send({ userId: TARGET_MANAGER_ID, expectedVersion: versionOf(TARGET_MANAGER_ID) })
         .expect(404);
     });
 
@@ -795,7 +853,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .post(`/api/admin/permission-templates/${id}/apply`)
         .set('Authorization', asOwner())
-        .send({ userId: TARGET_MANAGER_ID })
+        .send({ userId: TARGET_MANAGER_ID, expectedVersion: versionOf(TARGET_MANAGER_ID) })
         .expect(200);
 
       const rows = auditRows.filter((row) => row.action === 'permissionTemplate.apply');
@@ -823,14 +881,17 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .post(`/api/admin/permission-templates/${id}/apply`)
         .set('Authorization', asOwner())
-        .send({ userId: TARGET_MANAGER_ID })
+        .send({ userId: TARGET_MANAGER_ID, expectedVersion: versionOf(TARGET_MANAGER_ID) })
         .expect(200);
       expect(keysOf(TARGET_MANAGER_ID)).toEqual(['orders:read', 'orders:write']);
 
       await request(app.getHttpServer())
         .patch(`/api/admin/permission-templates/${id}`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:read', 'orders:write', 'payments:read', 'payments:refund'] })
+        .send({
+          expectedUpdatedAt: updatedAtOf(id),
+          permissions: ['orders:read', 'orders:write', 'payments:read', 'payments:refund'],
+        })
         .expect(200);
 
       const after = await request(app.getHttpServer())
@@ -847,7 +908,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .post(`/api/admin/permission-templates/${id}/apply`)
         .set('Authorization', asOwner())
-        .send({ userId: TARGET_MANAGER_ID })
+        .send({ userId: TARGET_MANAGER_ID, expectedVersion: versionOf(TARGET_MANAGER_ID) })
         .expect(200);
 
       // One extra tick on top of the template — the normal case, and the one a
@@ -855,13 +916,16 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:read', 'orders:write', 'blog:write'] })
+        .send({
+          permissions: ['orders:read', 'orders:write', 'blog:write'],
+          expectedVersion: versionOf(TARGET_MANAGER_ID),
+        })
         .expect(200);
 
       await request(app.getHttpServer())
         .patch(`/api/admin/permission-templates/${id}`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:read'] })
+        .send({ expectedUpdatedAt: updatedAtOf(id), permissions: ['orders:read'] })
         .expect(200);
 
       const after = await request(app.getHttpServer())
@@ -878,7 +942,7 @@ describe('Staff permissions & templates (e2e)', () => {
       await request(app.getHttpServer())
         .post(`/api/admin/permission-templates/${id}/apply`)
         .set('Authorization', asOwner())
-        .send({ userId: TARGET_MANAGER_ID })
+        .send({ userId: TARGET_MANAGER_ID, expectedVersion: versionOf(TARGET_MANAGER_ID) })
         .expect(200);
 
       await request(app.getHttpServer())
@@ -896,18 +960,156 @@ describe('Staff permissions & templates (e2e)', () => {
         await request(app.getHttpServer())
           .post(`/api/admin/permission-templates/${id}/apply`)
           .set('Authorization', asOwner())
-          .send({ userId })
+          .send({ userId, expectedVersion: versionOf(userId) })
           .expect(200);
       }
 
       await request(app.getHttpServer())
         .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
         .set('Authorization', asOwner())
-        .send({ permissions: ['orders:read'] })
+        .send({ permissions: ['orders:read'], expectedVersion: versionOf(TARGET_MANAGER_ID) })
         .expect(200);
 
       expect(keysOf(TARGET_MANAGER_ID)).toEqual(['orders:read']);
       expect(keysOf(MANAGER_ACTOR_ID)).toEqual(['orders:read', 'orders:write']);
+    });
+  });
+
+  // ─── Two operators, one screen state (TASK-2537, TASK-2463) ─────────────────
+
+  describe('a stale write is refused, never applied (TASK-2537, TASK-2463)', () => {
+    /** What an operator's grid was loaded with — the `version` the GET answers. */
+    async function loadedGrantsVersion(userId: string): Promise<string> {
+      const response = await request(app.getHttpServer())
+        .get(`/api/admin/staff/${userId}/permissions`)
+        .set('Authorization', asOwner())
+        .expect(200);
+      return response.body.data.version as string;
+    }
+
+    it('answers a version with the grid, and a write moves it on', async () => {
+      grants.set(TARGET_MANAGER_ID, new Set(['orders:read']));
+      const loaded = await loadedGrantsVersion(TARGET_MANAGER_ID);
+      expect(loaded).toMatch(/^[a-f0-9]{64}$/);
+
+      const written = await request(app.getHttpServer())
+        .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
+        .set('Authorization', asOwner())
+        .send({ permissions: ['orders:read', 'orders:write'], expectedVersion: loaded })
+        .expect(200);
+
+      expect(written.body.data.version).not.toBe(loaded);
+      expect(written.body.data.version).toBe(await loadedGrantsVersion(TARGET_MANAGER_ID));
+    });
+
+    it('refuses B’s grid over A’s newer one — 409 STALE_WRITE, A’s set stays, no audit row', async () => {
+      grants.set(TARGET_MANAGER_ID, new Set(['orders:read']));
+      const loaded = await loadedGrantsVersion(TARGET_MANAGER_ID);
+
+      await request(app.getHttpServer())
+        .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
+        .set('Authorization', asOwner())
+        .send({ permissions: ['orders:read', 'orders:write'], expectedVersion: loaded })
+        .expect(200);
+      const stale = await request(app.getHttpServer())
+        .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
+        .set('Authorization', asDeputy())
+        .send({ permissions: ['blog:write'], expectedVersion: loaded })
+        .expect(409);
+
+      expect(stale.body).toHaveProperty('error', 'STALE_WRITE');
+      expect(keysOf(TARGET_MANAGER_ID)).toEqual(['orders:read', 'orders:write']);
+      expect(auditRows.filter((row) => row.action === 'staff.updatePermissions')).toHaveLength(1);
+    });
+
+    it('is 400 naming expectedVersion when the grid is sent without it, and writes nothing', async () => {
+      grants.set(TARGET_MANAGER_ID, new Set(['orders:read']));
+
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
+        .set('Authorization', asOwner())
+        .send({ permissions: ['blog:write'] })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedVersion');
+      expect(keysOf(TARGET_MANAGER_ID)).toEqual(['orders:read']);
+    });
+
+    it('refuses applying a template over grants that changed since the screen loaded', async () => {
+      const created = await createTemplate({
+        name: 'Оператор замовлень',
+        permissions: ['orders:read', 'orders:write'],
+      }).expect(201);
+      const templateId = created.body.data.id as string;
+      grants.set(TARGET_MANAGER_ID, new Set(['blog:write']));
+      const loaded = await loadedGrantsVersion(TARGET_MANAGER_ID);
+
+      // A colleague edits the person's grid meanwhile — the same lock and version.
+      await request(app.getHttpServer())
+        .put(`/api/admin/staff/${TARGET_MANAGER_ID}/permissions`)
+        .set('Authorization', asOwner())
+        .send({ permissions: ['blog:write', 'pages:write'], expectedVersion: loaded })
+        .expect(200);
+      const stale = await request(app.getHttpServer())
+        .post(`/api/admin/permission-templates/${templateId}/apply`)
+        .set('Authorization', asDeputy())
+        .send({ userId: TARGET_MANAGER_ID, expectedVersion: loaded })
+        .expect(409);
+
+      expect(stale.body).toHaveProperty('error', 'STALE_WRITE');
+      expect(keysOf(TARGET_MANAGER_ID)).toEqual(['blog:write', 'pages:write']);
+      expect(auditRows.filter((row) => row.action === 'permissionTemplate.apply')).toHaveLength(0);
+    });
+
+    it('is 400 naming expectedVersion when a template is applied without it', async () => {
+      const created = await createTemplate({ name: 'Продавець', permissions: ['orders:read'] });
+      const response = await request(app.getHttpServer())
+        .post(`/api/admin/permission-templates/${created.body.data.id as string}/apply`)
+        .set('Authorization', asOwner())
+        .send({ userId: TARGET_MANAGER_ID })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedVersion');
+      expect(keysOf(TARGET_MANAGER_ID)).toEqual([]);
+    });
+
+    it('refuses B’s template edit over A’s newer one — 409 STALE_WRITE, A’s edit stays', async () => {
+      const created = await createTemplate({ name: 'Контент', permissions: ['blog:write'] });
+      const templateId = created.body.data.id as string;
+      const loaded = created.body.data.updatedAt as string;
+
+      await request(app.getHttpServer())
+        .patch(`/api/admin/permission-templates/${templateId}`)
+        .set('Authorization', asOwner())
+        .send({ permissions: ['blog:write', 'pages:write'], expectedUpdatedAt: loaded })
+        .expect(200);
+      const stale = await request(app.getHttpServer())
+        .patch(`/api/admin/permission-templates/${templateId}`)
+        .set('Authorization', asDeputy())
+        .send({ name: 'Контент-менеджер', permissions: [], expectedUpdatedAt: loaded })
+        .expect(409);
+
+      expect(stale.body).toHaveProperty('error', 'STALE_WRITE');
+      const template = await request(app.getHttpServer())
+        .get(`/api/admin/permission-templates/${templateId}`)
+        .set('Authorization', asOwner())
+        .expect(200);
+      expect(template.body.data).toMatchObject({
+        name: 'Контент',
+        permissions: ['blog:write', 'pages:write'],
+      });
+    });
+
+    it('is 400 naming expectedUpdatedAt when a template is edited without it', async () => {
+      const created = await createTemplate({ name: 'Контент', permissions: ['blog:write'] });
+
+      const response = await request(app.getHttpServer())
+        .patch(`/api/admin/permission-templates/${created.body.data.id as string}`)
+        .set('Authorization', asOwner())
+        .send({ name: 'Контент-менеджер' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
     });
   });
 });

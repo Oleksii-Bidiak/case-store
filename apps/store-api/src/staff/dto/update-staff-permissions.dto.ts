@@ -1,5 +1,6 @@
 import { IsArray, IsString, MaxLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsExpectedVersion } from '../../common/concurrency';
 
 /**
  * Body of `PUT /api/admin/staff/:id/permissions` (TASK-477, plan 181).
@@ -33,4 +34,12 @@ export class UpdateStaffPermissionsDto {
   @IsString({ each: true, message: 'Each permission must be a string key' })
   @MaxLength(100, { each: true, message: 'Permission keys are at most 100 characters' })
   permissions!: string[];
+
+  /**
+   * TASK-2537, TASK-2463: the `version` the grid was loaded with. Two operators
+   * ticking one person's grid — the later save is refused instead of silently
+   * revoking what the first one just granted.
+   */
+  @IsExpectedVersion()
+  expectedVersion!: string;
 }

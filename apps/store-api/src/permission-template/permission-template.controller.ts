@@ -31,6 +31,7 @@ import {
 import { CurrentActor, PermissionGuard, RequirePermission } from '../auth/permissions';
 import type { PermissionActor } from '../auth/permissions';
 import { AuditService, RecordsOwnAudit } from '../audit';
+import { collectionVersion } from '../common/concurrency';
 
 class PermissionTemplateResponseEnvelope {
   @ApiProperty({ type: PermissionTemplateEntity }) data!: PermissionTemplateEntity;
@@ -167,20 +168,31 @@ export class PermissionTemplateController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Unknown permission key, or one that is never granted to a person',
+    description:
+      'Unknown permission key, or one that is never granted to a person; or a validation ' +
+      'error (a missing or malformed expectedUpdatedAt)',
   })
   @ApiResponse({ status: 403, description: 'Forbidden — requires staff:write' })
   @ApiResponse({ status: 404, description: 'No template with this id' })
-  @ApiResponse({ status: 409, description: 'A template with this name already exists' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'A template with this name already exists; or error: STALE_WRITE (expectedUpdatedAt is ' +
+      'no longer current — a colleague saved the template first; reload and retry, TASK-2537)',
+  })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdatePermissionTemplateDto,
   ): Promise<{ data: PermissionTemplateEntity }> {
-    const updated = await this.templateService.update(id, {
-      ...(dto.name === undefined ? {} : { name: dto.name }),
-      ...(dto.description === undefined ? {} : { description: dto.description }),
-      ...(dto.permissions === undefined ? {} : { permissions: dto.permissions }),
-    });
+    const updated = await this.templateService.update(
+      id,
+      {
+        ...(dto.name === undefined ? {} : { name: dto.name }),
+        ...(dto.description === undefined ? {} : { description: dto.description }),
+        ...(dto.permissions === undefined ? {} : { permissions: dto.permissions }),
+      },
+      dto.expectedUpdatedAt,
+    );
     return { data: PermissionTemplateEntity.fromRecord(updated) };
   }
 
@@ -234,16 +246,27 @@ export class PermissionTemplateController {
     description: 'Template copied onto the account',
     type: AppliedTemplateResponseEnvelope,
   })
-  @ApiResponse({ status: 400, description: 'The template holds a key that cannot be granted' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'The template holds a key that cannot be granted; or a validation error (a missing or ' +
+      'malformed expectedVersion)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — the target is at or above your level' })
   @ApiResponse({ status: 404, description: 'No such template, or no such staff account' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE (expectedVersion is no longer the version of the person’s set — a ' +
+      'colleague saved it or applied a template first; reload and retry, TASK-2537)',
+  })
   async apply(
     @Param('id') id: string,
     @Body() dto: ApplyPermissionTemplateDto,
     @CurrentActor() actor: PermissionActor,
     @Req() request: Request,
   ): Promise<{ data: AppliedTemplateEntity }> {
-    const applied = await this.templateService.apply(id, dto.userId, actor);
+    const applied = await this.templateService.apply(id, dto.userId, actor, dto.expectedVersion);
 
     await this.auditService.record({
       actorId: actor.id,
@@ -271,6 +294,7 @@ export class PermissionTemplateController {
     entity.userId = applied.target.id;
     entity.before = applied.before;
     entity.after = applied.after;
+    entity.version = collectionVersion(applied.after);
 
     return { data: entity };
   }

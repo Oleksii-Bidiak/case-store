@@ -6,6 +6,7 @@ import {
   PERMISSION_ZONE_LABELS,
   levelOf,
 } from '../../auth/permissions';
+import { collectionVersion } from '../../common/concurrency';
 
 /** One permission as the granting screen renders it. */
 export class GrantablePermissionEntry {
@@ -84,6 +85,16 @@ export class StaffPermissionsEntity {
   permissions!: string[];
 
   @ApiProperty({
+    description:
+      'The version of this set (sha256 of the sorted keys, TASK-2537). Send it back as ' +
+      '`expectedVersion` when replacing the set or applying a template to this person; if the ' +
+      'set changed since, the write is refused with 409 STALE_WRITE.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+  })
+  version!: string;
+
+  @ApiProperty({
     description: 'Every permission that MAY be granted, with its zone and Ukrainian label',
     type: [GrantablePermissionEntry],
   })
@@ -106,6 +117,7 @@ export class StaffPermissionsEntity {
     entity.level = levelOf(user);
     entity.holdsEverythingByLevel = entity.level >= AccessLevel.ADMIN;
     entity.permissions = [...permissions].sort();
+    entity.version = collectionVersion(permissions);
     entity.catalogue = GRANTABLE_PERMISSIONS.map((permission) => ({
       key: permission.key,
       zone: permission.zone,

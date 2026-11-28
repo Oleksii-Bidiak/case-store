@@ -8562,13 +8562,16 @@
             }
           },
           "400": {
-            "description": "Unknown permission key, or one that is never granted to a person"
+            "description": "Unknown permission key, or one that is never granted to a person; or a validation error (a missing or malformed expectedVersion)"
           },
           "403": {
             "description": "Forbidden — the target is at or above your level"
           },
           "404": {
             "description": "No staff account with this id"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedVersion is no longer the version of the person’s set — a colleague saved it or applied a template first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -8792,7 +8795,7 @@
             }
           },
           "400": {
-            "description": "Unknown permission key, or one that is never granted to a person"
+            "description": "Unknown permission key, or one that is never granted to a person; or a validation error (a missing or malformed expectedUpdatedAt)"
           },
           "403": {
             "description": "Forbidden — requires staff:write"
@@ -8801,7 +8804,7 @@
             "description": "No template with this id"
           },
           "409": {
-            "description": "A template with this name already exists"
+            "description": "A template with this name already exists; or error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved the template first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -8885,13 +8888,16 @@
             }
           },
           "400": {
-            "description": "The template holds a key that cannot be granted"
+            "description": "The template holds a key that cannot be granted; or a validation error (a missing or malformed expectedVersion)"
           },
           "403": {
             "description": "Forbidden — the target is at or above your level"
           },
           "404": {
             "description": "No such template, or no such staff account"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedVersion is no longer the version of the person’s set — a colleague saved it or applied a template first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -25897,6 +25903,12 @@
               "type": "string"
             }
           },
+          "version": {
+            "type": "string",
+            "description": "The version of this set (sha256 of the sorted keys, TASK-2537). Send it back as `expectedVersion` when replacing the set or applying a template to this person; if the set changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
           "catalogue": {
             "description": "Every permission that MAY be granted, with its zone and Ukrainian label",
             "type": "array",
@@ -25919,6 +25931,7 @@
           "level",
           "holdsEverythingByLevel",
           "permissions",
+          "version",
           "catalogue",
           "zones"
         ]
@@ -26068,10 +26081,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "permissions"
+          "permissions",
+          "expectedVersion"
         ]
       },
       "TransferOwnershipDto": {
@@ -26163,13 +26183,20 @@
             "items": {
               "type": "string"
             }
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of the person’s set now (TASK-2537) — the `expectedVersion` for their next permissions write, without re-reading their grid.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
           "template",
           "userId",
           "before",
-          "after"
+          "after",
+          "version"
         ]
       },
       "PermissionTemplateResponseEnvelope": {
@@ -26263,8 +26290,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "ApplyPermissionTemplateDto": {
         "type": "object",
@@ -26273,10 +26309,17 @@
             "type": "string",
             "description": "The account to copy this template onto",
             "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "userId"
+          "userId",
+          "expectedVersion"
         ]
       },
       "UserNoteEntity": {

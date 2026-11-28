@@ -137,7 +137,7 @@ describe('Staff (e2e)', () => {
    */
   const permissionGrantRepositoryMock = {
     findByUserId: jest.fn().mockResolvedValue([]),
-    replaceForUser: jest.fn().mockResolvedValue([]),
+    replaceForUser: jest.fn().mockResolvedValue({ before: [], after: [] }),
   };
 
   const prismaServiceMock = {
@@ -298,9 +298,11 @@ describe('Staff (e2e)', () => {
       // invisible (the staff-scoped lookup filters CUSTOMER out), and came back
       // whole the day the account was re-promoted — a grant nobody performed,
       // absent from the audit log, and never checked against the grantable list.
+      // No version (no grid behind a role change), but the grants lock all the same (TASK-2537).
       expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(
         'target-manager',
         [],
+        { expectedVersion: null },
       );
     });
 

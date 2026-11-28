@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 
 /** A template with its items flattened to the keys it carries. */
@@ -100,12 +101,31 @@ export class PermissionTemplateRepository {
    * Edit a template. Items, when given, are replaced wholesale inside the same
    * transaction as the name and description, so a half-applied edit cannot leave
    * a template named for one job and stocked for another.
+   *
+   * Guarded by the `updatedAt` the operator loaded (TASK-2537): the guarded write
+   * of the template row goes FIRST, so its row lock is held while the items are
+   * replaced and a second editor's guard blocks, then matches nothing — 409
+   * STALE_WRITE instead of silently undoing the first edit. `updatedAt` is set
+   * explicitly because an edit of the items alone sends no column of the row,
+   * and the version must move on all the same.
    */
   async update(
     id: string,
     input: UpdatePermissionTemplateInput,
+    expectedUpdatedAt: Date,
   ): Promise<PermissionTemplateRecord> {
     const row = await this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(
+        tx.permissionTemplate,
+        { id, expectedUpdatedAt },
+        {
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.description === undefined ? {} : { description: input.description }),
+          updatedAt: new Date(),
+        },
+        { notFound: () => new NotFoundException('Permission template not found') },
+      );
+
       if (input.permissions) {
         await tx.permissionTemplateItem.deleteMany({ where: { templateId: id } });
         if (input.permissions.length > 0) {
@@ -116,12 +136,8 @@ export class PermissionTemplateRepository {
         }
       }
 
-      return tx.permissionTemplate.update({
+      return tx.permissionTemplate.findUniqueOrThrow({
         where: { id },
-        data: {
-          ...(input.name === undefined ? {} : { name: input.name }),
-          ...(input.description === undefined ? {} : { description: input.description }),
-        },
         include: { items: { select: { permission: true }, orderBy: { permission: 'asc' } } },
       });
     });
