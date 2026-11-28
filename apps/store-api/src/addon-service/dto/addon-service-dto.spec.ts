@@ -1,4 +1,4 @@
-import { plainToInstance } from 'class-transformer';
+import { ClassConstructor, plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateAddonServiceDto } from './create-addon-service.dto';
 import { SetCategoryTemplateDto } from './set-category-template.dto';
@@ -6,7 +6,7 @@ import { UpdateAddonServiceDto } from './update-addon-service.dto';
 
 /** TASK-1984 (forms Rule 5d): an add-on service name is required on both ends. */
 describe('Add-on service DTOs — a blank name (TASK-1984)', () => {
-  it.each([CreateAddonServiceDto, UpdateAddonServiceDto])(
+  it.each<ClassConstructor<object>>([CreateAddonServiceDto, UpdateAddonServiceDto])(
     '%p refuses a whitespace name',
     async (dto) => {
       const errors = await validate(plainToInstance(dto, { name: '  ', price: 0 }));
@@ -44,5 +44,34 @@ describe('SetCategoryTemplateDto — the stale-write token is required (TASK-253
 
   it('accepts the version the read handed out', async () => {
     expect(await failedFields({ addonServiceIds: [], expectedVersion: VERSION })).toEqual([]);
+  });
+});
+
+/**
+ * TASK-2537: the edit save carries the `updatedAt` its form loaded, and it is REQUIRED —
+ * an optional token would let any client that forgets it overwrite silently. A missing or
+ * malformed one is a 400 naming the field, before the service is reached.
+ */
+describe('UpdateAddonServiceDto — the stale-write token is required (TASK-2537)', () => {
+  const LOADED_AT = '2026-11-28T10:15:30.123Z';
+  const fields = async (dto: ClassConstructor<object>, payload: Record<string, unknown>) =>
+    (await validate(plainToInstance(dto, payload))).map((e) => e.property);
+
+  it.each<[string, ClassConstructor<object>, Record<string, unknown>]>([
+    ['UpdateAddonServiceDto', UpdateAddonServiceDto, { name: 'Скло' }],
+  ])(
+    '%s refuses a save without expectedUpdatedAt, or with a malformed one',
+    async (_n, dto, payload) => {
+      expect(await fields(dto, payload)).toEqual(['expectedUpdatedAt']);
+      expect(await fields(dto, { ...payload, expectedUpdatedAt: 'yesterday' })).toEqual([
+        'expectedUpdatedAt',
+      ]);
+    },
+  );
+
+  it.each<[string, ClassConstructor<object>, Record<string, unknown>]>([
+    ['UpdateAddonServiceDto', UpdateAddonServiceDto, { name: 'Скло' }],
+  ])('%s accepts the updatedAt the read handed out', async (_n, dto, payload) => {
+    expect(await fields(dto, { ...payload, expectedUpdatedAt: LOADED_AT })).toEqual([]);
   });
 });

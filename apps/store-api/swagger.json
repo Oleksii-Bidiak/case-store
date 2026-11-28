@@ -1248,8 +1248,14 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
+          },
           "404": {
             "description": "Add-on service not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the service’s `updatedAt`: a colleague saved or toggled it since the form loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -4493,7 +4499,7 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -4502,7 +4508,7 @@
             "description": "Brand not found"
           },
           "409": {
-            "description": "A brand with this slug already exists"
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the brand’s `updatedAt`: a colleague saved or toggled it since the form loaded; nothing was written, reload and retry (TASK-2537). Also BRAND_SLUG_CONFLICT when the slug is already taken"
           }
         },
         "security": [
@@ -4899,8 +4905,14 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
+          },
           "404": {
             "description": "Device brand not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the device brand’s `updatedAt`: a colleague saved, toggled or reordered it since the form loaded; nothing was written, reload and retry (TASK-2537). Also DEVICE_BRAND_SLUG_CONFLICT when the slug is taken"
           }
         },
         "security": [
@@ -5191,8 +5203,14 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
+          },
           "404": {
-            "description": "Device model not found"
+            "description": "Device model (or the new device brand) not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the device model’s `updatedAt`: a colleague saved or toggled it since the form loaded; nothing was written (no slug redirect either), reload and retry (TASK-2537). Also DEVICE_MODEL_SLUG_CONFLICT when the slug is taken"
           }
         },
         "security": [
@@ -5561,7 +5579,7 @@
             }
           },
           "400": {
-            "description": "Invalid input"
+            "description": "Invalid input, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -5570,7 +5588,7 @@
             "description": "Characteristic not found"
           },
           "409": {
-            "description": "Duplicate key for this category"
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the template’s `updatedAt`: a colleague saved or reordered it, or a product spec save or an import added an option, since the row loaded; nothing was written, reload and retry (TASK-2537). Also a plain 409 for a duplicate key in this category"
           }
         },
         "security": [
@@ -18763,8 +18781,17 @@
             "type": "boolean",
             "description": "Whether the service is offered",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "UpdateAddonServiceStatusDto": {
         "type": "object",
@@ -22638,8 +22665,17 @@
             "type": "boolean",
             "description": "Whether the brand is active and visible in the store",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "UpdateBrandStatusDto": {
         "type": "object",
@@ -23060,8 +23096,17 @@
             "type": "boolean",
             "description": "Whether the brand is active and publicly visible",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "CreateDeviceModelDto": {
         "type": "object",
@@ -23170,8 +23215,17 @@
             "description": "Admin override for the landing page lead paragraph under the H1",
             "example": "Усі чохли, що точно сідають на iPhone 15 Pro.",
             "nullable": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "AttributeDefinitionEntity": {
         "type": "object",
@@ -23486,8 +23540,17 @@
             "type": "number",
             "description": "Display sort order (lower = first)",
             "example": 0
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "FacetValueCountEntity": {
         "type": "object",

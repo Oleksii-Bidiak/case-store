@@ -229,12 +229,25 @@ export class AdminAddonServiceController {
   @ApiOperation({ summary: 'Update an add-on service (admin)' })
   @ApiParam({ name: 'id', description: 'Add-on service UUID' })
   @ApiResponse({ status: 200, description: 'Service updated', type: AddonServiceResponseEnvelope })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Add-on service not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the service’s `updatedAt`: a ' +
+      'colleague saved or toggled it since the form loaded; nothing was written, reload and ' +
+      'retry (TASK-2537)',
+  })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateAddonServiceDto,
   ): Promise<AddonServiceResponseEnvelope> {
-    return { data: await this.addonServiceService.update(id, dto) };
+    const { expectedUpdatedAt, ...input } = dto;
+    return { data: await this.addonServiceService.update(id, input, expectedUpdatedAt) };
   }
 
   @Patch(':id/status')

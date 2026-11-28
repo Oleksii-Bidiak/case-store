@@ -110,10 +110,18 @@ describe('AdminBrandController', () => {
     const brand = { id: 'b1', name: 'Spigen UA' };
     serviceMock.update.mockResolvedValue(brand);
 
-    const result = await controller.update('b1', { name: 'Spigen UA' });
+    // TASK-2537: the token travels apart from the fields it guards.
+    const result = await controller.update('b1', {
+      name: 'Spigen UA',
+      expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+    });
 
     expect(result).toEqual({ data: brand });
-    expect(serviceMock.update).toHaveBeenCalledWith('b1', { name: 'Spigen UA' });
+    expect(serviceMock.update).toHaveBeenCalledWith(
+      'b1',
+      { name: 'Spigen UA' },
+      '2026-01-01T00:00:00.000Z',
+    );
   });
 
   it('toggles status and wraps it in a { data } envelope', async () => {

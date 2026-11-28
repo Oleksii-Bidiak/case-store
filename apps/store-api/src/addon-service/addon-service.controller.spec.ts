@@ -87,9 +87,20 @@ describe('AddonService controllers (TASK-174)', () => {
       expect(await adminController.create({ name: 'W', price: 1 })).toEqual({
         data: { id: 'svc-a' },
       });
-      expect(await adminController.update('svc-a', { name: 'W2' })).toEqual({
+      expect(
+        await adminController.update('svc-a', {
+          name: 'W2',
+          expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+        }),
+      ).toEqual({
         data: { id: 'svc-a' },
       });
+      // TASK-2537: the token travels apart from the fields it guards.
+      expect(addonServiceService.update).toHaveBeenCalledWith(
+        'svc-a',
+        { name: 'W2' },
+        '2026-01-01T00:00:00.000Z',
+      );
       expect(await adminController.setStatus('svc-a', { isActive: false })).toEqual({
         data: { id: 'svc-a', isActive: false },
       });

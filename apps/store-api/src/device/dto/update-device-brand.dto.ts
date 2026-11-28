@@ -2,6 +2,7 @@ import { IsString, IsOptional, IsBoolean, MaxLength, Matches, IsNotEmpty } from 
 import { Transform } from 'class-transformer';
 import { trimString } from '../../common/utils';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * DTO for updating a device brand (TASK-190). Admin-only. All fields optional —
@@ -38,4 +39,12 @@ export class UpdateDeviceBrandDto {
   @IsOptional()
   @IsBoolean({ message: 'isActive must be true or false' })
   isActive?: boolean;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the device-brand form loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

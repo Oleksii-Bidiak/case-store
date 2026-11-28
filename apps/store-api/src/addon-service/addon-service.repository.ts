@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { AddonDeltaType, AddonService, Prisma } from '@prisma/client';
-import { assertCollectionVersion } from '../common/concurrency';
+import { assertCollectionVersion, guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import type { CategoryTemplateRow, ProductDeltaRow } from './addon-service.types';
 import { CATEGORY_ADDON_TEMPLATE_LOCK_RESOURCE, templateItems } from './category-template-version';
@@ -129,8 +129,23 @@ export class AddonServiceRepository {
     });
   }
 
-  update(id: string, data: UpdateAddonServiceInput): Promise<AddonService> {
-    return this.prisma.addonService.update({ where: { id }, data });
+  /**
+   * Update a service. `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the edit form
+   * loaded: the write goes through {@link guardedUpdate}, so of two tabs the later save is
+   * refused with 409 STALE_WRITE, and the in-transaction re-read echoes the version THIS
+   * write produced.
+   */
+  update(
+    id: string,
+    data: UpdateAddonServiceInput,
+    expectedUpdatedAt: string,
+  ): Promise<AddonService> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.addonService, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Add-on service not found'),
+      });
+      return tx.addonService.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   setActive(id: string, isActive: boolean): Promise<AddonService> {

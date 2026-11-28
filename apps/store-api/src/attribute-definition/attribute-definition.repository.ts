@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { AttributeDefinition, AttributeType, Prisma } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { CategoryRepository } from '../category';
 import { COLOR_SPEC_KEY, COLOR_SPEC_LABEL } from '../common/color-axis';
@@ -207,15 +208,28 @@ export class AttributeDefinitionRepository {
     });
   }
 
-  /** Update a template. Only provided fields are written. */
-  update(id: string, data: UpdateAttributeDefinitionInput): Promise<AttributeDefinition> {
+  /**
+   * Update a template. Only provided fields are written.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the editor row loaded: the write
+   * goes through {@link guardedUpdate}, so of two tabs the later save is refused with 409
+   * STALE_WRITE (404 for a template gone meanwhile). The re-read shares the transaction,
+   * so the echo carries the version THIS write produced.
+   */
+  update(
+    id: string,
+    data: UpdateAttributeDefinitionInput,
+    expectedUpdatedAt: string,
+  ): Promise<AttributeDefinition> {
     const { options, ...rest } = data;
-    return this.prisma.attributeDefinition.update({
-      where: { id },
-      data: {
-        ...rest,
-        ...(options !== undefined ? { options: this.toOptionsJson(options) } : {}),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(
+        tx.attributeDefinition,
+        { id, expectedUpdatedAt },
+        { ...rest, ...(options !== undefined ? { options: this.toOptionsJson(options) } : {}) },
+        { notFound: () => new NotFoundException('Characteristic not found') },
+      );
+      return tx.attributeDefinition.findUniqueOrThrow({ where: { id } });
     });
   }
 

@@ -99,7 +99,15 @@ export class DeviceService {
     return DeviceBrandEntity.fromPrisma(brand);
   }
 
-  async updateBrand(id: string, input: UpdateDeviceBrandInput): Promise<DeviceBrandEntity> {
+  /**
+   * Update a device brand (admin). 409 STALE_WRITE when `expectedUpdatedAt` — the
+   * `updatedAt` the form loaded — is no longer the row's (TASK-2537).
+   */
+  async updateBrand(
+    id: string,
+    input: UpdateDeviceBrandInput,
+    expectedUpdatedAt: string,
+  ): Promise<DeviceBrandEntity> {
     const brand = await this.deviceRepository.findBrandById(id);
     if (!brand) {
       throw new NotFoundException('Device brand not found');
@@ -113,7 +121,7 @@ export class DeviceService {
         });
       }
     }
-    const updated = await this.deviceRepository.updateBrand(id, input);
+    const updated = await this.deviceRepository.updateBrand(id, input, expectedUpdatedAt);
     // The model hub shows the brand's name and links its slug (TASK-1954).
     await this.purgeDeviceHubs();
     return DeviceBrandEntity.fromPrisma(updated);
@@ -162,7 +170,7 @@ export class DeviceService {
     if (!brand) {
       throw new NotFoundException('Device brand not found');
     }
-    const updated = await this.deviceRepository.updateBrand(id, { isActive });
+    const updated = await this.deviceRepository.updateBrand(id, { isActive }, null);
     return DeviceBrandEntity.fromPrisma(updated);
   }
 
@@ -230,7 +238,15 @@ export class DeviceService {
     return DeviceModelEntity.fromPrisma(withBrand ?? model);
   }
 
-  async updateModel(id: string, input: UpdateDeviceModelInput): Promise<DeviceModelEntity> {
+  /**
+   * Update a device model (admin). 409 STALE_WRITE when `expectedUpdatedAt` — the
+   * `updatedAt` the form loaded — is no longer the row's (TASK-2537); no redirect then.
+   */
+  async updateModel(
+    id: string,
+    input: UpdateDeviceModelInput,
+    expectedUpdatedAt: string,
+  ): Promise<DeviceModelEntity> {
     const model = await this.deviceRepository.findModelById(id);
     if (!model) {
       throw new NotFoundException('Device model not found');
@@ -258,11 +274,17 @@ export class DeviceService {
     // answered. The PRE-write snapshot matters when one call both renames and hides.
     const slugRename =
       model.isActive && slugChanging ? { oldSlug: model.slug, newSlug: input.slug! } : undefined;
-    await this.deviceRepository.updateModel(id, input, slugRename);
+    // The echo is the row as THIS write left it (re-read inside its transaction), so the
+    // form's next token is ours and not a colleague's later save (TASK-2537).
+    const updated = await this.deviceRepository.updateModel(
+      id,
+      input,
+      slugRename,
+      expectedUpdatedAt,
+    );
     // Name, SEO copy, series or slug of a model hub (TASK-1954) just changed.
     await this.purgeDeviceHubs();
-    const withBrand = await this.deviceRepository.findModelById(id);
-    return DeviceModelEntity.fromPrisma(withBrand!);
+    return DeviceModelEntity.fromPrisma(updated);
   }
 
   /** Toggle a model's visibility (admin). */
@@ -271,11 +293,10 @@ export class DeviceService {
     if (!model) {
       throw new NotFoundException('Device model not found');
     }
-    await this.deviceRepository.updateModel(id, { isActive });
+    const updated = await this.deviceRepository.updateModel(id, { isActive }, undefined, null);
     // A hidden model's hub must 404, a re-shown one must answer again (TASK-1954).
     await this.purgeDeviceHubs();
-    const withBrand = await this.deviceRepository.findModelById(id);
-    return DeviceModelEntity.fromPrisma(withBrand!);
+    return DeviceModelEntity.fromPrisma(updated);
   }
 
   /**

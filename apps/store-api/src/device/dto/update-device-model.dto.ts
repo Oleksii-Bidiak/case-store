@@ -14,6 +14,7 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { trimString } from '../../common/utils';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * DTO for updating a device model (TASK-190). Admin-only. All fields optional —
@@ -130,4 +131,12 @@ export class UpdateDeviceModelDto {
   @IsString()
   @MaxLength(2000, { message: 'Description must be at most 2000 characters' })
   description?: string | null;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the device-model form loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

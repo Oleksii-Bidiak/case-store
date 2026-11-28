@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Brand, Prisma } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 // eslint-disable-next-line local/no-deep-module-import -- cycle: product barrel > product.module > brand barrel > this file
 import { PUBLIC_PRODUCT_WHERE } from '../product/product-visibility';
@@ -177,11 +178,18 @@ export class BrandRepository {
 
   /**
    * Update a brand's fields. Only provided fields are written.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the edit form loaded: the write goes
+   * through {@link guardedUpdate}, so of two tabs the later save is refused with 409
+   * STALE_WRITE (404 for a brand gone meanwhile). The re-read shares the transaction, so
+   * the echo carries the version THIS write produced — the row lock keeps others out.
    */
-  update(id: string, data: UpdateBrandInput): Promise<Brand> {
-    return this.prisma.brand.update({
-      where: { id },
-      data,
+  update(id: string, data: UpdateBrandInput, expectedUpdatedAt: string): Promise<Brand> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.brand, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Brand not found'),
+      });
+      return tx.brand.findUniqueOrThrow({ where: { id } });
     });
   }
 

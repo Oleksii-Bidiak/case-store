@@ -14,6 +14,9 @@ import {
   ReorderStaleError,
 } from '../common/reorder';
 
+/** TASK-2537: every admin edit save echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 describe('AttributeDefinitionService', () => {
   let service: AttributeDefinitionService;
   const repo = {
@@ -188,9 +191,9 @@ describe('AttributeDefinitionService', () => {
       // the state B-10 forbids.
       repo.findById.mockResolvedValue(selectFacet);
 
-      await expect(service.update('d1', { type: AttributeType.TEXT })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      await expect(
+        service.update('d1', { type: AttributeType.TEXT }, LOADED_AT),
+      ).rejects.toBeInstanceOf(BadRequestException);
       expect(repo.update).not.toHaveBeenCalled();
     });
 
@@ -204,7 +207,7 @@ describe('AttributeDefinitionService', () => {
       });
 
       await expect(
-        service.update('d1', { type: AttributeType.TEXT, isFilterable: false }),
+        service.update('d1', { type: AttributeType.TEXT, isFilterable: false }, LOADED_AT),
       ).resolves.toMatchObject({ isFilterable: false });
     });
 
@@ -216,7 +219,7 @@ describe('AttributeDefinitionService', () => {
         isFilterable: false,
       });
 
-      await expect(service.update('d1', { isFilterable: true })).rejects.toBeInstanceOf(
+      await expect(service.update('d1', { isFilterable: true }, LOADED_AT)).rejects.toBeInstanceOf(
         BadRequestException,
       );
       expect(repo.update).not.toHaveBeenCalled();
@@ -629,7 +632,7 @@ describe('AttributeDefinitionService', () => {
         async () => {
           repo.findById.mockResolvedValue({ ...materialDef });
           repo.update.mockResolvedValue({ ...materialDef, label: 'Матеріал корпусу' });
-          await service.update('d-material', { label: 'Матеріал корпусу' });
+          await service.update('d-material', { label: 'Матеріал корпусу' }, LOADED_AT);
         },
       ],
       [

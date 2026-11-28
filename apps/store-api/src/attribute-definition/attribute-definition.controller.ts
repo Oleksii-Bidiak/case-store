@@ -192,15 +192,26 @@ export class AttributeDefinitionController {
   })
   @ApiParam({ name: 'id', description: 'Definition UUID' })
   @ApiResponse({ status: 200, type: AttributeDefinitionResponse })
-  @ApiResponse({ status: 400, description: 'Invalid input' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Characteristic not found' })
-  @ApiResponse({ status: 409, description: 'Duplicate key for this category' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the template’s `updatedAt`: a ' +
+      'colleague saved or reordered it, or a product spec save or an import added an option, ' +
+      'since the row loaded; nothing was written, reload and retry (TASK-2537). Also a plain ' +
+      '409 for a duplicate key in this category',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateAttributeDefinitionDto,
   ): Promise<AttributeDefinitionResponse> {
-    return { data: await this.service.update(id, dto) };
+    const { expectedUpdatedAt, ...input } = dto;
+    return { data: await this.service.update(id, input, expectedUpdatedAt) };
   }
 
   /** DELETE /api/attribute-definitions/:id — delete a template. */

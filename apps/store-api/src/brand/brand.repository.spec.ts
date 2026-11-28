@@ -3,6 +3,9 @@ import { PrismaService } from '../prisma';
 import { BrandRepository } from './brand.repository';
 import { PUBLIC_PRODUCT_WHERE } from '../product/product-visibility';
 
+/** TASK-2537: every admin edit save echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 const mockBrand = {
   id: 'brand-uuid-1',
   name: 'Spigen',
@@ -21,6 +24,8 @@ const prismaMock = {
     create: jest.fn(),
     update: jest.fn(),
   },
+  // TASK-2537: the guarded edit runs its version check and re-read in one transaction.
+  $transaction: jest.fn(),
 };
 
 describe('BrandRepository', () => {
@@ -175,15 +180,43 @@ describe('BrandRepository', () => {
 
   describe('update', () => {
     it('writes only the provided fields', async () => {
-      prismaMock.brand.update.mockResolvedValue({ ...mockBrand, name: 'Spigen UA' });
+      const tx = {
+        brand: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          findFirst: jest.fn(),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ ...mockBrand, name: 'Spigen UA' }),
+        },
+      };
+      prismaMock.$transaction.mockImplementation((cb: (t: typeof tx) => Promise<unknown>) =>
+        cb(tx),
+      );
 
-      const result = await repository.update('brand-uuid-1', { name: 'Spigen UA' });
+      const result = await repository.update('brand-uuid-1', { name: 'Spigen UA' }, LOADED_AT);
 
       expect(result.name).toBe('Spigen UA');
-      expect(prismaMock.brand.update).toHaveBeenCalledWith({
-        where: { id: 'brand-uuid-1' },
+      // TASK-2537: the version the form loaded is part of the UPDATE's own WHERE.
+      expect(tx.brand.updateMany).toHaveBeenCalledWith({
+        where: { id: 'brand-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { name: 'Spigen UA' },
       });
+    });
+
+    it('refuses a stale form with STALE_WRITE', async () => {
+      const tx = {
+        brand: {
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+          findFirst: jest.fn().mockResolvedValue({ updatedAt: new Date() }),
+          findUniqueOrThrow: jest.fn(),
+        },
+      };
+      prismaMock.$transaction.mockImplementation((cb: (t: typeof tx) => Promise<unknown>) =>
+        cb(tx),
+      );
+
+      await expect(
+        repository.update('brand-uuid-1', { name: 'Spigen UA' }, LOADED_AT),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
+      expect(tx.brand.findUniqueOrThrow).not.toHaveBeenCalled();
     });
   });
 

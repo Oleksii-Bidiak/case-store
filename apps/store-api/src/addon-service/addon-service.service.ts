@@ -113,7 +113,15 @@ export class AddonServiceService {
     return AddonServiceEntity.fromPrisma(service);
   }
 
-  async update(id: string, dto: UpdateAddonServiceDto): Promise<AddonServiceEntity> {
+  /**
+   * Update a service (admin). 409 STALE_WRITE when `expectedUpdatedAt` — the `updatedAt`
+   * the form loaded — is no longer the row's (TASK-2537); nothing is written then.
+   */
+  async update(
+    id: string,
+    dto: Omit<UpdateAddonServiceDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<AddonServiceEntity> {
     await this.findById(id);
 
     const input: UpdateAddonServiceInput = {
@@ -122,7 +130,7 @@ export class AddonServiceService {
       price: dto.price === undefined ? undefined : toTwoDecimals(dto.price),
       isActive: dto.isActive,
     };
-    const service = await this.addonServiceRepository.update(id, input);
+    const service = await this.addonServiceRepository.update(id, input, expectedUpdatedAt);
     await this.revalidation.revalidate({ tags: [ADDON_SERVICES_TAG] });
     return AddonServiceEntity.fromPrisma(service);
   }
