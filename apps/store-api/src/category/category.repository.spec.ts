@@ -721,13 +721,17 @@ describe('CategoryRepository — deleteSubtreeWithMove (TASK-652)', () => {
       update: jest.fn(),
     },
     product: { updateMany: jest.fn(), count: jest.fn(), findMany: jest.fn() },
-    carousel: { updateMany: jest.fn(), count: jest.fn() },
+    carousel: {
+      updateMany: jest.fn(),
+      count: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
 
   const NOW = new Date('2026-09-26T12:00:00.000Z');
   const SUBTREE = [{ id: 'node' }, { id: 'child' }, { id: 'grandchild' }];
   /** The branch the mocks below describe, as the dialog's preview saw it (TASK-2551). */
-  const SEEN = branchFingerprint(['node', 'child', 'grandchild'], ['p1', 'p2', 'p3']);
+  const SEEN = branchFingerprint(['node', 'child', 'grandchild'], ['p1', 'p2', 'p3'], []);
   const lockKeys = (): unknown[] => tx.$executeRaw.mock.calls.map((args) => args[1]);
   const liveUnless =
     (missing: string[], hidden: string[] = []) =>
@@ -1023,7 +1027,7 @@ describe('CategoryRepository — deleteSubtreeWithMove (TASK-652)', () => {
   describe('no target (kind "none")', () => {
     const NONE = { kind: 'none' as const };
     /** An empty leaf: no subcategory, no live product. */
-    const LEAF = branchFingerprint(['node'], []);
+    const LEAF = branchFingerprint(['node'], [], []);
 
     beforeEach(() => {
       tx.$queryRaw.mockResolvedValue([{ id: 'node' }]);
@@ -1074,7 +1078,7 @@ describe('CategoryRepository — deleteSubtreeWithMove (TASK-652)', () => {
 
     it('refuses a category with a live subcategory', async () => {
       tx.$queryRaw.mockResolvedValue(SUBTREE);
-      const seenWithChildren = branchFingerprint(['node', 'child', 'grandchild'], []);
+      const seenWithChildren = branchFingerprint(['node', 'child', 'grandchild'], [], []);
 
       await expect(
         repo.deleteSubtreeWithMove('node', NONE, seenWithChildren, NOW),
@@ -1125,12 +1129,12 @@ describe('CategoryRepository — deleteSubtreeWithMove × the previewed branch (
       update: jest.fn().mockResolvedValue({}),
     },
     product: { updateMany: jest.fn(), findMany: jest.fn() },
-    carousel: { updateMany: jest.fn() },
+    carousel: { updateMany: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
   };
   const NOW = new Date('2026-11-25T12:00:00.000Z');
   const TARGET = { kind: 'existing', id: 'target' } as const;
   /** What the dialog's preview saw: 3 categories, 3 live products. */
-  const PREVIEW = branchFingerprint(['node', 'child', 'grandchild'], ['p1', 'p2', 'p3']);
+  const PREVIEW = branchFingerprint(['node', 'child', 'grandchild'], ['p1', 'p2', 'p3'], []);
   const products = (...ids: string[]) => ids.map((id) => ({ id }));
 
   beforeEach(async () => {
@@ -1187,7 +1191,11 @@ describe('CategoryRepository — deleteSubtreeWithMove × the previewed branch (
   });
 
   it('a subcategory was removed since the preview → TREE_STALE, nothing written', async () => {
-    const sawFour = branchFingerprint(['node', 'child', 'grandchild', 'gone'], ['p1', 'p2', 'p3']);
+    const sawFour = branchFingerprint(
+      ['node', 'child', 'grandchild', 'gone'],
+      ['p1', 'p2', 'p3'],
+      [],
+    );
 
     await expect(repo.deleteSubtreeWithMove('node', TARGET, sawFour, NOW)).rejects.toBeInstanceOf(
       CategoryTreeStaleError,
@@ -1258,8 +1266,8 @@ describe('CategoryRepository — countDeletionImpact (TASK-652)', () => {
         { id: 'car-2', name: 'Чохли' },
       ],
       deletedProductCount: 3,
-      // TASK-2551: the same two sets the counts describe.
-      branchVersion: branchFingerprint(['node', 'child'], liveProducts),
+      // TASK-2551 / TASK-2612: the same three sets the counts and names describe.
+      branchVersion: branchFingerprint(['node', 'child'], liveProducts, ['car-1', 'car-2']),
     });
     // Inactive products move too, so the preview must not apply the public rule.
     expect(productFindMany).toHaveBeenCalledWith({

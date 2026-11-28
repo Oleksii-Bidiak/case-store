@@ -297,13 +297,22 @@ export interface CategoryDeletionImpact {
 
 /**
  * The branch a delete preview showed, as one opaque string (TASK-2551): sha256 over the
- * sorted live subtree ids and the sorted ids of its non-deleted products — the same sets
- * `subcategoryCount` and `productCount` count. Order-independent, so two reads of an
- * unchanged branch always agree.
+ * sorted live subtree ids, the sorted ids of its non-deleted products and the sorted ids
+ * of the carousels pointing into it — the same sets `subcategoryCount`, `productCount`
+ * and `carousels` describe. The carousels joined in TASK-2612: the dialog names them
+ * (TASK-1776) and the delete switches them, so one pointed at the branch (or away from
+ * it) while the dialog was open must refuse the delete like a new product does.
+ * Order-independent, so two reads of an unchanged branch always agree.
  */
-export const branchFingerprint = (categoryIds: string[], productIds: string[]): string =>
+export const branchFingerprint = (
+  categoryIds: string[],
+  productIds: string[],
+  carouselIds: string[],
+): string =>
   createHash('sha256')
-    .update(JSON.stringify([[...categoryIds].sort(), [...productIds].sort()]))
+    .update(
+      JSON.stringify([[...categoryIds].sort(), [...productIds].sort(), [...carouselIds].sort()]),
+    )
     .digest('hex');
 
 @Injectable()
@@ -1648,13 +1657,29 @@ export class CategoryRepository {
       carouselCount: carouselRows.length,
       carousels: carouselRows.map((row) => ({ id: row.id, name: row.title })),
       deletedProductCount,
-      branchVersion: branchFingerprint(subtreeIds, liveProducts),
+      branchVersion: branchFingerprint(
+        subtreeIds,
+        liveProducts,
+        carouselRows.map((row) => row.id),
+      ),
     };
   }
 
-  /** {@link branchFingerprint} of `subtreeIds` as `client` sees it now (TASK-2551). */
+  /** {@link branchFingerprint} of `subtreeIds` as `client` sees it now (TASK-2551, TASK-2612). */
   private async branchVersion(subtreeIds: string[], client: CategoryDbClient): Promise<string> {
-    return branchFingerprint(subtreeIds, await this.findLiveProductIds(subtreeIds, client));
+    const [productIds, carousels] = await Promise.all([
+      this.findLiveProductIds(subtreeIds, client),
+      // The same `where` as the switch in deleteSubtreeWithMove and the preview.
+      client.carousel.findMany({
+        where: { categoryId: { in: subtreeIds } },
+        select: { id: true },
+      }),
+    ]);
+    return branchFingerprint(
+      subtreeIds,
+      productIds,
+      carousels.map((row) => row.id),
+    );
   }
 
   /** Ids of the non-deleted products filed in `categoryIds` — any `isActive`. */

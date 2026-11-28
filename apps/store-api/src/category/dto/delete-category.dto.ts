@@ -74,14 +74,16 @@ export class DeleteCategoryMoveToNewDto {
  *
  * `expectedBranchVersion` (TASK-2551, REQUIRED) is the `deletionImpact.branchVersion` of
  * the preview the dialog showed. The repository re-fingerprints the branch under its locks
- * and refuses with 409 `CATEGORY_TREE_STALE` if a subcategory or a product arrived or
- * left since — the operator confirmed numbers that are no longer true.
+ * and refuses with 409 `CATEGORY_TREE_STALE` if a subcategory, a product or a carousel
+ * pointing into it (TASK-2612) arrived or left since — the operator confirmed numbers
+ * and names that are no longer true.
  */
 export class DeleteCategoryDto {
   @ApiProperty({
     description:
       'The deletionImpact.branchVersion of the GET /api/admin/categories/:id read the ' +
-      'dialog showed. If the branch (its live subcategories or non-deleted products) ' +
+      'dialog showed. If the branch (its live subcategories, non-deleted products or the ' +
+      'carousels pointing into it) ' +
       'changed since, the delete is refused with 409 CATEGORY_TREE_STALE and nothing changes',
     example: '9f2c4e1ab07d5c3e8f6a2b1d0c9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e',
   })

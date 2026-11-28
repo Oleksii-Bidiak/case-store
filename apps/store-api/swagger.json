@@ -2100,7 +2100,7 @@
             "description": "Category not found, or CATEGORY_MOVE_TARGET_NOT_FOUND"
           },
           "409": {
-            "description": "CATEGORY_SLUG_CONFLICT (the new target slug is taken), CATEGORY_TREE_STALE (the subtree changed concurrently, or the branch — its subcategories or products — changed since the dialog read it: expectedBranchVersion no longer matches; reload and retry, nothing changed) or CATEGORY_MOVE_TARGET_HIDDEN (the moveToId target is hidden and allowHiddenTarget was not true — nothing changed)"
+            "description": "CATEGORY_SLUG_CONFLICT (the new target slug is taken), CATEGORY_TREE_STALE (the subtree changed concurrently, or the branch — its subcategories, products or the carousels pointing into it (TASK-2612) — changed since the dialog read it: expectedBranchVersion no longer matches; reload and retry, nothing changed) or CATEGORY_MOVE_TARGET_HIDDEN (the moveToId target is hidden and allowHiddenTarget was not true — nothing changed)"
           }
         },
         "security": [
@@ -19483,7 +19483,7 @@
           },
           "branchVersion": {
             "type": "string",
-            "description": "Opaque fingerprint of the branch this preview counted — its live subcategories and non-deleted products (TASK-2551). Send it back as DeleteCategoryDto.expectedBranchVersion",
+            "description": "Opaque fingerprint of the branch this preview counted — its live subcategories, non-deleted products (TASK-2551) and the carousels pointing into it (TASK-2612). Send it back as DeleteCategoryDto.expectedBranchVersion",
             "example": "9f2c4e1ab07d5c3e8f6a2b1d0c9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e"
           }
         },
@@ -19692,7 +19692,7 @@
         "properties": {
           "expectedBranchVersion": {
             "type": "string",
-            "description": "The deletionImpact.branchVersion of the GET /api/admin/categories/:id read the dialog showed. If the branch (its live subcategories or non-deleted products) changed since, the delete is refused with 409 CATEGORY_TREE_STALE and nothing changes",
+            "description": "The deletionImpact.branchVersion of the GET /api/admin/categories/:id read the dialog showed. If the branch (its live subcategories, non-deleted products or the carousels pointing into it) changed since, the delete is refused with 409 CATEGORY_TREE_STALE and nothing changes",
             "example": "9f2c4e1ab07d5c3e8f6a2b1d0c9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e"
           },
           "moveToId": {

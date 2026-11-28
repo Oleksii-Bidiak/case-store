@@ -542,7 +542,7 @@ describe('Category deletion (integration, TASK-652/653)', () => {
         carouselCount: 0,
         carousels: [],
         deletedProductCount: 0,
-        branchVersion: branchFingerprint([empty], []),
+        branchVersion: branchFingerprint([empty], [], []),
       });
 
       const result = await deleteAsPreviewed(empty, { kind: 'none' });
@@ -575,7 +575,7 @@ describe('Category deletion (integration, TASK-652/653)', () => {
         carousels: [],
         deletedProductCount: 1,
         // A soft-deleted product is not part of the branch the dialog describes (TASK-2551).
-        branchVersion: branchFingerprint([ghost], []),
+        branchVersion: branchFingerprint([ghost], [], []),
       });
 
       await expect(deleteAsPreviewed(ghost, { kind: 'none' })).rejects.toBeInstanceOf(
@@ -921,6 +921,61 @@ describe('Category deletion (integration, TASK-652/653)', () => {
       expect(branch).toEqual(expect.objectContaining({ deletedAt: null, isActive: true }));
       const [state] = await productState([pStays]);
       expect(state).toEqual(expect.objectContaining({ categoryId: shown, deletedAt: null }));
+    });
+
+    // TASK-2612: the dialog names the carousels it will switch (TASK-1776), so a carousel
+    // pointed at the branch after the preview is one the operator never agreed to move.
+    it('a carousel was pointed at the branch → TREE_STALE; the carousel stays on it', async () => {
+      const shown = await makeCategory('carousel-added-branch', anchor, 128);
+      const staleTarget = await makeCategory('carousel-added-target', anchor, 129);
+      const elsewhere = await prisma.carousel.create({
+        data: { title: 'del carousel elsewhere', source: 'CATEGORY', categoryId: staleTarget },
+      });
+      createdCarouselIds.push(elsewhere.id);
+
+      const preview = await categories.countDeletionImpact(shown);
+      expect(preview.carousels).toEqual([]);
+      await prisma.carousel.update({ where: { id: elsewhere.id }, data: { categoryId: shown } });
+
+      await expect(
+        categories.deleteSubtreeWithMove(
+          shown,
+          { kind: 'existing', id: staleTarget },
+          preview.branchVersion,
+        ),
+      ).rejects.toBeInstanceOf(CategoryTreeStaleError);
+
+      const branch = await prisma.category.findUnique({ where: { id: shown } });
+      expect(branch).toEqual(expect.objectContaining({ deletedAt: null, isActive: true }));
+      const carousel = await prisma.carousel.findUniqueOrThrow({ where: { id: elsewhere.id } });
+      expect(carousel.categoryId).toBe(shown);
+    });
+
+    it('a named carousel was pointed away from the branch → TREE_STALE; nothing written', async () => {
+      const shown = await makeCategory('carousel-removed-branch', anchor, 130);
+      const staleTarget = await makeCategory('carousel-removed-target', anchor, 131);
+      const other = await makeCategory('carousel-removed-other', anchor, 132);
+      const named = await prisma.carousel.create({
+        data: { title: 'del carousel named', source: 'CATEGORY', categoryId: shown },
+      });
+      createdCarouselIds.push(named.id);
+
+      const preview = await categories.countDeletionImpact(shown);
+      expect(preview.carousels.map((row) => row.id)).toEqual([named.id]);
+      await prisma.carousel.update({ where: { id: named.id }, data: { categoryId: other } });
+
+      await expect(
+        categories.deleteSubtreeWithMove(
+          shown,
+          { kind: 'existing', id: staleTarget },
+          preview.branchVersion,
+        ),
+      ).rejects.toBeInstanceOf(CategoryTreeStaleError);
+
+      const branch = await prisma.category.findUnique({ where: { id: shown } });
+      expect(branch).toEqual(expect.objectContaining({ deletedAt: null, isActive: true }));
+      const carousel = await prisma.carousel.findUniqueOrThrow({ where: { id: named.id } });
+      expect(carousel.categoryId).toBe(other);
     });
   });
 
