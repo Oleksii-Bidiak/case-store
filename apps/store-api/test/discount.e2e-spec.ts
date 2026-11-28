@@ -15,6 +15,7 @@ import { PrismaService } from '../src/prisma';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+import { StaleWriteException } from '../src/common/concurrency';
 
 /**
  * E2E tests for the Discount module (TASK-079).
@@ -402,11 +403,13 @@ describe('Discount (e2e)', () => {
           expiresAt: new Date('2026-12-31T00:00:00.000Z'),
         });
       const adminAuth = () => `Bearer ${token(testAdmin.id, 'ADMIN')}`;
+      /** The version the admin form loaded the code with (TASK-2537) — sent with every save. */
+      const VERSION = '2026-01-01T00:00:00.000Z';
       const patch = (body: Record<string, unknown>, id = 'd-e2e-1') =>
         request(app.getHttpServer())
           .patch(`/api/admin/discounts/${id}`)
           .set('Authorization', adminAuth())
-          .send(body);
+          .send({ ...body, expectedUpdatedAt: VERSION });
 
       beforeEach(() => {
         discountRepositoryMock.findById.mockResolvedValue(stored());
@@ -437,7 +440,11 @@ describe('Discount (e2e)', () => {
       it('200 writes only the field that was sent', async () => {
         const res = await patch({ isActive: false }).expect(200);
 
-        expect(discountRepositoryMock.update).toHaveBeenCalledWith('d-e2e-1', { isActive: false });
+        expect(discountRepositoryMock.update).toHaveBeenCalledWith(
+          'd-e2e-1',
+          { isActive: false },
+          new Date(VERSION),
+        );
         expect(res.body.data).toMatchObject({ id: 'd-e2e-1', isActive: false, minSpend: '500' });
       });
 
@@ -450,32 +457,44 @@ describe('Discount (e2e)', () => {
           expiresAt: null,
         }).expect(200);
 
-        expect(discountRepositoryMock.update).toHaveBeenCalledWith('d-e2e-1', {
-          minSpend: null,
-          maxRedemptions: null,
-          perUserLimit: null,
-          startsAt: null,
-          expiresAt: null,
-        });
+        expect(discountRepositoryMock.update).toHaveBeenCalledWith(
+          'd-e2e-1',
+          {
+            minSpend: null,
+            maxRedemptions: null,
+            perUserLimit: null,
+            startsAt: null,
+            expiresAt: null,
+          },
+          new Date(VERSION),
+        );
         expect(res.body.data).toMatchObject({ minSpend: null, startsAt: null, expiresAt: null });
       });
 
       it('200 clearing startsAt lets an expiry before the stored start through (TASK-798)', async () => {
         await patch({ startsAt: null, expiresAt: '2026-09-01T00:00:00.000Z' }).expect(200);
 
-        expect(discountRepositoryMock.update).toHaveBeenCalledWith('d-e2e-1', {
-          startsAt: null,
-          expiresAt: new Date('2026-09-01T00:00:00.000Z'),
-        });
+        expect(discountRepositoryMock.update).toHaveBeenCalledWith(
+          'd-e2e-1',
+          {
+            startsAt: null,
+            expiresAt: new Date('2026-09-01T00:00:00.000Z'),
+          },
+          new Date(VERSION),
+        );
       });
 
       it('200 normalizes a renamed code to uppercase before checking and writing it', async () => {
         await patch({ code: '  autumn15 ' }).expect(200);
 
         expect(discountRepositoryMock.findByCode).toHaveBeenCalledWith('AUTUMN15');
-        expect(discountRepositoryMock.update).toHaveBeenCalledWith('d-e2e-1', {
-          code: 'AUTUMN15',
-        });
+        expect(discountRepositoryMock.update).toHaveBeenCalledWith(
+          'd-e2e-1',
+          {
+            code: 'AUTUMN15',
+          },
+          new Date(VERSION),
+        );
       });
 
       it('400 when the new code belongs to another discount, and nothing is written', async () => {
@@ -512,6 +531,26 @@ describe('Discount (e2e)', () => {
         await patch({ redeemedCount: 0 }).expect(400);
 
         expect(discountRepositoryMock.update).not.toHaveBeenCalled();
+      });
+
+      // TASK-2537: two admin tabs on one code — the later save must not win silently.
+      it('400 naming expectedUpdatedAt when the version token is missing, and nothing is written', async () => {
+        const res = await request(app.getHttpServer())
+          .patch('/api/admin/discounts/d-e2e-1')
+          .set('Authorization', adminAuth())
+          .send({ isActive: false })
+          .expect(400);
+
+        expect(JSON.stringify(res.body.message)).toContain('expectedUpdatedAt');
+        expect(discountRepositoryMock.update).not.toHaveBeenCalled();
+      });
+
+      it('409 STALE_WRITE when a colleague saved first', async () => {
+        discountRepositoryMock.update.mockRejectedValue(new StaleWriteException());
+
+        const res = await patch({ value: 15 }).expect(409);
+
+        expect(res.body).toHaveProperty('error', 'STALE_WRITE');
       });
 
       it('404 for an unknown id', async () => {

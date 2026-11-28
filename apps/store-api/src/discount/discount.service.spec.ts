@@ -579,6 +579,10 @@ describe('DiscountService.redeem — concurrent redemptions (TOCTOU)', () => {
   });
 });
 
+/** The version every admin form below was loaded with (TASK-2537). */
+const LOADED = { expectedUpdatedAt: '2026-01-01T00:00:00.000Z' };
+const LOADED_AT = new Date(LOADED.expectedUpdatedAt);
+
 // ─── TASK-798: update() — "not sent" vs "cleared" ────────────────────────────
 
 describe('DiscountService.update — undefined leaves a field, null clears it (TASK-798)', () => {
@@ -610,14 +614,14 @@ describe('DiscountService.update — undefined leaves a field, null clears it (T
   ] as const;
 
   it.each(nullableFields)('%s: omitted → not written', async (field) => {
-    await service.update('d1', { isActive: true });
+    await service.update('d1', { ...LOADED, isActive: true });
 
     const input = repositoryMock.update.mock.calls[0][1] as Record<string, unknown>;
     expect(input).not.toHaveProperty(field);
   });
 
   it.each(nullableFields)('%s: null → written as null', async (field) => {
-    await service.update('d1', { [field]: null } as never);
+    await service.update('d1', { ...LOADED, [field]: null } as never);
 
     const input = repositoryMock.update.mock.calls[0][1] as Record<string, unknown>;
     expect(input).toHaveProperty(field, null);
@@ -627,25 +631,34 @@ describe('DiscountService.update — undefined leaves a field, null clears it (T
     // The stored start (2026-10-01) is AFTER the new expiry; the operator is
     // clearing it in the same request, so there is no window to invert.
     await expect(
-      service.update('d1', { startsAt: null, expiresAt: '2026-09-01T00:00:00.000Z' } as never),
+      service.update('d1', {
+        ...LOADED,
+        startsAt: null,
+        expiresAt: '2026-09-01T00:00:00.000Z',
+      } as never),
     ).resolves.toBeDefined();
 
     expect(repositoryMock.update).toHaveBeenCalledWith(
       'd1',
       expect.objectContaining({ startsAt: null, expiresAt: new Date('2026-09-01T00:00:00.000Z') }),
+      LOADED_AT,
     );
   });
 
   it('clearing expiresAt does not validate against the stored expiry', async () => {
     await expect(
-      service.update('d1', { expiresAt: null, startsAt: '2027-02-01T00:00:00.000Z' } as never),
+      service.update('d1', {
+        ...LOADED,
+        expiresAt: null,
+        startsAt: '2027-02-01T00:00:00.000Z',
+      } as never),
     ).resolves.toBeDefined();
   });
 
   it('an omitted startsAt still validates the new expiry against the stored start', async () => {
-    await expect(service.update('d1', { expiresAt: '2026-09-01T00:00:00.000Z' })).rejects.toThrow(
-      'startsAt must be before expiresAt',
-    );
+    await expect(
+      service.update('d1', { ...LOADED, expiresAt: '2026-09-01T00:00:00.000Z' }),
+    ).rejects.toThrow('startsAt must be before expiresAt');
     expect(repositoryMock.update).not.toHaveBeenCalled();
   });
 });
@@ -691,7 +704,7 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
   it('404s for an unknown id without looking up the code or writing', async () => {
     repositoryMock.findById.mockResolvedValue(null);
 
-    await expect(service.update('missing', { code: 'NEW10' })).rejects.toThrow(
+    await expect(service.update('missing', { ...LOADED, code: 'NEW10' })).rejects.toThrow(
       'Discount not found',
     );
     expect(repositoryMock.findByCode).not.toHaveBeenCalled();
@@ -701,9 +714,9 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
   // ─── Not sent ───────────────────────────────────────────────────────────
 
   it('an empty body writes nothing — every stored field is kept', async () => {
-    await service.update('d1', {});
+    await service.update('d1', { ...LOADED });
 
-    expect(repositoryMock.update).toHaveBeenCalledWith('d1', {});
+    expect(repositoryMock.update).toHaveBeenCalledWith('d1', {}, LOADED_AT);
   });
 
   // ─── Sent with a value ──────────────────────────────────────────────────
@@ -728,25 +741,25 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
     ['isActive', { isActive: false }, { isActive: false }],
     ['showOnPromoPage', { showOnPromoPage: false }, { showOnPromoPage: false }],
   ])('%s: a value is written — and nothing else is', async (_field, dto, expected) => {
-    await service.update('d1', dto);
+    await service.update('d1', { ...LOADED, ...dto });
 
-    expect(repositoryMock.update).toHaveBeenCalledWith('d1', expected);
+    expect(repositoryMock.update).toHaveBeenCalledWith('d1', expected, LOADED_AT);
   });
 
   it('minSpend: 0 is written as a zero minimum, not cleared to null', async () => {
-    await service.update('d1', { minSpend: 0 });
+    await service.update('d1', { ...LOADED, minSpend: 0 });
 
     expect(writtenInput().minSpend).toEqual(new Prisma.Decimal(0));
   });
 
   it('returns the updated row as an entity with money as strings', async () => {
-    const entity = await service.update('d1', { value: 15, minSpend: 250 });
+    const entity = await service.update('d1', { ...LOADED, value: 15, minSpend: 250 });
 
     expect(entity).toMatchObject({ id: 'd1', value: '15', minSpend: '250' });
   });
 
   it('returns minSpend: null once the minimum is cleared', async () => {
-    const entity = await service.update('d1', { minSpend: null } as never);
+    const entity = await service.update('d1', { ...LOADED, minSpend: null } as never);
 
     expect(entity.minSpend).toBeNull();
   });
@@ -754,12 +767,12 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
   // ─── Percent bounds — validated on the MERGED definition ────────────────
 
   it.each([1, 100])('accepts a PERCENT value at the %s boundary', async (value) => {
-    await expect(service.update('d1', { value })).resolves.toBeDefined();
+    await expect(service.update('d1', { ...LOADED, value })).resolves.toBeDefined();
     expect(writtenInput().value).toEqual(new Prisma.Decimal(value));
   });
 
   it.each([0.5, 100.01, 101])('refuses a PERCENT value of %s without writing', async (value) => {
-    await expect(service.update('d1', { value })).rejects.toThrow(
+    await expect(service.update('d1', { ...LOADED, value })).rejects.toThrow(
       'Percentage value must be between 1 and 100',
     );
     expect(repositoryMock.update).not.toHaveBeenCalled();
@@ -770,7 +783,7 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
       makeDiscount({ type: DiscountType.FIXED, value: new Prisma.Decimal('150') }),
     );
 
-    await expect(service.update('d1', { type: DiscountType.PERCENT })).rejects.toThrow(
+    await expect(service.update('d1', { ...LOADED, type: DiscountType.PERCENT })).rejects.toThrow(
       'Percentage value must be between 1 and 100',
     );
     expect(repositoryMock.update).not.toHaveBeenCalled();
@@ -781,17 +794,21 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
       makeDiscount({ type: DiscountType.FIXED, value: new Prisma.Decimal('150') }),
     );
 
-    await service.update('d1', { type: DiscountType.PERCENT, value: 20 });
+    await service.update('d1', { ...LOADED, type: DiscountType.PERCENT, value: 20 });
 
-    expect(repositoryMock.update).toHaveBeenCalledWith('d1', {
-      type: DiscountType.PERCENT,
-      value: new Prisma.Decimal(20),
-    });
+    expect(repositoryMock.update).toHaveBeenCalledWith(
+      'd1',
+      {
+        type: DiscountType.PERCENT,
+        value: new Prisma.Decimal(20),
+      },
+      LOADED_AT,
+    );
   });
 
   it('accepts a FIXED value above 100 — the percent bound is PERCENT-only', async () => {
     await expect(
-      service.update('d1', { type: DiscountType.FIXED, value: 250 }),
+      service.update('d1', { ...LOADED, type: DiscountType.FIXED, value: 250 }),
     ).resolves.toBeDefined();
   });
 
@@ -801,13 +818,14 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
     const instant = '2026-11-15T12:00:00.000Z';
 
     await expect(
-      service.update('d1', { startsAt: instant, expiresAt: instant }),
+      service.update('d1', { ...LOADED, startsAt: instant, expiresAt: instant }),
     ).resolves.toBeDefined();
   });
 
   it('refuses startsAt one millisecond after expiresAt', async () => {
     await expect(
       service.update('d1', {
+        ...LOADED,
         startsAt: '2026-11-15T12:00:00.001Z',
         expiresAt: '2026-11-15T12:00:00.000Z',
       }),
@@ -816,30 +834,38 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
   });
 
   it('refuses a new startsAt after the STORED expiry', async () => {
-    await expect(service.update('d1', { startsAt: '2027-01-01T00:00:00.000Z' })).rejects.toThrow(
-      'startsAt must be before expiresAt',
-    );
+    await expect(
+      service.update('d1', { ...LOADED, startsAt: '2027-01-01T00:00:00.000Z' }),
+    ).rejects.toThrow('startsAt must be before expiresAt');
     expect(repositoryMock.update).not.toHaveBeenCalled();
   });
 
   it('accepts a new startsAt before the stored expiry', async () => {
-    await service.update('d1', { startsAt: '2026-12-01T00:00:00.000Z' });
+    await service.update('d1', { ...LOADED, startsAt: '2026-12-01T00:00:00.000Z' });
 
-    expect(repositoryMock.update).toHaveBeenCalledWith('d1', {
-      startsAt: new Date('2026-12-01T00:00:00.000Z'),
-    });
+    expect(repositoryMock.update).toHaveBeenCalledWith(
+      'd1',
+      {
+        startsAt: new Date('2026-12-01T00:00:00.000Z'),
+      },
+      LOADED_AT,
+    );
   });
 
   it('accepts a new expiresAt after the stored start', async () => {
     await expect(
-      service.update('d1', { expiresAt: '2026-10-02T00:00:00.000Z' }),
+      service.update('d1', { ...LOADED, expiresAt: '2026-10-02T00:00:00.000Z' }),
     ).resolves.toBeDefined();
   });
 
   it('clearing both ends leaves an unbounded window', async () => {
-    await service.update('d1', { startsAt: null, expiresAt: null } as never);
+    await service.update('d1', { ...LOADED, startsAt: null, expiresAt: null } as never);
 
-    expect(repositoryMock.update).toHaveBeenCalledWith('d1', { startsAt: null, expiresAt: null });
+    expect(repositoryMock.update).toHaveBeenCalledWith(
+      'd1',
+      { startsAt: null, expiresAt: null },
+      LOADED_AT,
+    );
   });
 
   // ─── Code conflict ──────────────────────────────────────────────────────
@@ -847,11 +873,11 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
   it('refuses renaming to a code another discount already holds, without writing', async () => {
     repositoryMock.findByCode.mockResolvedValue(makeDiscount({ id: 'd2', code: 'TAKEN' }));
 
-    await expect(service.update('d1', { code: 'TAKEN' })).rejects.toThrow(
+    await expect(service.update('d1', { ...LOADED, code: 'TAKEN' })).rejects.toThrow(
       'A discount with code "TAKEN" already exists',
     );
     // TASK-1984: the code the admin form puts under the code field.
-    await expect(service.update('d1', { code: 'TAKEN' })).rejects.toMatchObject({
+    await expect(service.update('d1', { ...LOADED, code: 'TAKEN' })).rejects.toMatchObject({
       status: 400,
       response: { error: 'DISCOUNT_CODE_TAKEN' },
     });
@@ -860,19 +886,23 @@ describe('DiscountService.update — field by field (TASK-823)', () => {
   });
 
   it('re-sending the code it already has is not a conflict with itself', async () => {
-    await service.update('d1', { code: 'SUMMER10', value: 12 });
+    await service.update('d1', { ...LOADED, code: 'SUMMER10', value: 12 });
 
     expect(repositoryMock.findByCode).not.toHaveBeenCalled();
-    expect(repositoryMock.update).toHaveBeenCalledWith('d1', {
-      code: 'SUMMER10',
-      value: new Prisma.Decimal(12),
-    });
+    expect(repositoryMock.update).toHaveBeenCalledWith(
+      'd1',
+      {
+        code: 'SUMMER10',
+        value: new Prisma.Decimal(12),
+      },
+      LOADED_AT,
+    );
   });
 
   it('validates the definition before looking the code up — a bad percent is reported first', async () => {
     repositoryMock.findByCode.mockResolvedValue(makeDiscount({ id: 'd2', code: 'TAKEN' }));
 
-    await expect(service.update('d1', { code: 'TAKEN', value: 150 })).rejects.toThrow(
+    await expect(service.update('d1', { ...LOADED, code: 'TAKEN', value: 150 })).rejects.toThrow(
       'Percentage value must be between 1 and 100',
     );
     expect(repositoryMock.findByCode).not.toHaveBeenCalled();
@@ -921,13 +951,14 @@ describe('DiscountService — showOnPromoPage (TASK-731)', () => {
   });
 
   it('publishes an existing code on update, and leaves the flag alone when omitted', async () => {
-    await service.update('d1', { showOnPromoPage: true });
+    await service.update('d1', { ...LOADED, showOnPromoPage: true });
     expect(repositoryMock.update).toHaveBeenLastCalledWith(
       'd1',
       expect.objectContaining({ showOnPromoPage: true }),
+      LOADED_AT,
     );
 
-    await service.update('d1', { isActive: false });
+    await service.update('d1', { ...LOADED, isActive: false });
     expect(repositoryMock.update.mock.calls[1][1]).not.toHaveProperty('showOnPromoPage');
   });
 });

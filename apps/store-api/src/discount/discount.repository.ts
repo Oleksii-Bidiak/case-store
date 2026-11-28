@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Discount, DiscountRedemption } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import type { UserDiscountRedemption } from './discount.types';
 
@@ -168,9 +169,19 @@ export class DiscountRepository {
     });
   }
 
-  /** Update a discount's fields (only the provided ones). */
-  update(id: string, data: UpdateDiscountInput): Promise<Discount> {
-    return this.prisma.discount.update({ where: { id }, data });
+  /**
+   * Update a discount's fields (only the provided ones) — only if the row still carries
+   * the `updatedAt` the operator's form was loaded with (TASK-2537): of two admin tabs
+   * saving one code, the later one gets 409 STALE_WRITE instead of silently undoing the
+   * first. A code that is gone answers 404.
+   */
+  update(id: string, data: UpdateDiscountInput, expectedUpdatedAt: Date): Promise<Discount> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.discount, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Discount not found'),
+      });
+      return tx.discount.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   /** Soft-deactivate a discount (sets `isActive = false`). */

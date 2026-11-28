@@ -8004,13 +8004,16 @@
             }
           },
           "400": {
-            "description": "Invalid input or duplicate code"
+            "description": "Invalid input (including a missing expectedUpdatedAt) or duplicate code"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Discount not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -25576,8 +25579,17 @@
             "description": "Publish the code on the storefront «Акції» page and in GET /discounts/active (TASK-731). An unpublished code is private but still applies when entered by code.",
             "example": false,
             "default": false
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "PublicDiscountEntity": {
         "type": "object",
