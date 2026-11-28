@@ -26,6 +26,7 @@ import {
   RadioCardGroup,
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import {
   compatSetLabel,
   groupCurrentCompat,
@@ -161,9 +162,15 @@ export function BulkCompatDialog({
   })();
 
   const canApply = !isPending && picked.size > 0 && preview.changed > 0;
+  // TASK-2538: picked models are a draft — Esc, the overlay and «Скасувати»
+  // ask first. The parent closes after a write with its own `onOpenChange`.
+  const guardedOpenChange = useDirtyDialogGuard(
+    open && value.size > 0,
+    onOpenChange,
+  );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={guardedOpenChange}>
       <DialogContent className="sm:max-w-160">
         <DialogHeader>
           <DialogTitle>{t.title(count)}</DialogTitle>
@@ -228,7 +235,7 @@ export function BulkCompatDialog({
             type="button"
             variant="outline"
             disabled={isPending}
-            onClick={() => onOpenChange(false)}
+            onClick={() => guardedOpenChange(false)}
           >
             {dict.common.cancel}
           </Button>
