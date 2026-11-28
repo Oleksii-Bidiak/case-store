@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma';
-import { ReorderNotFoundError, ReorderStaleError } from '../common/reorder';
+import { ReorderNotFoundError, ReorderStaleError, buildSortOrderUpdate } from '../common/reorder';
 import {
   ADMIN_PICKUP_POINT_SELECT,
   PICKUP_POINT_SELECT,
@@ -292,15 +292,14 @@ describe('PickupPointRepository (TASK-643)', () => {
 
       const result = await repository.reorderAll([b, a]);
 
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
-      expect(prismaMock.pickupPoint.updateMany).toHaveBeenCalledWith({
-        where: { id: b },
-        data: { sortOrder: 0 },
-      });
-      expect(prismaMock.pickupPoint.updateMany).toHaveBeenCalledWith({
-        where: { id: a },
-        data: { sortOrder: 1 },
-      });
+      // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('pickupPoint', [
+          { id: b, sortOrder: 0 },
+          { id: a, sortOrder: 1 },
+        ]),
+      );
       expect(result.map((p) => p.id)).toEqual([b, a]);
       expect(result[0]).toHaveProperty('ordersCount', 0);
     });

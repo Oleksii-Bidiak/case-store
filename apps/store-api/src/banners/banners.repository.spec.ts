@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { BannerPlacement, PublishStatus } from '@prisma/client';
 import { PrismaService } from '../prisma';
 import { BannerRepository } from './banners.repository';
-import { ReorderStaleError } from '../common/reorder';
+import { ReorderStaleError, buildSortOrderUpdate } from '../common/reorder';
 
 const mockBanner = {
   id: 'banner-uuid-1',
@@ -285,17 +285,20 @@ describe('BannerRepository', () => {
       const result = await repository.reorderPlacement(BannerPlacement.HERO_SLIDE, [b, a]);
 
       expect(result).toEqual({ banners: [mockBanner], total: 1 });
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
+      // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
 
       // `scope: { placement }` — an id forged from another placement updates nothing.
-      expect(prismaMock.banner.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b, placement: BannerPlacement.HERO_SLIDE },
-        data: { sortOrder: 0 },
-      });
-      expect(prismaMock.banner.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a, placement: BannerPlacement.HERO_SLIDE },
-        data: { sortOrder: 1 },
-      });
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate(
+          'banner',
+          [
+            { id: b, sortOrder: 0 },
+            { id: a, sortOrder: 1 },
+          ],
+          { placement: BannerPlacement.HERO_SLIDE },
+        ),
+      );
 
       // The refreshed list is the FULL admin list (all placements), read in-transaction.
       expect(prismaMock.banner.findMany).toHaveBeenLastCalledWith({

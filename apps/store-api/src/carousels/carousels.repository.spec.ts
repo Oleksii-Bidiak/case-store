@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { CarouselSource, PublishStatus } from '@prisma/client';
 import { PrismaService } from '../prisma';
 import { CarouselRepository } from './carousels.repository';
-import { ReorderStaleError } from '../common/reorder';
+import { ReorderStaleError, buildSortOrderUpdate } from '../common/reorder';
 import { collectionVersion } from '../common/concurrency';
 
 const mockCarousel = {
@@ -276,18 +276,17 @@ describe('CarouselRepository', () => {
       const result = await repository.reorder([b, a]);
 
       expect(result.total).toBe(2);
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
+      // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
       expect(prismaMock.carousel.findMany).toHaveBeenNthCalledWith(1, {
         select: { id: true, sortOrder: true },
       });
-      expect(prismaMock.carousel.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b },
-        data: { sortOrder: 0 },
-      });
-      expect(prismaMock.carousel.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a },
-        data: { sortOrder: 1 },
-      });
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('carousel', [
+          { id: b, sortOrder: 0 },
+          { id: a, sortOrder: 1 },
+        ]),
+      );
     });
 
     it('rejects a PARTIAL ordering (a row appeared underneath the client) as stale', async () => {

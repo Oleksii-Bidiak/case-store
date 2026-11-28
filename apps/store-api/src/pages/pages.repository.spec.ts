@@ -3,7 +3,7 @@ import { PageKind, PublishStatus, SlugRedirectEntity } from '@prisma/client';
 import { PrismaService } from '../prisma';
 import { SlugRedirectRepository } from '../slug-redirect';
 import { PageRepository } from './pages.repository';
-import { ReorderStaleError } from '../common/reorder';
+import { ReorderStaleError, buildSortOrderUpdate } from '../common/reorder';
 
 const mockPage = {
   id: 'page-uuid-1',
@@ -350,15 +350,16 @@ describe('PageRepository', () => {
       const result = await repository.reorderAll([b, a]);
 
       expect(result.total).toBe(2);
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
-      expect(prismaMock.page.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b },
-        data: { sortOrder: 0 },
-      });
-      expect(prismaMock.page.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a },
-        data: { sortOrder: 1 },
-      });
+      // The lock, then ONE raw sort-order write (TASK-2667) — never `updateMany`, which
+      // would re-stamp `updatedAt`, the edit form's version token.
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('page', [
+          { id: b, sortOrder: 0 },
+          { id: a, sortOrder: 1 },
+        ]),
+      );
+      expect(prismaMock.page.updateMany).not.toHaveBeenCalled();
     });
 
     it('rejects a PARTIAL ordering (a row appeared underneath the client) as stale', async () => {
@@ -396,18 +397,13 @@ describe('PageRepository', () => {
       expect(prismaMock.page.findMany).toHaveBeenNthCalledWith(1, {
         select: { id: true, sortOrder: true },
       });
-      expect(prismaMock.page.updateMany).toHaveBeenCalledTimes(2);
-      expect(prismaMock.page.updateMany).not.toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: a } }),
+      // `a` is not in the statement at all.
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('page', [
+          { id: c, sortOrder: 1 },
+          { id: b, sortOrder: 2 },
+        ]),
       );
-      expect(prismaMock.page.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: c },
-        data: { sortOrder: 1 },
-      });
-      expect(prismaMock.page.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: b },
-        data: { sortOrder: 2 },
-      });
     });
   });
 

@@ -2,6 +2,7 @@ import { HomeBlockType, PublishStatus } from '@prisma/client';
 import { PrismaService } from '../prisma';
 import { ReorderStaleError } from '../common/reorder';
 import { HomeBlockRepository } from './home-block.repository';
+import { sortOrderRowsOf } from '../../test/sort-order-writes.mock';
 
 const row = {
   id: 'block',
@@ -78,14 +79,17 @@ describe('HomeBlockRepository (TASK-661)', () => {
     scheduledAt: null,
   };
 
-  /** The sortOrder writes the renumbering made, as `[id, sortOrder]`. */
-  const sortOrderWrites = () =>
-    homeBlock.updateMany.mock.calls.map(
-      ([args]: [{ where: { id: string }; data: { sortOrder: number } }]) => [
-        args.where.id,
-        args.data.sortOrder,
-      ],
-    );
+  /**
+   * The sortOrder writes the renumbering made, as `[id, sortOrder]` — read from the raw
+   * statement (TASK-2667: a renumbering never goes through `updateMany`, which would move
+   * the shifted blocks' `updatedAt`, their edit dialog's version token).
+   */
+  const sortOrderWrites = () => {
+    expect(homeBlock.updateMany).not.toHaveBeenCalled();
+    return tx.$executeRaw.mock.calls
+      .flatMap(([query]: [unknown]) => sortOrderRowsOf(query) ?? [])
+      .map((write) => [write.id, write.sortOrder]);
+  };
 
   it('appends under the page lock: lock BEFORE the page read, slot = n, tabs in order', async () => {
     homeBlock.findMany.mockResolvedValue([
@@ -342,14 +346,14 @@ describe('HomeBlockRepository.reorder × a second tab (TASK-2547)', () => {
           : rows.map((block) => ({ ...row, ...block })),
       );
     });
-    homeBlock.updateMany.mockImplementation(
-      ({ where, data }: { where: { id: string }; data: { sortOrder: number } }) => {
-        const block = store.find((candidate) => candidate.id === where.id);
-        if (block) block.sortOrder = data.sortOrder;
-        return Promise.resolve({ count: block ? 1 : 0 });
-      },
-    );
-    tx.$executeRaw.mockResolvedValue(1);
+    // The advisory lock resolves; the raw sort-order write (TASK-2667) is applied to the store.
+    tx.$executeRaw.mockImplementation((query: unknown) => {
+      for (const write of sortOrderRowsOf(query) ?? []) {
+        const block = store.find((candidate) => candidate.id === write.id);
+        if (block) block.sortOrder = write.sortOrder;
+      }
+      return Promise.resolve(1);
+    });
     repository = new HomeBlockRepository(prisma as unknown as PrismaService);
   });
 

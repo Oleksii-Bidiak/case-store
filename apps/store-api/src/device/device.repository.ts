@@ -278,7 +278,7 @@ export class DeviceRepository {
       bucket: null,
       orderedIds,
       snapshot: (tx) => tx.deviceBrand.findMany({ select: { id: true } }),
-      delegate: (tx) => tx.deviceBrand,
+      table: 'deviceBrand',
       result: (tx) => this.findBrandsWithCount({}, tx),
     });
   }

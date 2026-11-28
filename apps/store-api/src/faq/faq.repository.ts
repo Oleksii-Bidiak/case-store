@@ -130,7 +130,7 @@ export class FaqRepository {
       bucket: null,
       orderedIds,
       snapshot: (tx) => tx.faqItem.findMany({ select: { id: true } }),
-      delegate: (tx) => tx.faqItem,
+      table: 'faqItem',
       result: (tx) => this.findAllAdmin({}, tx),
     });
   }

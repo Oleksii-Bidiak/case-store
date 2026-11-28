@@ -205,7 +205,7 @@ export class BannerRepository implements PublishablePort {
       orderedIds,
       scope: { placement },
       snapshot: (tx) => tx.banner.findMany({ where: { placement }, select: { id: true } }),
-      delegate: (tx) => tx.banner,
+      table: 'banner',
       result: (tx) => this.findAllAdmin({}, tx),
     });
   }

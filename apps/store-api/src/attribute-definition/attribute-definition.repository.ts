@@ -264,7 +264,7 @@ export class AttributeDefinitionRepository {
       scope: { categoryId },
       snapshot: (tx) =>
         tx.attributeDefinition.findMany({ where: { categoryId }, select: { id: true } }),
-      delegate: (tx) => tx.attributeDefinition,
+      table: 'attributeDefinition',
       result: (tx) => this.findByCategoryId(categoryId, tx),
     });
   }

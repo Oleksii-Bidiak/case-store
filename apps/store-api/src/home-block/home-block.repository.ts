@@ -185,7 +185,7 @@ export class HomeBlockRepository implements PublishablePort {
       const orderedIds = page.map((row) => row.id);
       orderedIds.splice(slot, 0, created.id);
       // The new row already sits at `slot`, so only the blocks after it are written.
-      await writeSiblingOrder(tx.homeBlock, orderedIds, {}, [
+      await writeSiblingOrder(tx, 'homeBlock', orderedIds, {}, [
         ...page,
         { id: created.id, sortOrder: slot },
       ]);
@@ -305,7 +305,8 @@ export class HomeBlockRepository implements PublishablePort {
 
       const page = await this.readPageOrder(tx);
       await writeSiblingOrder(
-        tx.homeBlock,
+        tx,
+        'homeBlock',
         page.map((row) => row.id),
         {},
         page,
@@ -335,7 +336,7 @@ export class HomeBlockRepository implements PublishablePort {
       expectedIds,
       snapshot: (tx) =>
         tx.homeBlock.findMany({ select: { id: true, sortOrder: true }, orderBy: PAGE_ORDER }),
-      delegate: (tx) => tx.homeBlock,
+      table: 'homeBlock',
       result: (tx) => this.findAll(tx),
     });
   }

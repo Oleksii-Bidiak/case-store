@@ -220,7 +220,7 @@ export class PickupPointRepository {
       bucket: null,
       orderedIds,
       snapshot: (tx) => tx.pickupPoint.findMany({ select: { id: true, sortOrder: true } }),
-      delegate: (tx) => tx.pickupPoint,
+      table: 'pickupPoint',
       result: (tx) => this.listAll(tx),
     });
   }

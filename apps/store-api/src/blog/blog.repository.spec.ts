@@ -3,7 +3,7 @@ import { PublishStatus, SlugRedirectEntity } from '@prisma/client';
 import { PrismaService } from '../prisma';
 import { SlugRedirectRepository } from '../slug-redirect';
 import { BlogRepository } from './blog.repository';
-import { ReorderNotFoundError } from '../common/reorder';
+import { ReorderNotFoundError, buildSortOrderUpdate } from '../common/reorder';
 
 /**
  * ONE blogCategory delegate shared by the singleton and the transaction client (TASK-295):
@@ -506,15 +506,14 @@ describe('BlogRepository', () => {
       const result = await repository.reorderCategories([b, a]);
 
       expect(result).toEqual([{ id: b }, { id: a }]);
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
-      expect(blogCategoryDelegate.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b },
-        data: { sortOrder: 0 },
-      });
-      expect(blogCategoryDelegate.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a },
-        data: { sortOrder: 1 },
-      });
+      // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('blogCategory', [
+          { id: b, sortOrder: 0 },
+          { id: a, sortOrder: 1 },
+        ]),
+      );
     });
 
     it('rejects an unknown id (NOT_FOUND) and writes nothing', async () => {

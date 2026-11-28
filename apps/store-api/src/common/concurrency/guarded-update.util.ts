@@ -2,8 +2,8 @@ import { NotFoundException } from '@nestjs/common';
 import { StaleWriteException } from './concurrency.errors';
 
 /**
- * The subset of a Prisma model delegate {@link guardedUpdate} needs. Structural, like
- * `SortableDelegate` in common/reorder — any `tx.<model>` with an `updatedAt` column fits.
+ * The subset of a Prisma model delegate {@link guardedUpdate} needs. Structural — any
+ * `tx.<model>` with an `updatedAt` column fits.
  */
 export interface GuardedDelegate {
   updateMany(args: {

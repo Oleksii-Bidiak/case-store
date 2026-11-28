@@ -203,7 +203,7 @@ export class CarouselRepository implements PublishablePort {
       bucket: null,
       orderedIds,
       snapshot: (tx) => tx.carousel.findMany({ select: { id: true, sortOrder: true } }),
-      delegate: (tx) => tx.carousel,
+      table: 'carousel',
       result: (tx) => this.findAllAdmin({}, tx),
     });
   }

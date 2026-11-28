@@ -851,17 +851,17 @@ export class CategoryRepository {
   }
 
   /**
-   * Apply resolved writes through the SHARED writer (`common/reorder`): `updateMany`
-   * (not `update`) so a row that vanished concurrently is a silent no-op rather than a
-   * P2025 aborting an otherwise legal batch. Rows already at their target are never in
-   * `writes` (the rules module omits them), so `@updatedAt` churn — which the storefront
-   * sitemap's `lastModified` reads — is avoided.
+   * Apply resolved writes through the SHARED writer (`common/reorder`): one raw statement
+   * that writes `sort_order` / `parent_id` and leaves `updated_at` — the edit form's version
+   * token — alone, except on the rows whose parent actually changes (TASK-2667). A row that
+   * vanished concurrently is a silent no-op. Rows already at their target are never in
+   * `writes` (the rules module omits them).
    *
-   * The flat resources call the util's `writeSiblingOrder(delegate, orderedIds, scope)`
+   * The flat resources call the util's `writeSiblingOrder(tx, table, orderedIds, scope)`
    * instead: same primitive, minus the `parentId` the tree also has to assign.
    */
   private writeRows(tx: Prisma.TransactionClient, writes: ResolvedWrite[]): Promise<void> {
-    return applySortOrderWrites(tx.category, writes);
+    return applySortOrderWrites(tx, 'category', writes);
   }
 
   /**

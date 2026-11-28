@@ -11,6 +11,7 @@ import { PrismaService } from '../src/prisma';
 import { HttpExceptionFilter } from '../src/common/filters';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
+import { sortOrderRowsOf } from './sort-order-writes.mock';
 import { NovaPoshtaClient } from '../src/delivery';
 import { createGlobalValidationPipe } from '../src/common/pipes';
 
@@ -205,7 +206,18 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
     }),
   };
 
-  const txClient = { pickupPoint, $executeRaw: jest.fn() };
+  // The advisory lock resolves; the raw sort-order write (TASK-2667) is applied to the table
+  // and, like the real statement, leaves `updatedAt` alone.
+  const txClient = {
+    pickupPoint,
+    $executeRaw: jest.fn(async (query: unknown) => {
+      for (const write of sortOrderRowsOf(query) ?? []) {
+        const row = table.find((r) => r.id === write.id);
+        if (row) row.sortOrder = write.sortOrder;
+      }
+      return 1;
+    }),
+  };
 
   const prismaServiceMock = {
     $connect: jest.fn(),

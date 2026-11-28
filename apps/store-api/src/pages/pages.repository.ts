@@ -314,7 +314,7 @@ export class PageRepository implements PublishablePort {
       bucket: null,
       orderedIds,
       snapshot: (tx) => tx.page.findMany({ select: { id: true, sortOrder: true } }),
-      delegate: (tx) => tx.page,
+      table: 'page',
       result: (tx) => this.findAllAdmin({}, tx),
     });
   }

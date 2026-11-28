@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { DeviceRepository, escapeLikePattern } from './device.repository';
 import { PrismaService } from '../prisma';
-import { ReorderDuplicateIdError } from '../common/reorder';
+import { ReorderDuplicateIdError, buildSortOrderUpdate } from '../common/reorder';
 import { SlugRedirectEntity } from '@prisma/client';
 import { SlugRedirectRepository } from '../slug-redirect';
 
@@ -229,15 +229,14 @@ describe('DeviceRepository', () => {
         ],
         total: 2,
       });
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
-      expect(deviceBrandDelegate.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b },
-        data: { sortOrder: 0 },
-      });
-      expect(deviceBrandDelegate.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a },
-        data: { sortOrder: 1 },
-      });
+      // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('deviceBrand', [
+          { id: b, sortOrder: 0 },
+          { id: a, sortOrder: 1 },
+        ]),
+      );
     });
 
     it('rejects a duplicate id (DUPLICATE_ID) and writes nothing', async () => {

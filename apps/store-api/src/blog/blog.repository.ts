@@ -580,7 +580,7 @@ export class BlogRepository {
       bucket: null,
       orderedIds,
       snapshot: (tx) => tx.blogCategory.findMany({ select: { id: true } }),
-      delegate: (tx) => tx.blogCategory,
+      table: 'blogCategory',
       result: (tx) => this.findAllCategories(tx),
     });
   }

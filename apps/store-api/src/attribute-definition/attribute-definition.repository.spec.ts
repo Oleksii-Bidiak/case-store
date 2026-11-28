@@ -7,6 +7,7 @@ import {
   ReorderDuplicateIdError,
   ReorderNotFoundError,
   ReorderStaleError,
+  buildSortOrderUpdate,
 } from '../common/reorder';
 
 /**
@@ -192,16 +193,19 @@ describe('AttributeDefinitionRepository', () => {
 
       const result = await repo.reorder('cat', [b, a]);
 
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
+      // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
       // Every write carries the categoryId guard — a foreign id can never be stolen in.
-      expect(attributeDefinitionDelegate.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b, categoryId: 'cat' },
-        data: { sortOrder: 0 },
-      });
-      expect(attributeDefinitionDelegate.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a, categoryId: 'cat' },
-        data: { sortOrder: 1 },
-      });
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate(
+          'attributeDefinition',
+          [
+            { id: b, sortOrder: 0 },
+            { id: a, sortOrder: 1 },
+          ],
+          { categoryId: 'cat' },
+        ),
+      );
       expect(result.map((d) => d.id)).toEqual([b, a]);
     });
 
