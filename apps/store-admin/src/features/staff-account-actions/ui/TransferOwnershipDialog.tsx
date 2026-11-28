@@ -24,6 +24,7 @@ import {
 } from "@/shared/ui";
 import { apiErrorMessage, apiErrorStatus } from "@/shared/lib";
 import { mapServerFieldErrors } from "@/shared/lib/form-errors";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 
 const d = dict.staff;
@@ -80,6 +81,9 @@ export function TransferOwnershipDialog({
     }
     onOpenChange(next);
   };
+  // TASK-2538: closing over a typed password asks first; the close after a
+  // successful transfer does not.
+  const guardedClose = useDirtyDialogGuard(open && password !== "", close);
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -134,7 +138,7 @@ export function TransferOwnershipDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={close}>
+    <Dialog open={open} onOpenChange={guardedClose}>
       <DialogContent>
         <form
           onSubmit={handleSubmit}
@@ -202,7 +206,7 @@ export function TransferOwnershipDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={() => close(false)}
+              onClick={() => guardedClose(false)}
               disabled={transfer.isPending}
             >
               {dict.common.cancel}

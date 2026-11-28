@@ -155,6 +155,7 @@ describe("AdminProfileView — «Ваші права» (TASK-725)", () => {
             level: 2,
             holdsEverythingByLevel: true,
             permissions: [],
+            version: "0".repeat(64),
             catalogue: [
               {
                 key: "orders:read",
@@ -213,6 +214,7 @@ describe("AdminProfileView — «Акаунт» (TASK-1055)", () => {
             level: 2,
             holdsEverythingByLevel: true,
             permissions: [],
+            version: "0".repeat(64),
             catalogue: [],
             zones: [],
           },

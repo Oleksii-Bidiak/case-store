@@ -2404,6 +2404,9 @@ export const dict = {
       `Копія промокоду ${code}: умови й період перенесено, код придумайте новий. Копія вимкнена — увімкніть її, коли перевірите період.`,
     statsUsed: "Використано",
     statsTimes: (n: number) => countLabel(n, ["раз", "рази", "разів"]),
+    // TASK-2537: «Увімкнути» from the list refused as stale (409 STALE_WRITE).
+    toastActivateStale:
+      "Знижку щойно змінив інший співробітник — список оновлено",
   },
 
   discountForm: {

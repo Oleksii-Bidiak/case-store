@@ -16,6 +16,7 @@ import {
   mapServerFieldErrors,
   readFieldErrors,
 } from "@/shared/lib/form-errors";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 
 const d = dict.profile;
@@ -65,6 +66,12 @@ export function AdminPasswordChangeForm() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [errors, setErrors] = useState<Errors>({});
+
+  // TASK-2538: a menu link or closing the tab asks before dropping what was
+  // typed; the fields are cleared on success, so a changed password lets go.
+  useUnsavedChangesGuard(
+    currentPassword !== "" || newPassword !== "" || confirmPassword !== "",
+  );
 
   // Live: a confirm that has been typed into and differs is already an error —
   // there is nothing to wait for.

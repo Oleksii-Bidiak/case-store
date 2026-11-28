@@ -4,9 +4,12 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/shared/ui/toast";
 import {
+  fetchFreshPermissionTemplate,
   getListPermissionTemplatesQueryKey,
   groupByZone,
   PermissionZoneGrid,
+  rebasePermissionDraft,
+  samePermissionSet,
   useCreatePermissionTemplate,
   useGrantableCatalogue,
   useUpdatePermissionTemplate,
@@ -26,10 +29,13 @@ import {
   FieldError,
   Input,
   Label,
+  StaleWritePanel,
   Textarea,
 } from "@/shared/ui";
 import { apiErrorMessage, apiErrorStatus } from "@/shared/lib";
 import { mapServerFieldErrors } from "@/shared/lib/form-errors";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import { dict } from "@/shared/config";
 
 const d = dict.staff;
@@ -64,6 +70,27 @@ function validateTemplate(
     errors.description = d.templateDescriptionTooLong;
   }
   return errors;
+}
+
+/** What the draft is measured against: a version of the template. */
+interface TemplateBase {
+  /** `null` for a new template. */
+  id: string | null;
+  /** Its `updatedAt` — the lock token an edit sends (TASK-2537). */
+  version: string;
+  name: string;
+  description: string;
+  permissions: readonly string[];
+}
+
+function baseOf(template: PermissionTemplateEntity | null): TemplateBase {
+  return {
+    id: template?.id ?? null,
+    version: template?.updatedAt ?? "",
+    name: template?.name ?? "",
+    description: template?.description ?? "",
+    permissions: [...(template?.permissions ?? [])].sort(),
+  };
 }
 
 interface PermissionTemplateDialogProps {
@@ -137,14 +164,31 @@ export function PermissionTemplateDialog({
   // Closing now changes the signature, which resyncs from the prop on the way
   // back in. The field stays focus-safe: this is still a render-time resync, not
   // a `key` remount.
-  const signature = `${open ? "open" : "closed"}::${
-    template ? `${template.id}::${template.updatedAt}` : "new-template"
-  }`;
+  //
+  // The VERSION part re-seeds only a clean draft (TASK-2463, TASK-2537): a
+  // newer version of the template arriving while this dialog holds edits —
+  // the one fetched for the stale-write panel — keeps them: the fields this
+  // operator touched stay, the untouched ones follow the server, and the
+  // save, judged against the version the draft started from, is refused as
+  // stale and answered on the panel. `fetched` is that newer version: the
+  // `template` prop is the page's snapshot of the row and does not move.
+  const [fetched, setFetched] = useState<TemplateBase | null>(null);
+  const fromProp = baseOf(template);
+  const source =
+    open &&
+    fetched !== null &&
+    fetched.id === fromProp.id &&
+    fetched.version > fromProp.version
+      ? fetched
+      : fromProp;
+  const identity = `${open ? "open" : "closed"}::${template?.id ?? "new-template"}`;
+  const signature = `${identity}::${source.version}`;
   const [syncedSignature, setSyncedSignature] = useState(signature);
-  const [name, setName] = useState(template?.name ?? "");
-  const [description, setDescription] = useState(template?.description ?? "");
+  const [base, setBase] = useState<TemplateBase>(fromProp);
+  const [name, setName] = useState(base.name);
+  const [description, setDescription] = useState(base.description);
   const [granted, setGranted] = useState<ReadonlySet<string>>(
-    () => new Set(template?.permissions ?? []),
+    () => new Set(base.permissions),
   );
   // Field errors live under their input (Rule 6a); `error` is the refusal
   // that belongs to no field (a permission key, a 5xx…).
@@ -152,17 +196,69 @@ export function PermissionTemplateDialog({
     Partial<Record<TemplateField, string>>
   >({});
   const [error, setError] = useState<string | null>(null);
+
+  const isDirty =
+    name !== base.name ||
+    description !== base.description ||
+    !samePermissionSet([...granted], base.permissions);
+
   if (signature !== syncedSignature) {
+    const sameDraft = syncedSignature.startsWith(`${identity}::`);
     setSyncedSignature(signature);
-    setName(template?.name ?? "");
-    setDescription(template?.description ?? "");
-    setGranted(new Set(template?.permissions ?? []));
-    setFieldErrors({});
-    setError(null);
+    if (!sameDraft) setFetched(null);
+    const next = source;
+    if (sameDraft && isDirty) {
+      if (name === base.name) setName(next.name);
+      if (description === base.description) setDescription(next.description);
+      setGranted(
+        rebasePermissionDraft(granted, base.permissions, next.permissions),
+      );
+    } else {
+      setName(next.name);
+      setDescription(next.description);
+      setGranted(new Set(next.permissions));
+      setFieldErrors({});
+      setError(null);
+    }
+    setBase(next);
   }
 
   const groups: ZoneGroup[] = groupByZone(catalogue, zones);
   const isPending = createTemplate.isPending || updateTemplate.isPending;
+
+  // Esc, the overlay, ✕ and «Скасувати» ask before dropping a draft. Closing
+  // changes the signature, which re-seeds — so a closed dialog is clean.
+  const guardedOpenChange = useDirtyDialogGuard(open && isDirty, onOpenChange);
+
+  // TASK-2537: an edit carries the version the draft started from.
+  const stale = useStaleWriteGuard<TemplateBase>({
+    isDirty: open && isDirty,
+    current: base.version,
+    fetchFresh: async () => {
+      if (!template) throw new Error("A new template has no saved version");
+      const fresh = await fetchFreshPermissionTemplate(
+        queryClient,
+        template.id,
+      );
+      const values = baseOf(fresh);
+      // Carries the draft onto it (the resync above); «Перечитати» then
+      // resets on top. The page's list shows the same record.
+      setFetched(values);
+      void queryClient.invalidateQueries({
+        queryKey: getListPermissionTemplatesQueryKey(),
+      });
+      return { version: fresh.updatedAt, values };
+    },
+    resetTo: (fresh) => {
+      if (!fresh.values) return;
+      setBase(fresh.values);
+      setName(fresh.values.name);
+      setDescription(fresh.values.description);
+      setGranted(new Set(fresh.values.permissions));
+      setFieldErrors({});
+      setError(null);
+    },
+  });
 
   const toggleOne = (key: string) =>
     setGranted((current) => {
@@ -209,6 +305,9 @@ export function PermissionTemplateDialog({
     // goes under that field; only the rest is the form's line. Shown once —
     // no toast repeating it.
     const onError = (mutationError: unknown) => {
+      // A colleague saved the template first (409 STALE_WRITE): the panel —
+      // checked before the name-taken 409 below, which shares the status.
+      if (stale.onSaveError(mutationError)) return;
       const status = apiErrorStatus(mutationError);
       if (status === 409) {
         setFieldErrors({ name: d.templateNameTaken });
@@ -235,6 +334,7 @@ export function PermissionTemplateDialog({
             name: trimmedName,
             description: trimmedDescription || null,
             permissions,
+            expectedUpdatedAt: stale.token,
           },
         },
         {
@@ -269,7 +369,7 @@ export function PermissionTemplateDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={guardedOpenChange}>
       <DialogContent className="max-h-screen overflow-y-auto sm:max-w-2xl">
         <form
           onSubmit={handleSubmit}
@@ -364,16 +464,18 @@ export function PermissionTemplateDialog({
             </p>
           )}
 
+          {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
+
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => guardedOpenChange(false)}
               disabled={isPending}
             >
               {dict.common.cancel}
             </Button>
-            <Button type="submit" disabled={isPending}>
+            <Button type="submit" disabled={isPending || stale.conflict}>
               {isPending ? dict.common.saving : dict.common.save}
             </Button>
           </DialogFooter>

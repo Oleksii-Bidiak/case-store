@@ -22,6 +22,7 @@ import {
 } from "@/shared/ui";
 import { apiErrorMessage, apiErrorStatus, isStaffPassword } from "@/shared/lib";
 import { mapServerFieldErrors } from "@/shared/lib/form-errors";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 
 const d = dict.users;
@@ -64,6 +65,9 @@ export function UserPasswordResetDialog({
     }
     onOpenChange(next);
   };
+  // TASK-2538: closing over a typed password asks first; the close after a
+  // successful reset does not.
+  const guardedClose = useDirtyDialogGuard(open && newPassword !== "", close);
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -120,7 +124,7 @@ export function UserPasswordResetDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={close}>
+    <Dialog open={open} onOpenChange={guardedClose}>
       <DialogContent>
         <form
           onSubmit={handleSubmit}
@@ -171,7 +175,7 @@ export function UserPasswordResetDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={() => close(false)}
+              onClick={() => guardedClose(false)}
               disabled={setPassword.isPending}
             >
               {dict.common.cancel}

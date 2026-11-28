@@ -1,4 +1,8 @@
-export { DiscountForm } from "./ui/discount-form";
+export {
+  DiscountForm,
+  type DiscountFormLock,
+  type DiscountSaveLock,
+} from "./ui/discount-form";
 export {
   discountSchema,
   discountFormValuesToDto,

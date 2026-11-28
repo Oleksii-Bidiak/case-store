@@ -8,7 +8,20 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { dict } from "@/shared/config";
+import { getGetStaffPermissionsQueryKey } from "@/entities/staff";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { StaffPermissionsForm } from "./StaffPermissionsForm";
+
+// The unsaved-changes guard (TASK-2538) navigates through the App Router.
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn() }),
+  usePathname: () => "/staff/manager-1",
+}));
+
+jest.mock("@/shared/ui/toast", () => ({
+  toast: { success: jest.fn(), error: jest.fn() },
+}));
 
 const CATALOGUE = [
   { key: "orders:read", zone: "orders", label: "Переглядати замовлення" },
@@ -16,28 +29,39 @@ const CATALOGUE = [
 ];
 const ZONES = [{ zone: "orders", label: "Замовлення" }];
 
-function stubPermissions(
+/** Collection versions (sha256-shaped, TASK-2537). */
+const V1 = "a".repeat(64);
+const V2 = "b".repeat(64);
+const V3 = "c".repeat(64);
+
+function makePermissions(
   overrides: {
     holdsEverythingByLevel?: boolean;
     permissions?: string[];
     level?: number;
     role?: string;
+    version?: string;
   } = {},
+) {
+  return {
+    userId: "manager-1",
+    email: "manager@example.com",
+    role: overrides.role ?? "MANAGER",
+    level: overrides.level ?? 1,
+    holdsEverythingByLevel: overrides.holdsEverythingByLevel ?? false,
+    permissions: overrides.permissions ?? ["orders:read"],
+    version: overrides.version ?? V1,
+    catalogue: CATALOGUE,
+    zones: ZONES,
+  };
+}
+
+function stubPermissions(
+  overrides: Parameters<typeof makePermissions>[0] = {},
 ) {
   server.use(
     http.get("*/api/admin/staff/:id/permissions", () =>
-      HttpResponse.json({
-        data: {
-          userId: "manager-1",
-          email: "manager@example.com",
-          role: overrides.role ?? "MANAGER",
-          level: overrides.level ?? 1,
-          holdsEverythingByLevel: overrides.holdsEverythingByLevel ?? false,
-          permissions: overrides.permissions ?? ["orders:read"],
-          catalogue: CATALOGUE,
-          zones: ZONES,
-        },
-      }),
+      HttpResponse.json({ data: makePermissions(overrides) }),
     ),
   );
 }
@@ -116,16 +140,7 @@ describe("StaffPermissionsForm — a manager's grid", () => {
         const body = (await request.json()) as { permissions: string[] };
         sent.push(body.permissions);
         return HttpResponse.json({
-          data: {
-            userId: "manager-1",
-            email: "manager@example.com",
-            role: "MANAGER",
-            level: 1,
-            holdsEverythingByLevel: false,
-            permissions: body.permissions,
-            catalogue: CATALOGUE,
-            zones: ZONES,
-          },
+          data: makePermissions({ permissions: body.permissions, version: V2 }),
         });
       }),
     );
@@ -285,6 +300,7 @@ describe("StaffPermissionsForm — sticky save bar", () => {
               userId: "manager-1",
               before: ["orders:read"],
               after: ["orders:read", "orders:write"],
+              version: V2,
             },
           });
         },
@@ -314,5 +330,282 @@ describe("StaffPermissionsForm — sticky save bar", () => {
 
     await screen.findByText(dict.staff.permissionsReadOnly);
     expect(container.querySelector('[data-variant="sticky"]')).toBeNull();
+  });
+});
+
+/**
+ * Two tabs on one person's rights (TASK-2463, TASK-2537, TASK-2538): unsaved
+ * ticks survive a refetch, a save or a template apply on a version that moved
+ * is a 409 and the stale-write panel, and a dirty grid asks before leaving.
+ */
+describe("StaffPermissionsForm — a colleague changed the rights", () => {
+  const c = dict.canon;
+  const WRITE_LABEL = "Змінювати статуси та ТТН";
+  const READ_LABEL = "Переглядати замовлення";
+  const staleWrite = () =>
+    HttpResponse.json(
+      { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+      { status: 409 },
+    );
+
+  /** GET serves `served.current`; writes are recorded. */
+  function stubLive() {
+    const served = { current: makePermissions() };
+    const puts: Array<{ permissions: string[]; expectedVersion: string }> = [];
+    const applies: Array<{ userId: string; expectedVersion: string }> = [];
+    server.use(
+      http.get("*/api/admin/staff/:id/permissions", () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+    );
+    return { served, puts, applies };
+  }
+
+  function stubPut(
+    puts: Array<{ permissions: string[]; expectedVersion: string }>,
+    { staleFirst = false } = {},
+  ) {
+    server.use(
+      http.put("*/api/admin/staff/:id/permissions", async ({ request }) => {
+        const body = (await request.json()) as {
+          permissions: string[];
+          expectedVersion: string;
+        };
+        puts.push(body);
+        if (staleFirst && puts.length === 1) return staleWrite();
+        return HttpResponse.json({
+          data: makePermissions({ permissions: body.permissions, version: V3 }),
+        });
+      }),
+    );
+  }
+
+  function renderGuarded() {
+    return renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення-меню
+        </a>
+        <WithAuth isOwner>
+          <StaffPermissionsForm userId="manager-1" canWrite />
+        </WithAuth>
+      </UnsavedChangesProvider>,
+    );
+  }
+
+  const save = () =>
+    userEvent.click(
+      screen.getByRole("button", { name: dict.staff.permissionsSave }),
+    );
+
+  beforeEach(() => {
+    stubTemplates([
+      {
+        id: "t1",
+        name: "Оператор замовлень",
+        permissions: ["orders:read", "orders:write"],
+      },
+    ]);
+    mockPush.mockClear();
+  });
+
+  it("keeps an unsaved tick when a refetch brings a colleague's change (TASK-2463)", async () => {
+    const { served } = stubLive();
+    const { queryClient } = renderGuarded();
+    await userEvent.click(await screen.findByLabelText(WRITE_LABEL));
+
+    // Another tab revoked «Переглядати» — a box this operator never touched.
+    served.current = makePermissions({ permissions: [], version: V2 });
+    await queryClient.refetchQueries({
+      queryKey: getGetStaffPermissionsQueryKey("manager-1"),
+    });
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(READ_LABEL)).not.toBeChecked(),
+    );
+    expect(screen.getByLabelText(WRITE_LABEL)).toBeChecked();
+    expect(
+      screen.getByText(dict.staff.permissionsChanged(1, `+ ${WRITE_LABEL}`)),
+    ).toBeInTheDocument();
+  });
+
+  it("a save on a version that moved shows the panel and keeps the ticks", async () => {
+    const { served, puts } = stubLive();
+    stubPut(puts, { staleFirst: true });
+    const { queryClient } = renderGuarded();
+    await userEvent.click(await screen.findByLabelText(WRITE_LABEL));
+    served.current = makePermissions({ permissions: [], version: V2 });
+    await queryClient.refetchQueries({
+      queryKey: getGetStaffPermissionsQueryKey("manager-1"),
+    });
+
+    await save();
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(puts[0].expectedVersion).toBe(V1);
+    expect(screen.getByLabelText(WRITE_LABEL)).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: dict.staff.permissionsSave }),
+    ).toBeDisabled();
+  });
+
+  it("«Перечитати» re-seeds the grid from the server", async () => {
+    const { served, puts } = stubLive();
+    stubPut(puts, { staleFirst: true });
+    renderGuarded();
+    await userEvent.click(await screen.findByLabelText(WRITE_LABEL));
+    served.current = makePermissions({ permissions: [], version: V2 });
+    await save();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText(WRITE_LABEL)).not.toBeChecked();
+    expect(screen.getByLabelText(READ_LABEL)).not.toBeChecked();
+    expect(screen.queryByText(/^Змінено/)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» keeps the ticks and the next save sends the fresh version", async () => {
+    const { served, puts } = stubLive();
+    stubPut(puts, { staleFirst: true });
+    renderGuarded();
+    await userEvent.click(await screen.findByLabelText(WRITE_LABEL));
+    served.current = makePermissions({ permissions: [], version: V2 });
+    await save();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText(WRITE_LABEL)).toBeChecked();
+
+    await save();
+
+    await waitFor(() => expect(puts).toHaveLength(2));
+    // The operator's tick on top of the colleague's set, judged against V2.
+    expect(puts[1]).toEqual({
+      permissions: ["orders:write"],
+      expectedVersion: V2,
+    });
+  });
+
+  it("applying a template over a colleague's change shows the panel too", async () => {
+    const { served, applies } = stubLive();
+    server.use(
+      http.post(
+        "*/api/admin/permission-templates/:id/apply",
+        async ({ request }) => {
+          applies.push(
+            (await request.json()) as {
+              userId: string;
+              expectedVersion: string;
+            },
+          );
+          return staleWrite();
+        },
+      ),
+    );
+    renderGuarded();
+    await screen.findByLabelText(WRITE_LABEL);
+    served.current = makePermissions({ permissions: [], version: V2 });
+
+    await userEvent.click(
+      screen.getByRole("combobox", { name: dict.staff.templateApplyAria }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Оператор замовлень" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.staff.templateApplySubmit }),
+    );
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(applies).toEqual([{ userId: "manager-1", expectedVersion: V1 }]);
+  });
+
+  it("after a template apply the next save carries the version it returned", async () => {
+    const { served, puts } = stubLive();
+    stubPut(puts);
+    server.use(
+      http.post("*/api/admin/permission-templates/:id/apply", () => {
+        served.current = makePermissions({
+          permissions: ["orders:read", "orders:write"],
+          version: V2,
+        });
+        return HttpResponse.json({
+          data: {
+            template: { id: "t1", name: "Оператор замовлень" },
+            userId: "manager-1",
+            before: ["orders:read"],
+            after: ["orders:read", "orders:write"],
+            version: V2,
+          },
+        });
+      }),
+    );
+    renderGuarded();
+    await screen.findByLabelText(WRITE_LABEL);
+
+    await userEvent.click(
+      screen.getByRole("combobox", { name: dict.staff.templateApplyAria }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Оператор замовлень" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.staff.templateApplySubmit }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText(WRITE_LABEL)).toBeChecked(),
+    );
+
+    await userEvent.click(screen.getByLabelText(READ_LABEL));
+    await save();
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toEqual({
+      permissions: ["orders:write"],
+      expectedVersion: V2,
+    });
+  });
+
+  it("asks before a menu link drops unsaved ticks; a clean and a just-saved grid let go", async () => {
+    const { puts } = stubLive();
+    stubPut(puts);
+    renderGuarded();
+    const menu = () => screen.getByRole("link", { name: "Замовлення-меню" });
+    await screen.findByLabelText(WRITE_LABEL);
+
+    // Clean: no question.
+    await userEvent.click(menu());
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
+
+    // Dirty: asks.
+    await userEvent.click(screen.getByLabelText(WRITE_LABEL));
+    await userEvent.click(menu());
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: c.unsavedLeaveStay }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument(),
+    );
+    expect(mockPush).not.toHaveBeenCalled();
+
+    // Just saved: clean at once, no question.
+    await save();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByText(/^Змінено/)).not.toBeInTheDocument(),
+    );
+    await userEvent.click(menu());
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
   });
 });

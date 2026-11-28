@@ -47,6 +47,7 @@ function stubCard(target: Record<string, unknown>) {
           level: target.level,
           holdsEverythingByLevel: Number(target.level) >= 2,
           permissions: [],
+          version: "0".repeat(64),
           catalogue: [],
           zones: [],
         },

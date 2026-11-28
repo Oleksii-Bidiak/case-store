@@ -10,11 +10,14 @@ import {
   discountFormValuesToDto,
   discountToFormInput,
   placeDiscountSaveError,
+  type DiscountFormLock,
   type DiscountFormSetError,
   type DiscountFormValues,
+  type DiscountSaveLock,
 } from "@/features/discount-form";
 import {
   DiscountStatusBadge,
+  fetchFreshDiscount,
   getAdminListDiscountsQueryKey,
   getAdminGetDiscountQueryKey,
   useAdminGetDiscount,
@@ -66,14 +69,33 @@ export function EditDiscountView({ discountId }: EditDiscountViewProps) {
 
   const discount = data?.data;
 
+  // TASK-2537: the version the form is judged against, and the way back to
+  // the server's one when a colleague saved first.
+  const lock: DiscountFormLock | undefined = discount
+    ? {
+        current: discount.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshDiscount(queryClient, discountId);
+          return {
+            version: fresh.updatedAt,
+            values: discountToFormInput(fresh),
+          };
+        },
+      }
+    : undefined;
+
   const handleSubmit = (
     values: DiscountFormValues,
     setError: DiscountFormSetError,
+    save: DiscountSaveLock,
   ) => {
     update.mutate(
       {
         id: discountId,
-        data: discountFormValuesToDto(values, { isUpdate: true }),
+        data: {
+          ...discountFormValuesToDto(values, { isUpdate: true }),
+          expectedUpdatedAt: save.expectedUpdatedAt,
+        },
       },
       {
         onSuccess: () => {
@@ -89,6 +111,8 @@ export function EditDiscountView({ discountId }: EditDiscountViewProps) {
         // TASK-1984 Rule 6b: under the field when it is about one; otherwise
         // the server's own words (TASK-796), the generic copy as the fallback.
         onError: (mutationError) => {
+          // A colleague saved first: the panel in the bar, not a toast.
+          if (save.onSaveError(mutationError)) return;
           if (placeDiscountSaveError(mutationError, setError)) return;
           toast.error(refusalMessage(mutationError) ?? d.toastUpdateFailed);
         },
@@ -126,6 +150,7 @@ export function EditDiscountView({ discountId }: EditDiscountViewProps) {
         <DiscountForm
           id={discountId}
           defaultValues={discountToFormInput(discount)}
+          lock={lock}
           lockCode
           readOnly={!canWrite}
           onSubmit={handleSubmit}

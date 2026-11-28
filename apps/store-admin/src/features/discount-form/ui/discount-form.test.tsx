@@ -34,6 +34,8 @@ describe("DiscountForm", () => {
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ code: "SUMMER10", type: "PERCENT", value: 10 }),
       expect.anything(),
+      // TASK-2537: create mode has no lock, so the token is empty.
+      expect.objectContaining({ expectedUpdatedAt: "" }),
     );
   });
 

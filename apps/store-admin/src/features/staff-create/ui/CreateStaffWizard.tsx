@@ -7,6 +7,7 @@ import { toast } from "@/shared/ui/toast";
 import {
   ACCESS_LEVEL,
   CreateStaffDtoRole,
+  fetchFreshStaffPermissions,
   getListStaffQueryKey,
   groupByZone,
   levelLabel,
@@ -48,6 +49,7 @@ import {
 import { apiErrorMessage, apiErrorStatus, isStaffPassword } from "@/shared/lib";
 import { mapServerFieldErrors } from "@/shared/lib/form-errors";
 import { EMAIL_MAX_LENGTH, emailField } from "@/shared/lib/form-fields";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 
 const d = dict.staff;
@@ -180,6 +182,8 @@ export function CreateStaffWizard({
   >({});
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // The new person's grants are being read for their `version` (TASK-2537).
+  const [readingGrants, setReadingGrants] = useState(false);
 
   // Both reads are scoped to the open dialog: a hiring form that is not on
   // screen has no business fetching the catalogue on every staff-list render.
@@ -199,11 +203,24 @@ export function CreateStaffWizard({
   const groups: ZoneGroup[] = groupByZone(catalogue, zones);
   const isPending =
     createStaff.isPending ||
+    readingGrants ||
     applyTemplate.isPending ||
     setPermissions.isPending;
   const isAdmin = role === CreateStaffDtoRole.ADMIN;
 
+  // Anything typed, picked or ticked is a draft worth asking about.
+  const isDirty =
+    step !== "who" ||
+    email !== "" ||
+    password !== "" ||
+    firstName !== "" ||
+    lastName !== "" ||
+    role !== CreateStaffDtoRole.MANAGER ||
+    templateId !== NO_TEMPLATE ||
+    granted.size > 0;
+
   const reset = () => {
+    setReadingGrants(false);
     setStep("who");
     setEmail("");
     setPassword("");
@@ -222,6 +239,9 @@ export function CreateStaffWizard({
     if (!next) reset();
     onOpenChange(next);
   };
+  // Esc, the overlay, ✕ and «Скасувати» ask before dropping a half-made
+  // hire (TASK-2538). `close` itself — after the account exists — does not.
+  const guardedClose = useDirtyDialogGuard(open && isDirty, close);
 
   const toggleOne = (key: string) =>
     setGranted((current) => {
@@ -282,7 +302,7 @@ export function CreateStaffWizard({
   const back = () => {
     setFormError(null);
     if (step === "who") {
-      close(false);
+      guardedClose(false);
       return;
     }
     // «Назад» from the last step lands where it came from: the ADMIN
@@ -344,40 +364,62 @@ export function CreateStaffWizard({
             router.push(`/staff/${staffId}`);
           };
 
-          const writeTicks = () => {
+          // Both writes carry the `version` of the person's set (TASK-2537).
+          // It is READ from the server right after the create rather than
+          // assumed: an empty set's fingerprint is an API detail, and reading
+          // it keeps the wizard honest if the create ever starts granting.
+          const writeTicks = (expectedVersion: string) => {
             setPermissions.mutate(
-              { id: staffId, data: { permissions: [...granted].sort() } },
+              {
+                id: staffId,
+                data: { permissions: [...granted].sort(), expectedVersion },
+              },
               { onSuccess: finish, onError: failed },
             );
           };
 
-          if (!chosenTemplate) {
-            if (granted.size === 0) {
-              finish();
-              return;
-            }
-            writeTicks();
+          if (!chosenTemplate && granted.size === 0) {
+            finish();
             return;
           }
 
-          // A template was chosen: APPLY it (TASK-638) rather than PUT its keys,
-          // so the audit row names the template. If the operator then changed
-          // ticks on top, those edits follow as an ordinary permission write,
-          // which is its own honest row: the template, then what was changed.
-          applyTemplate.mutate(
-            { id: chosenTemplate.id, data: { userId: staffId } },
-            {
-              onSuccess: () => {
-                if (
-                  samePermissionSet([...granted], chosenTemplate.permissions)
-                ) {
-                  finish();
-                  return;
-                }
-                writeTicks();
-              },
-              onError: failed,
+          // Between the create and the next write nothing else is pending:
+          // keep «Створити» disabled so the account is not made twice.
+          setReadingGrants(true);
+          void fetchFreshStaffPermissions(queryClient, staffId).then(
+            (grants) => {
+              if (!chosenTemplate) {
+                writeTicks(grants.version);
+                return;
+              }
+              // A template was chosen: APPLY it (TASK-638) rather than PUT its
+              // keys, so the audit row names the template. If the operator then
+              // changed ticks on top, those edits follow as an ordinary
+              // permission write, which is its own honest row: the template,
+              // then what was changed — on the version the apply returned.
+              applyTemplate.mutate(
+                {
+                  id: chosenTemplate.id,
+                  data: { userId: staffId, expectedVersion: grants.version },
+                },
+                {
+                  onSuccess: (applied) => {
+                    if (
+                      samePermissionSet(
+                        [...granted],
+                        chosenTemplate.permissions,
+                      )
+                    ) {
+                      finish();
+                      return;
+                    }
+                    writeTicks(applied.data.version);
+                  },
+                  onError: failed,
+                },
+              );
             },
+            failed,
           );
         },
         // TASK-1984 (Rule 6b/6c): each refusal is shown ONCE — under its field
@@ -466,7 +508,7 @@ export function CreateStaffWizard({
   ];
 
   return (
-    <Dialog open={open} onOpenChange={close}>
+    <Dialog open={open} onOpenChange={guardedClose}>
       <DialogContent className="max-h-screen overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{d.createHeading}</DialogTitle>

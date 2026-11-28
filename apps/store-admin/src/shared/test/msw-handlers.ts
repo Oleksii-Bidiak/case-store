@@ -418,6 +418,8 @@ export const handlers = [
           userId: body.userId,
           before: [],
           after: [],
+          // The person's set version now (TASK-2537); shape only.
+          version: "0".repeat(64),
         },
       });
     },

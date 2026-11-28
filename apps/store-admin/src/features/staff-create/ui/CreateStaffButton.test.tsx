@@ -9,6 +9,7 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { CreateStaffButton } from "./CreateStaffButton";
 
 const d = dict.staff;
@@ -16,6 +17,7 @@ const d = dict.staff;
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, replace: jest.fn() }),
+  usePathname: () => "/staff",
 }));
 jest.mock("@/shared/ui/toast", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -29,6 +31,14 @@ const EMAIL_NAME = new RegExp(`^${d.fieldEmail}`);
 
 const STRONG_PASSWORD = "Str0ng!Passw0rd#2026";
 
+/**
+ * Collection versions (TASK-2537). Every `GET …/permissions` here answers
+ * with `EMPTY_VERSION` — the caller's catalogue read AND the wizard's read of
+ * the new person's grants; the apply answers with `APPLIED_VERSION`.
+ */
+const EMPTY_VERSION = "e".repeat(64);
+const APPLIED_VERSION = "f".repeat(64);
+
 /** The wizard reads the catalogue off the CALLER's own staff permissions. */
 function stubCatalogue() {
   server.use(
@@ -41,6 +51,7 @@ function stubCatalogue() {
           level: 3,
           holdsEverythingByLevel: true,
           permissions: [],
+          version: EMPTY_VERSION,
           catalogue: [
             {
               key: "orders:read",
@@ -73,6 +84,8 @@ function stubHiring({ createStatus = 201 }: { createStatus?: number } = {}) {
     create: [] as Array<Record<string, unknown>>,
     apply: [] as { id: string; userId: string }[],
     put: [] as string[][],
+    /** `expectedVersion` of each apply / PUT, in order (TASK-2537). */
+    versions: [] as Array<{ route: "apply" | "put"; expectedVersion: string }>,
   };
   stubCatalogue();
   server.use(
@@ -108,21 +121,36 @@ function stubHiring({ createStatus = 201 }: { createStatus?: number } = {}) {
     http.post(
       "*/api/admin/permission-templates/:id/apply",
       async ({ params, request }) => {
-        const body = (await request.json()) as { userId: string };
+        const body = (await request.json()) as {
+          userId: string;
+          expectedVersion: string;
+        };
         calls.apply.push({ id: String(params.id), userId: body.userId });
+        calls.versions.push({
+          route: "apply",
+          expectedVersion: body.expectedVersion,
+        });
         return HttpResponse.json({
           data: {
             template: TEMPLATE,
             userId: body.userId,
             before: [],
             after: TEMPLATE.permissions,
+            version: APPLIED_VERSION,
           },
         });
       },
     ),
     http.put("*/api/admin/staff/:id/permissions", async ({ request }) => {
-      const body = (await request.json()) as { permissions: string[] };
+      const body = (await request.json()) as {
+        permissions: string[];
+        expectedVersion: string;
+      };
       calls.put.push(body.permissions);
+      calls.versions.push({
+        route: "put",
+        expectedVersion: body.expectedVersion,
+      });
       return HttpResponse.json({ data: {} });
     }),
   );
@@ -471,6 +499,11 @@ describe("CreateStaffButton", () => {
         { id: "tpl-operator", userId: "new-staff" },
       ]);
       expect(calls.put).toEqual([]);
+      // TASK-2537: the version of the new person's (empty) set, read after
+      // the create — not assumed.
+      expect(calls.versions).toEqual([
+        { route: "apply", expectedVersion: EMPTY_VERSION },
+      ]);
       expect(mockPush).toHaveBeenCalledWith("/staff/new-staff");
     });
 
@@ -485,6 +518,90 @@ describe("CreateStaffButton", () => {
       await waitFor(() => expect(calls.put).toHaveLength(1));
       expect(calls.apply).toHaveLength(1);
       expect(calls.put).toEqual([[]]);
+      // The PUT on top is judged against the version the apply returned.
+      expect(calls.versions).toEqual([
+        { route: "apply", expectedVersion: EMPTY_VERSION },
+        { route: "put", expectedVersion: APPLIED_VERSION },
+      ]);
+    });
+  });
+
+  describe("ticks without a template (TASK-2537)", () => {
+    it("PUTs them with the version of the new person's set", async () => {
+      const calls = stubHiring();
+      await openWizard();
+      await fillWho();
+      await userEvent.click(
+        await screen.findByRole("checkbox", { name: /зони «Замовлення»/ }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: d.next }));
+      await userEvent.type(
+        screen.getByLabelText(d.fieldPassword, { exact: false }),
+        STRONG_PASSWORD,
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: d.createSubmit }),
+      );
+
+      await waitFor(() => expect(calls.put).toHaveLength(1));
+      expect(calls.put).toEqual([["orders:read"]]);
+      expect(calls.versions).toEqual([
+        { route: "put", expectedVersion: EMPTY_VERSION },
+      ]);
+    });
+  });
+
+  describe("closing over a half-made hire (TASK-2538)", () => {
+    function renderGuarded() {
+      stubCatalogue();
+      renderWithProviders(
+        <UnsavedChangesProvider>
+          <WithAuth isOwner>
+            <CreateStaffButton />
+          </WithAuth>
+        </UnsavedChangesProvider>,
+      );
+    }
+
+    it("closes an untouched wizard at once", async () => {
+      renderGuarded();
+      await userEvent.click(screen.getByRole("button", { name: d.create }));
+      await screen.findByRole("dialog");
+
+      await userEvent.click(
+        screen.getByRole("button", { name: dict.common.cancel }),
+      );
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      expect(
+        screen.queryByText(dict.canon.unsavedLeaveTitle),
+      ).not.toBeInTheDocument();
+    });
+
+    it("asks before «Скасувати» drops a typed email, and stays on «Залишитися»", async () => {
+      renderGuarded();
+      await userEvent.click(screen.getByRole("button", { name: d.create }));
+      await userEvent.type(
+        await screen.findByRole("textbox", { name: EMAIL_NAME }),
+        "half@example.com",
+      );
+
+      await userEvent.click(
+        screen.getByRole("button", { name: dict.common.cancel }),
+      );
+      expect(
+        await screen.findByText(dict.canon.unsavedLeaveTitle),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: dict.canon.unsavedLeaveStay }),
+      );
+
+      expect(screen.getByRole("textbox", { name: EMAIL_NAME })).toHaveValue(
+        "half@example.com",
+      );
     });
   });
 });
