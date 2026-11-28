@@ -78,7 +78,11 @@ describe('MediaController (e2e)', () => {
     create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
+    // TASK-2517: the delete checks and deletes inside the asset's lock, in one transaction.
+    withAssetLock: jest.fn(),
   };
+  /** The transaction the asset lock hands its body. */
+  const LOCK_TX = { tx: 'media-asset-lock' };
   const mediaUsageRepositoryMock = { findUsage: jest.fn(), findUsageForUrl: jest.fn() };
 
   function generateAccessToken(userId: string, role: string): string {
@@ -154,6 +158,9 @@ describe('MediaController (e2e)', () => {
     mediaRepositoryMock.create.mockResolvedValue(ASSET);
     mediaRepositoryMock.update.mockResolvedValue({ ...ASSET, alt: 'Новий опис' });
     mediaRepositoryMock.delete.mockResolvedValue(undefined);
+    mediaRepositoryMock.withAssetLock.mockImplementation(
+      (_id: string, body: (tx: unknown) => unknown) => body(LOCK_TX),
+    );
     mediaUsageRepositoryMock.findUsage.mockResolvedValue(new Map([[ASSET_URL, []]]));
     mediaUsageRepositoryMock.findUsageForUrl.mockResolvedValue([]);
   });
@@ -446,7 +453,7 @@ describe('MediaController (e2e)', () => {
         .set('Authorization', `Bearer ${asAdmin()}`)
         .expect(204);
 
-      expect(mediaRepositoryMock.delete).toHaveBeenCalledWith('asset-1');
+      expect(mediaRepositoryMock.delete).toHaveBeenCalledWith('asset-1', LOCK_TX);
       expect(storageMock.delete).toHaveBeenCalledWith('media/abc.webp');
     });
 
@@ -461,6 +468,8 @@ describe('MediaController (e2e)', () => {
         .set('Authorization', `Bearer ${asAdmin()}`)
         .expect(409);
 
+      // TASK-2517: a stable code, not the bare "Conflict"; the message is unchanged.
+      expect(response.body.error).toBe('MEDIA_IN_USE');
       expect(response.body.message).toContain('iPhone 16 Pro');
       expect(response.body.message).toContain('SEO_STORE_LOGO');
       // Nothing removed: neither the row nor the bytes a live page still serves.

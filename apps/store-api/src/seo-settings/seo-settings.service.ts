@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { SeoSettingsRepository } from './seo-settings.repository';
 import type { UpdateSeoSettingsDto } from './dto';
 import { SeoSettingsEntity, SeoHealthEntity } from './entities';
@@ -47,13 +48,26 @@ export class SeoSettingsService {
    * Point the store logo at `logoUrl`, or clear it — the logo routes only. It moves the
    * row's `updatedAt`, and the returned entity carries the new one: a client with the SEO
    * form open continues from it rather than 409-ing itself after its own logo change.
+   *
+   * Inside a caller's transaction (`tx` — the library pick under the asset's lock,
+   * TASK-2517) the storefront is NOT revalidated here: before COMMIT it would re-read
+   * the old logo. The caller calls {@link revalidateStorefront} once its transaction
+   * has committed.
    */
-  async setLogoUrl(logoUrl: string | null): Promise<SeoSettingsEntity> {
-    const row = await this.repository.setLogoUrl(logoUrl);
+  async setLogoUrl(
+    logoUrl: string | null,
+    tx?: Prisma.TransactionClient,
+  ): Promise<SeoSettingsEntity> {
+    const row = await this.repository.setLogoUrl(logoUrl, tx);
 
-    await this.revalidation.revalidate({ tags: [SEO_SETTINGS_TAG] });
+    if (!tx) await this.revalidateStorefront();
 
     return SeoSettingsEntity.fromPrisma(row);
+  }
+
+  /** Purge the storefront's `seo-settings` cache tag. */
+  async revalidateStorefront(): Promise<void> {
+    await this.revalidation.revalidate({ tags: [SEO_SETTINGS_TAG] });
   }
 
   /**

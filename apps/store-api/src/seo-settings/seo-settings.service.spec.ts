@@ -158,9 +158,24 @@ describe('SeoSettingsService', () => {
 
       const result = await service.setLogoUrl('https://cdn.example/logo.svg');
 
-      expect(repositoryMock.setLogoUrl).toHaveBeenCalledWith('https://cdn.example/logo.svg');
+      expect(repositoryMock.setLogoUrl).toHaveBeenCalledWith(
+        'https://cdn.example/logo.svg',
+        undefined,
+      );
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({ tags: ['seo-settings'] });
       expect(result.updatedAt).toEqual(moved);
+    });
+
+    // TASK-2517: the library pick writes under the asset's lock; purging before COMMIT
+    // would let the storefront re-read the old logo, so the caller purges afterwards.
+    it('inside a caller’s transaction, writes through it and leaves the purge to the caller', async () => {
+      const tx = { tx: 'asset-lock' };
+      repositoryMock.setLogoUrl.mockResolvedValue({ ...mockRow, logoUrl: null });
+
+      await service.setLogoUrl(null, tx as never);
+
+      expect(repositoryMock.setLogoUrl).toHaveBeenCalledWith(null, tx);
+      expect(revalidationMock.revalidate).not.toHaveBeenCalled();
     });
   });
 

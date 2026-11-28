@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma';
-import { PublishStatus, SeoSettings } from '@prisma/client';
+import { Prisma, PublishStatus, SeoSettings } from '@prisma/client';
 import { ensureSingleton, guardedUpdate, readSingleton } from '../common/concurrency';
 
 /**
@@ -83,10 +83,13 @@ export class SeoSettingsRepository {
    * Point the logo at `logoUrl` (or clear it). A separate admin action, not the SEO form,
    * so it carries no token — but it DOES move `updatedAt`: the logo is a setting like any
    * other, and the answer carries the new version for the open form to continue from.
+   * Takes the caller's transaction when given (the library pick writes under the
+   * asset's lock, TASK-2517).
    */
-  async setLogoUrl(logoUrl: string | null): Promise<SeoSettings> {
-    await ensureSingleton(this.prisma.seoSettings, SINGLETON_ID);
-    return this.prisma.seoSettings.update({ where: { id: SINGLETON_ID }, data: { logoUrl } });
+  async setLogoUrl(logoUrl: string | null, tx?: Prisma.TransactionClient): Promise<SeoSettings> {
+    const db = tx ?? this.prisma;
+    await ensureSingleton(db.seoSettings, SINGLETON_ID);
+    return db.seoSettings.update({ where: { id: SINGLETON_ID }, data: { logoUrl } });
   }
 
   /**

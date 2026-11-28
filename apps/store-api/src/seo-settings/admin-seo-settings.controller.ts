@@ -217,7 +217,12 @@ export class AdminSeoSettingsController {
   })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
   @ApiResponse({ status: 403, description: 'Forbidden — settings:seo required' })
-  @ApiResponse({ status: 404, description: 'Media asset not found' })
+  @ApiResponse({
+    status: 404,
+    description:
+      'Media asset not found — including one deleted from the library while this pick waited ' +
+      'for it (TASK-2517)',
+  })
   async setLogoFromLibrary(
     @Body() dto: SetLogoFromLibraryDto,
   ): Promise<SeoSettingsResponseEnvelope> {

@@ -9,3 +9,4 @@ export {
   type MediaUsageKind,
 } from './media-usage.types';
 export { MediaAssetEntity, MediaAssetDetailEntity, MediaUsageEntity } from './entities';
+export { MediaErrorCode, mediaInUseError } from './media.errors';

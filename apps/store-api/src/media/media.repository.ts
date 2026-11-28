@@ -1,8 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { MediaAsset, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma';
+import { acquireAdvisoryLocks, lockKey } from '../common/reorder';
 import { MediaUsageRepository } from './media-usage.repository';
 import type { MediaListCounts, MediaListSort, MediaListView } from './media-list.types';
+
+/**
+ * The advisory-lock namespace of one media asset (TASK-2517), shared with common/reorder's
+ * `resource:scope` keys; no reorder uses it.
+ */
+const MEDIA_ASSET_LOCK = 'media-asset';
 
 /** Everything needed to record one newly uploaded asset. */
 export interface CreateMediaAssetInput {
@@ -148,8 +155,36 @@ export class MediaRepository {
     return { assets, total: counts[params.view], counts };
   }
 
-  findById(id: string): Promise<MediaAsset | null> {
-    return this.prisma.mediaAsset.findUnique({ where: { id } });
+  /**
+   * Run `body` in a transaction whose first statement takes the asset's lock
+   * (TASK-2517) — an exclusive transaction-scoped advisory lock on
+   * `media-asset:<id>`, held to COMMIT.
+   *
+   * Every writer whose correctness depends on the asset existing, or on it being
+   * unused, does its check AND its write inside one of these: the library delete
+   * (usage check → delete the row) and the logo pick (read the asset → write
+   * `logoUrl`). Two of them on the same asset serialise, and under READ COMMITTED
+   * the second one's reads, taken after the lock, see what the first committed —
+   * so the delete sees the new logo and refuses, or the pick sees no asset and 404s.
+   * An advisory lock rather than `SELECT … FOR UPDATE` of the row: the pick must
+   * also serialise against a delete that has ALREADY removed the row.
+   *
+   * Storage I/O does not belong in `body`: the file is removed after COMMIT, so a
+   * rolled-back delete never loses the bytes.
+   */
+  withAssetLock<T>(
+    assetId: string,
+    body: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLocks(tx, [lockKey(MEDIA_ASSET_LOCK, assetId)]);
+      return body(tx);
+    });
+  }
+
+  /** The asset row — inside the caller's transaction when given. */
+  findById(id: string, tx?: Prisma.TransactionClient): Promise<MediaAsset | null> {
+    return (tx ?? this.prisma).mediaAsset.findUnique({ where: { id } });
   }
 
   findByUrl(url: string): Promise<MediaAsset | null> {
@@ -164,8 +199,9 @@ export class MediaRepository {
     return this.prisma.mediaAsset.update({ where: { id }, data: input });
   }
 
-  async delete(id: string): Promise<void> {
-    await this.prisma.mediaAsset.delete({ where: { id } });
+  /** Delete the asset row — inside the caller's transaction when given. */
+  async delete(id: string, tx?: Prisma.TransactionClient): Promise<void> {
+    await (tx ?? this.prisma).mediaAsset.delete({ where: { id } });
   }
 
   /**

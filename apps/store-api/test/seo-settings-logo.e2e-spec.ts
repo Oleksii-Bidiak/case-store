@@ -87,6 +87,8 @@ describe('SeoSettings logo (e2e)', () => {
     delete: jest.fn(async (id: string) => {
       mediaState.assets = mediaState.assets.filter((a) => a.id !== id);
     }),
+    // TASK-2517: the delete and the library pick run inside the asset's lock.
+    withAssetLock: jest.fn((_id: string, body: (tx: unknown) => unknown) => body({})),
   };
 
   /** The store logo is the only consumer modelled here: SEO_STORE_LOGO. */
@@ -384,7 +386,7 @@ describe('SeoSettings logo (e2e)', () => {
         .expect(200);
 
       expect(response.body.data.logoUrl).toBeNull();
-      expect(seoSettingsRepositoryMock.setLogoUrl).toHaveBeenCalledWith(null);
+      expect(seoSettingsRepositoryMock.setLogoUrl).toHaveBeenCalledWith(null, undefined);
       expect(storageMock.delete).toHaveBeenCalledWith('branding/old.svg');
     });
   });

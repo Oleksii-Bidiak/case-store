@@ -242,8 +242,9 @@ export class MediaController {
   @ApiResponse({
     status: 409,
     description:
-      'Still in use. The message names every place that references it; the full ' +
-      'structured list is on GET /api/admin/media/:id.',
+      'error: MEDIA_IN_USE — still in use (including as the store logo, even one picked a ' +
+      'moment ago: the check runs under the asset lock, TASK-2517). The message names every ' +
+      'place that references it; the full structured list is on GET /api/admin/media/:id.',
   })
   async delete(@Param('id') id: string): Promise<void> {
     await this.media.delete(id);

@@ -6106,7 +6106,7 @@
             "description": "Media asset not found"
           },
           "409": {
-            "description": "Still in use. The message names every place that references it; the full structured list is on GET /api/admin/media/:id."
+            "description": "error: MEDIA_IN_USE — still in use (including as the store logo, even one picked a moment ago: the check runs under the asset lock, TASK-2517). The message names every place that references it; the full structured list is on GET /api/admin/media/:id."
           }
         },
         "security": [
@@ -12450,7 +12450,7 @@
             "description": "Forbidden — settings:seo required"
           },
           "404": {
-            "description": "Media asset not found"
+            "description": "Media asset not found — including one deleted from the library while this pick waited for it (TASK-2517)"
           }
         },
         "security": [
