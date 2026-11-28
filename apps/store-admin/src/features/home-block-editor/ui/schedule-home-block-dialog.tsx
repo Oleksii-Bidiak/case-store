@@ -9,13 +9,21 @@
  *
  * The field is seeded once per opening (forms.md Rule 1a) — from the block's own
  * `scheduledAt` when it already is scheduled.
+ *
+ * TASK-1906 / TASK-2537: the save carries the `updatedAt` of the version the
+ * field was seeded from; a colleague's save in between (the tabs edited, the
+ * block hidden) is a 409 and the panel above the buttons. A successful save
+ * writes the answer into the list. TASK-2538: closing with a changed date
+ * asks first.
  */
 
 import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  fetchFreshHomeBlock,
   getAdminHomeBlockControllerFindAllQueryKey,
   homeBlockLabel,
+  putHomeBlockInList,
   useAdminHomeBlockControllerUpdate,
   type HomeBlockEntity,
 } from "@/entities/home-block";
@@ -30,6 +38,7 @@ import {
   FieldError,
   Input,
   Label,
+  StaleWritePanel,
 } from "@/shared/ui";
 import { toast } from "@/shared/ui/toast";
 import {
@@ -41,8 +50,16 @@ import { cn } from "@/shared/lib/utils";
 import { dict } from "@/shared/config";
 import { homeBlockSaveErrors, scheduleError } from "../model/home-block-form";
 import { refusalMessage } from "@/shared/lib/refusal-message";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 
 const t = dict.homeBlockDialog;
+
+/** The field's value for a block: its own moment when already scheduled. */
+const seedValue = (block: HomeBlockEntity | null) =>
+  block?.status === "SCHEDULED" && block.scheduledAt
+    ? toKyivDateTimeLocal(block.scheduledAt)
+    : "";
 
 export interface ScheduleHomeBlockDialogProps {
   /** The block to schedule; `null` closes the dialog. */
@@ -59,18 +76,39 @@ export function ScheduleHomeBlockDialog({
 
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // What the field started from, and that version's token (TASK-2537).
+  const [baseValue, setBaseValue] = useState("");
+  const [baseVersion, setBaseVersion] = useState("");
 
   const blockId = block?.id ?? null;
   const [seededFor, setSeededFor] = useState<string | null>(null);
   if (blockId !== seededFor) {
     setSeededFor(blockId);
-    setValue(
-      block?.status === "SCHEDULED" && block.scheduledAt
-        ? toKyivDateTimeLocal(block.scheduledAt)
-        : "",
-    );
+    const seeded = seedValue(block);
+    setValue(seeded);
+    setBaseValue(seeded);
+    setBaseVersion(block?.updatedAt ?? "");
     setError(null);
   }
+
+  const isDirty = block !== null && value !== baseValue;
+  const guardedOpenChange = useDirtyDialogGuard(isDirty, onOpenChange);
+
+  const stale = useStaleWriteGuard<string>({
+    isDirty,
+    current: baseVersion,
+    fetchFresh: async () => {
+      if (!blockId) throw new Error("No block to schedule");
+      const fresh = await fetchFreshHomeBlock(queryClient, blockId);
+      setBaseVersion(fresh.updatedAt);
+      return { version: fresh.updatedAt, values: seedValue(fresh) };
+    },
+    resetTo: (fresh) => {
+      setValue(fresh.values ?? "");
+      setBaseValue(fresh.values ?? "");
+      setError(null);
+    },
+  });
 
   const inputId = useId();
   const hintId = useId();
@@ -86,11 +124,21 @@ export function ScheduleHomeBlockDialog({
     const at = fromKyivDateTimeLocal(value);
     if (!at) return;
     try {
-      await update.mutateAsync({
+      const response = await update.mutateAsync({
         id: block.id,
-        data: { status: "SCHEDULED", scheduledAt: at.toISOString() },
+        data: {
+          status: "SCHEDULED",
+          scheduledAt: at.toISOString(),
+          expectedUpdatedAt: stale.token,
+        },
       });
+      putHomeBlockInList(queryClient, response.data);
+      setBaseValue(value);
+      setBaseVersion(response.data.updatedAt);
+      stale.rebaseAfterSave(undefined);
     } catch (failure) {
+      // A colleague saved first: the panel above the buttons.
+      if (stale.onSaveError(failure)) return;
       // TASK-1984 Rule 6b: a refused date lands under the field; anything else
       // is a toast in the server's words.
       const { fields, placed } = homeBlockSaveErrors(failure);
@@ -108,7 +156,7 @@ export function ScheduleHomeBlockDialog({
   };
 
   return (
-    <Dialog open={block !== null} onOpenChange={onOpenChange}>
+    <Dialog open={block !== null} onOpenChange={guardedOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t.scheduleTitle(name)}</DialogTitle>
@@ -141,15 +189,16 @@ export function ScheduleHomeBlockDialog({
             </p>
             <FieldError id={errorId}>{error}</FieldError>
           </div>
+          {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => guardedOpenChange(false)}
             >
               {t.cancel}
             </Button>
-            <Button type="submit" disabled={update.isPending}>
+            <Button type="submit" disabled={update.isPending || stale.conflict}>
               {t.scheduleSubmit}
             </Button>
           </DialogFooter>

@@ -228,11 +228,57 @@ export function toCreateDto(draft: HomeBlockDraft): CreateHomeBlockDto {
       };
 }
 
+/**
+ * The update payload without its lock token: the dialogs add
+ * `expectedUpdatedAt` from their stale-write guard (TASK-2537).
+ */
+export type HomeBlockUpdateFields = Omit<
+  UpdateHomeBlockDto,
+  "expectedUpdatedAt"
+>;
+
 /** `PUT /admin/home-blocks/:id` — the content only; show/hide lives on the switch. */
-export function toUpdateDto(draft: HomeBlockDraft): UpdateHomeBlockDto {
+export function toUpdateDto(draft: HomeBlockDraft): HomeBlockUpdateFields {
   return draft.type === "CAROUSEL"
     ? { carouselId: draft.carouselId ?? undefined }
     : { title: draft.title.trim(), tabs: draft.tabs };
+}
+
+/** The content fields a draft is compared and merged on. */
+const CONTENT_FIELDS = ["type", "carouselId", "title", "tabs"] as const;
+
+const sameValue = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** The draft differs from `base` — the dialog holds an unsaved edit. */
+export function isDraftDirty(
+  draft: HomeBlockDraft,
+  base: HomeBlockDraft,
+): boolean {
+  return (Object.keys(draft) as (keyof HomeBlockDraft)[]).some(
+    (field) => !sameValue(draft[field], base[field]),
+  );
+}
+
+/**
+ * forms.md Rule 2a for the block's content (TASK-2537): when a colleague's
+ * version arrives, every content field the operator has NOT touched (still
+ * equal to `base`, the version they started from) follows it; the edited
+ * ones stay theirs. Without it «Залишити мої зміни» would write the whole
+ * draft back and silently undo the colleague's title.
+ */
+export function followSavedDraft(
+  draft: HomeBlockDraft,
+  base: HomeBlockDraft,
+  fresh: HomeBlockDraft,
+): HomeBlockDraft {
+  const next = { ...draft };
+  for (const field of CONTENT_FIELDS) {
+    if (sameValue(draft[field], base[field])) {
+      (next as Record<string, unknown>)[field] = fresh[field];
+    }
+  }
+  return next;
 }
 
 /** Move a tab one place up (-1) or down (+1); out of range is a no-op. */

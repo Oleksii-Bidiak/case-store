@@ -19,6 +19,15 @@
  * State is seeded once per opening (forms.md Rule 1a render-time guard keyed by the
  * target), so a background refetch of the blocks never overwrites what is being typed.
  *
+ * TASK-1906 / TASK-2537: an edit carries the `updatedAt` of the version it was
+ * seeded from — not the list's live one, which may have moved under a draft
+ * that never saw it. A colleague's save in between is a 409 and the panel
+ * above the buttons; the fresh version is merged in the way Rule 2a would
+ * (`followSavedDraft`: untouched content follows, edits stay). A successful
+ * save writes the answer into the list (`putHomeBlockInList`), so the next
+ * edit or «Запланувати показ…» of the same block never refuses itself.
+ * TASK-2538: Esc, the overlay, ✕ and «Скасувати» ask before dropping a draft.
+ *
  * Picking a carousel reads `GET /admin/carousels`, which wants `carousels:read`. A
  * session with `home:write` alone gets a sentence saying so instead of a 403.
  */
@@ -27,8 +36,10 @@ import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 import {
+  fetchFreshHomeBlock,
   getAdminHomeBlockControllerFindAllQueryKey,
   homeBlockLabel,
+  putHomeBlockInList,
   useAdminHomeBlockControllerCreate,
   useAdminHomeBlockControllerUpdate,
   type HomeBlockEntity,
@@ -54,10 +65,13 @@ import {
   RadioCard,
   RadioCardGroup,
   SegmentedControl,
+  StaleWritePanel,
 } from "@/shared/ui";
 import { toast } from "@/shared/ui/toast";
 import { cn } from "@/shared/lib/utils";
 import { refusalMessage } from "@/shared/lib/refusal-message";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import { dict } from "@/shared/config";
 import {
   MAX_TABS,
@@ -65,6 +79,8 @@ import {
   defaultPosition,
   draftFromBlock,
   emptyDraft,
+  followSavedDraft,
+  isDraftDirty,
   moveTab,
   positionOptions,
   toCreateDto,
@@ -118,9 +134,15 @@ export function HomeBlockDialog({
   const open = target !== null;
   const editing = target?.mode === "edit" ? target.block : null;
 
-  const [draft, setDraft] = useState<HomeBlockDraft>(() =>
-    editing ? draftFromBlock(editing) : emptyDraft(defaultPosition(blocks)),
-  );
+  const seedDraft = (from: HomeBlockDialogTarget | null) =>
+    from?.mode === "edit"
+      ? draftFromBlock(from.block)
+      : emptyDraft(defaultPosition(blocks));
+
+  const [draft, setDraft] = useState<HomeBlockDraft>(() => seedDraft(target));
+  // What the draft started from, and that version's token (TASK-2537).
+  const [base, setBase] = useState<HomeBlockDraft>(() => seedDraft(target));
+  const [baseVersion, setBaseVersion] = useState(editing?.updatedAt ?? "");
   const [errors, setErrors] = useState<HomeBlockDraftErrors>({});
   const [newTab, setNewTab] = useState("");
 
@@ -130,15 +152,17 @@ export function HomeBlockDialog({
   if (key !== seededFor) {
     setSeededFor(key);
     if (target) {
-      setDraft(
-        target.mode === "edit"
-          ? draftFromBlock(target.block)
-          : emptyDraft(defaultPosition(blocks)),
-      );
+      const seeded = seedDraft(target);
+      setDraft(seeded);
+      setBase(seeded);
+      setBaseVersion(target.mode === "edit" ? target.block.updatedAt : "");
       setErrors({});
       setNewTab("");
     }
   }
+
+  const isDirty = open && isDraftDirty(draft, base);
+  const guardedOpenChange = useDirtyDialogGuard(isDirty, onOpenChange);
 
   const { can } = useAuth();
   const canReadCarousels = can(PERM.carouselsRead) || can(PERM.carouselsWrite);
@@ -152,6 +176,30 @@ export function HomeBlockDialog({
   const create = useAdminHomeBlockControllerCreate();
   const update = useAdminHomeBlockControllerUpdate();
   const isPending = create.isPending || update.isPending;
+
+  // TASK-2537: the token is the version the draft was seeded from.
+  const editingId = editing?.id;
+  const stale = useStaleWriteGuard<HomeBlockDraft>({
+    isDirty: isDirty && editingId !== undefined,
+    current: baseVersion,
+    fetchFresh: async () => {
+      if (!editingId) throw new Error("A new block has no saved version");
+      const fresh = await fetchFreshHomeBlock(queryClient, editingId);
+      const freshDraft = draftFromBlock(fresh);
+      // Both answers start from the colleague's version: the untouched
+      // content follows it now; «Перечитати» then drops the rest too.
+      setDraft((current) => followSavedDraft(current, base, freshDraft));
+      setBase(freshDraft);
+      setBaseVersion(fresh.updatedAt);
+      return { version: fresh.updatedAt, values: freshDraft };
+    },
+    resetTo: (fresh) => {
+      if (!fresh.values) return;
+      setDraft(fresh.values);
+      setBase(fresh.values);
+      setErrors({});
+    },
+  });
 
   const ids = {
     carousel: useId(),
@@ -190,11 +238,23 @@ export function HomeBlockDialog({
     if (Object.keys(found).length > 0) return;
     try {
       if (editing) {
-        await update.mutateAsync({ id: editing.id, data: toUpdateDto(draft) });
+        const response = await update.mutateAsync({
+          id: editing.id,
+          data: { ...toUpdateDto(draft), expectedUpdatedAt: stale.token },
+        });
+        // The next edit of this block — here or «Запланувати показ…» — is
+        // opened from the list: it must carry the version just written.
+        putHomeBlockInList(queryClient, response.data);
+        setBase(draft);
+        setBaseVersion(response.data.updatedAt);
+        stale.rebaseAfterSave(undefined);
       } else {
         await create.mutateAsync({ data: toCreateDto(draft) });
+        setBase(draft);
       }
     } catch (error) {
+      // A colleague saved first: the panel above the buttons.
+      if (stale.onSaveError(error)) return;
       // TASK-1984 Rule 6b: a refused field lands under it; anything else is a
       // toast in the server's words.
       const { fields, placed } = homeBlockSaveErrors(error);
@@ -251,7 +311,7 @@ export function HomeBlockDialog({
   ];
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={guardedOpenChange}>
       <DialogContent className="max-h-screen overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -577,15 +637,20 @@ export function HomeBlockDialog({
             </div>
           )}
 
+          {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
+
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => guardedOpenChange(false)}
             >
               {t.cancel}
             </Button>
-            <Button type="submit" disabled={isPending || !canReadCarousels}>
+            <Button
+              type="submit"
+              disabled={isPending || !canReadCarousels || stale.conflict}
+            >
               {editing
                 ? t.submitSave
                 : draft.show === "schedule"

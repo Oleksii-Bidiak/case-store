@@ -8651,6 +8651,8 @@ export const dict = {
     submit: "Додати на головну",
     toastAdded: (title: string) => `«${title}» тепер на головній`,
     toastFailed: "Не вдалося додати карусель на головну",
+    // TASK-1906: the tab append refused as stale (409 STALE_WRITE).
+    staleBlock: "Блок щойно змінили — вкладки оновлено, спробуйте ще раз.",
   },
 
   // --- Перегляд без права редагувати (plan 186, TASK-667, ReadOnlyTemplate РО-1…РО-5)

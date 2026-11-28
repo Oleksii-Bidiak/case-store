@@ -16,13 +16,21 @@
  * (forms.md): `null` = «the default for the blocks as they are now», so a
  * background refetch of the blocks shows through until the operator picks.
  * They reset when the dialog opens for another carousel (render-time guard).
+ *
+ * TASK-1906 / TASK-2537: the tab append carries the block's `updatedAt` from
+ * the list the dialog shows. A colleague's save of that block in between is a
+ * 409 — the append is computed, there is no draft to keep: the block is
+ * re-read (the list follows) and the dialog says to try again over the fresh
+ * tabs. A successful append writes the answer into the list.
  */
 
 import { useRef, useState, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  fetchFreshHomeBlock,
   getAdminHomeBlockControllerFindAllQueryKey,
   homeBlockLabel,
+  putHomeBlockInList,
   useAdminHomeBlockControllerCreate,
   useAdminHomeBlockControllerFindAll,
   useAdminHomeBlockControllerUpdate,
@@ -42,6 +50,7 @@ import {
 } from "@/shared/ui";
 import { toast } from "@/shared/ui/toast";
 import { dict } from "@/shared/config";
+import { isStaleWriteError } from "@/shared/lib";
 import {
   defaultPosition,
   positionOptions,
@@ -99,6 +108,8 @@ export function AddCarouselToHomeDialog({
   const [mode, setMode] = useState<AddToHomeMode | null>(null);
   const [position, setPosition] = useState<number | null>(null);
   const [tabBlockId, setTabBlockId] = useState<string | null>(null);
+  // TASK-2537: the block changed under the append — say so until the next try.
+  const [staleNotice, setStaleNotice] = useState(false);
 
   // forms.md Rule 1a: a new carousel starts from the defaults again.
   const carouselId = carousel?.id ?? null;
@@ -108,6 +119,7 @@ export function AddCarouselToHomeDialog({
     setMode(null);
     setPosition(null);
     setTabBlockId(null);
+    setStaleNotice(false);
   }
 
   const blocks = blocksQuery.data?.data ?? [];
@@ -125,12 +137,17 @@ export function AddCarouselToHomeDialog({
 
   const handleSubmit = async () => {
     if (!carousel || !ready) return;
+    setStaleNotice(false);
     try {
       if (effectiveMode === "tab" && tabBlock) {
-        await update.mutateAsync({
+        const response = await update.mutateAsync({
           id: tabBlock.id,
-          data: { tabs: tabsAfterAppend(tabBlock, carousel.id) },
+          data: {
+            tabs: tabsAfterAppend(tabBlock, carousel.id),
+            expectedUpdatedAt: tabBlock.updatedAt,
+          },
         });
+        putHomeBlockInList(queryClient, response.data);
       } else {
         await create.mutateAsync({
           data: {
@@ -142,7 +159,19 @@ export function AddCarouselToHomeDialog({
           },
         });
       }
-    } catch {
+    } catch (error) {
+      if (isStaleWriteError(error) && effectiveMode === "tab" && tabBlock) {
+        // The next try appends to the colleague's tabs, with their token.
+        try {
+          await fetchFreshHomeBlock(queryClient, tabBlock.id);
+        } catch {
+          void queryClient.invalidateQueries({
+            queryKey: getAdminHomeBlockControllerFindAllQueryKey(),
+          });
+        }
+        setStaleNotice(true);
+        return;
+      }
       toast.error(t.toastFailed);
       return;
     }
@@ -261,6 +290,12 @@ export function AddCarouselToHomeDialog({
 
             {carousel && carousel.status !== "PUBLISHED" ? (
               <Callout variant="warning">{t.notPublished}</Callout>
+            ) : null}
+
+            {staleNotice ? (
+              <div role="alert">
+                <Callout variant="warning">{t.staleBlock}</Callout>
+              </div>
             ) : null}
           </div>
         )}

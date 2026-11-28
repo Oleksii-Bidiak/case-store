@@ -15,6 +15,8 @@ export {
   defaultPosition,
   draftFromBlock,
   emptyDraft,
+  followSavedDraft,
+  isDraftDirty,
   moveTab,
   positionOptions,
   scheduleError,
@@ -25,4 +27,5 @@ export {
   type CreatableBlockType,
   type HomeBlockDraft,
   type HomeBlockDraftErrors,
+  type HomeBlockUpdateFields,
 } from "./model/home-block-form";

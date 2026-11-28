@@ -23,7 +23,14 @@ import { resetReorderLock } from "@/shared/lib/reorder-lock";
 import { toast } from "@/shared/ui/toast";
 import type { HomeBlockEntity } from "@/entities/home-block";
 import { getAdminHomeBlockControllerFindAllQueryKey } from "@/shared/api";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { HomeBlockList } from "./home-block-list";
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  usePathname: () => "/home",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 jest.mock("@/shared/ui/toast", () => ({
   UNDO_TOAST_DURATION_MS: 10_000,
@@ -565,6 +572,251 @@ describe("HomeBlockList — «Додати блок»", () => {
       await within(dialog).findByText(t.errors.carouselRequired),
     ).toBeInTheDocument();
     expect(created).toEqual([]);
+  });
+});
+
+describe("HomeBlockList — a colleague saved the block first (TASK-1906, TASK-2537, TASK-2538)", () => {
+  const c = dict.canon;
+  const FRESH_AT = "2026-10-02T12:00:00.000Z";
+
+  /**
+   * The server's blocks, moved by every accepted PUT; a PUT whose token is not
+   * the block's current `updatedAt` is a 409 `STALE_WRITE`.
+   */
+  function enforcingServer() {
+    let served = blocks();
+    let tick = 0;
+    const puts: { id: string; body: Record<string, unknown> }[] = [];
+    server.use(
+      http.get("*/api/admin/home-blocks", () =>
+        HttpResponse.json({ data: served }),
+      ),
+      http.get("*/api/admin/home-blocks/:id", ({ params }) =>
+        HttpResponse.json({ data: served.find((b) => b.id === params.id) }),
+      ),
+      http.put("*/api/admin/home-blocks/:id", async ({ params, request }) => {
+        const id = String(params.id);
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push({ id, body });
+        const current = served.find((b) => b.id === id)!;
+        if (body.expectedUpdatedAt !== current.updatedAt) {
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        tick += 1;
+        const next: HomeBlockEntity = {
+          ...current,
+          ...(typeof body.title === "string" ? { title: body.title } : {}),
+          ...(Array.isArray(body.tabs)
+            ? {
+                tabs: (body.tabs as string[]).map((tab, sortOrder) => ({
+                  sortOrder,
+                  carousel: carousel(tab, tab),
+                })),
+              }
+            : {}),
+          ...(body.status === "SCHEDULED"
+            ? {
+                status: "SCHEDULED" as const,
+                scheduledAt: String(body.scheduledAt),
+              }
+            : {}),
+          updatedAt: `2026-10-03T00:00:0${tick}.000Z`,
+        };
+        served = served.map((b) => (b.id === id ? next : b));
+        return HttpResponse.json({ data: next });
+      }),
+    );
+    return {
+      puts,
+      // The colleague renamed the TABS block in another tab.
+      colleague: () => {
+        served = served.map((b) =>
+          b.id === TABS
+            ? { ...b, title: "Хіти тижня", updatedAt: FRESH_AT }
+            : b,
+        );
+      },
+    };
+  }
+
+  async function renderGuarded() {
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <HomeBlockList />
+      </UnsavedChangesProvider>,
+      { auth: { permissions: WRITER } },
+    );
+    await screen.findByRole("grid", { name: d.gridLabel });
+    await waitFor(() => expect(rowIds()).toHaveLength(ALL.length));
+  }
+
+  async function openTabsEditor() {
+    await openRowMenu("Популярне");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.editTabs }),
+    );
+    return screen.findByRole("dialog");
+  }
+
+  /** Drop «Хіти продажів» from the tabs and press «Зберегти». */
+  async function dropTabAndSave(dialog: HTMLElement) {
+    await userEvent.click(
+      await within(dialog).findByRole("button", {
+        name: t.tabRemove("Хіти продажів"),
+      }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: t.submitSave }),
+    );
+  }
+
+  it("a stale tabs save shows the panel and keeps the edit", async () => {
+    const { puts, colleague } = enforcingServer();
+    await renderGuarded();
+    const dialog = await openTabsEditor();
+    colleague();
+    await dropTabAndSave(dialog);
+
+    expect(
+      await within(dialog).findByText(c.staleWriteTitle),
+    ).toBeInTheDocument();
+    expect(puts[0].body).toMatchObject({
+      expectedUpdatedAt: "2026-10-01T00:00:00.000Z",
+    });
+    expect(
+      within(dialog).queryByRole("button", {
+        name: t.tabRemove("Хіти продажів"),
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: t.submitSave }),
+    ).toBeDisabled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("«Перечитати» shows the colleague's block", async () => {
+    const { colleague } = enforcingServer();
+    await renderGuarded();
+    const dialog = await openTabsEditor();
+    colleague();
+    await dropTabAndSave(dialog);
+    await userEvent.click(
+      await within(dialog).findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() =>
+      expect(
+        within(dialog).getByLabelText(t.titleLabel, { exact: false }),
+      ).toHaveValue("Хіти тижня"),
+    );
+    expect(
+      within(dialog).getByRole("button", {
+        name: t.tabRemove("Хіти продажів"),
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText(c.staleWriteTitle),
+    ).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the tabs over the fresh version, with the colleague's untouched title", async () => {
+    const { puts, colleague } = enforcingServer();
+    await renderGuarded();
+    const dialog = await openTabsEditor();
+    colleague();
+    await dropTabAndSave(dialog);
+    await userEvent.click(
+      await within(dialog).findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).getByLabelText(t.titleLabel, { exact: false }),
+      ).toHaveValue("Хіти тижня"),
+    );
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: t.submitSave }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(puts[1]).toEqual({
+      id: TABS,
+      body: {
+        title: "Хіти тижня",
+        tabs: ["c-new"],
+        expectedUpdatedAt: FRESH_AT,
+      },
+    });
+  });
+
+  // The regression: the second write is opened from the list, which must
+  // already carry the version the first one produced.
+  it("a tabs save, then «Запланувати показ…» of the same block — both go through", async () => {
+    const { puts } = enforcingServer();
+    await renderGuarded();
+    const dialog = await openTabsEditor();
+    await dropTabAndSave(dialog);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    await openRowMenu("Популярне");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.schedule }),
+    );
+    const schedule = await screen.findByRole("dialog");
+    fireEvent.change(
+      within(schedule).getByLabelText(t.scheduledAtLabel, { exact: false }),
+      { target: { value: "2099-01-01T10:00" } },
+    );
+    await userEvent.click(
+      within(schedule).getByRole("button", { name: t.scheduleSubmit }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(puts).toHaveLength(2);
+    expect(puts[1].body).toMatchObject({
+      status: "SCHEDULED",
+      expectedUpdatedAt: "2026-10-03T00:00:01.000Z",
+    });
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("closing with an unsaved edit asks first; a clean dialog closes at once", async () => {
+    enforcingServer();
+    await renderGuarded();
+
+    let dialog = await openTabsEditor();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: t.cancel }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    dialog = await openTabsEditor();
+    await userEvent.click(
+      await within(dialog).findByRole("button", {
+        name: t.tabRemove("Хіти продажів"),
+      }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: t.cancel }),
+    );
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: c.unsavedLeaveConfirm }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   });
 });
 
