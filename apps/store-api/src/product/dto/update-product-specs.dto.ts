@@ -1,6 +1,7 @@
 import { IsArray, IsString, IsOptional, IsUUID, IsNumber, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsExpectedVersion } from '../../common/concurrency';
 
 /**
  * A single structured-spec value in the assignment payload (TASK-191). `value`
@@ -49,4 +50,12 @@ export class UpdateProductSpecsDto {
   @ValidateNested({ each: true })
   @Type(() => ProductSpecValueDto)
   specs!: ProductSpecValueDto[];
+
+  /**
+   * TASK-2537: the `specsVersion` the page loaded. Of two tabs saving one product's
+   * specs, the later save is refused (409 STALE_WRITE) instead of silently putting
+   * back what the first one just changed.
+   */
+  @IsExpectedVersion()
+  expectedVersion!: string;
 }

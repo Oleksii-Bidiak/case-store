@@ -15,6 +15,15 @@ export class ProductGroupSummaryEntity {
   @ApiProperty({ description: 'Whether the group is active', example: true })
   isActive!: boolean;
 
+  @ApiProperty({
+    description:
+      'Last change of the group (name, active flag, axes). Send it back as `expectedUpdatedAt` ' +
+      'to `PATCH /product-groups/:id`; if the group changed since, that write is refused ' +
+      'with 409 STALE_WRITE (TASK-2537).',
+    example: '2026-11-28T10:15:30.123Z',
+  })
+  updatedAt!: Date;
+
   @ApiProperty({ type: [ProductGroupAxisEntity] })
   axes!: ProductGroupAxisEntity[];
 
@@ -25,6 +34,7 @@ export class ProductGroupSummaryEntity {
     id: string;
     name: string;
     isActive: boolean;
+    updatedAt: Date;
     axes: Array<{ name: string; sortOrder: number }>;
     _count: { positions: number };
   }): ProductGroupSummaryEntity {
@@ -32,6 +42,7 @@ export class ProductGroupSummaryEntity {
     entity.id = group.id;
     entity.name = group.name;
     entity.isActive = group.isActive;
+    entity.updatedAt = group.updatedAt;
     entity.axes = group.axes.map((a) => ({ name: a.name, sortOrder: a.sortOrder }));
     entity.positionCount = group._count.positions;
     return entity;
@@ -52,6 +63,15 @@ export class ProductGroupDetailEntity {
   @ApiProperty({ description: 'Whether the group is active', example: true })
   isActive!: boolean;
 
+  @ApiProperty({
+    description:
+      'Last change of the group (name, active flag, axes). Send it back as `expectedUpdatedAt` ' +
+      'to `PATCH /product-groups/:id`; if the group changed since, that write is refused ' +
+      'with 409 STALE_WRITE (TASK-2537).',
+    example: '2026-11-28T10:15:30.123Z',
+  })
+  updatedAt!: Date;
+
   @ApiProperty({ type: [ProductGroupAxisEntity] })
   axes!: ProductGroupAxisEntity[];
 
@@ -62,6 +82,7 @@ export class ProductGroupDetailEntity {
     id: string;
     name: string;
     isActive: boolean;
+    updatedAt: Date;
     axes: Array<{ name: string; sortOrder: number }>;
     positions: Array<Parameters<typeof ProductSiblingEntity.fromPrisma>[0]>;
   }): ProductGroupDetailEntity {
@@ -69,6 +90,7 @@ export class ProductGroupDetailEntity {
     entity.id = group.id;
     entity.name = group.name;
     entity.isActive = group.isActive;
+    entity.updatedAt = group.updatedAt;
     entity.axes = group.axes.map((a) => ({ name: a.name, sortOrder: a.sortOrder }));
     entity.positions = group.positions.map((p) => ProductSiblingEntity.fromPrisma(p));
     return entity;

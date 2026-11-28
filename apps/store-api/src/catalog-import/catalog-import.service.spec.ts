@@ -658,7 +658,7 @@ describe('CatalogImportService', () => {
       it('an unticked compatibility stays as it was', async () => {
         await applyUpdate(['price', 'deviceModels'], ['deviceModels']);
 
-        expect(productServiceMock.update).toHaveBeenCalledWith('p1', { price: 499 });
+        expect(productServiceMock.update).toHaveBeenCalledWith('p1', { price: 499 }, null);
         expect(repositoryMock.setDeviceCompat).not.toHaveBeenCalled();
       });
 
@@ -682,7 +682,7 @@ describe('CatalogImportService', () => {
           [{ definitionId: 'def-1', value: 'TPU' }],
           { except: ['def-color'] },
         );
-        expect(productServiceMock.update).toHaveBeenCalledWith('p1', { price: 499 });
+        expect(productServiceMock.update).toHaveBeenCalledWith('p1', { price: 499 }, null);
       });
 
       it('writes no spec values at all when both characteristics and colour are unticked', async () => {
@@ -749,7 +749,7 @@ describe('CatalogImportService', () => {
       it('leaves the spec values, the colour and their ledger digests alone with an unticked category change', async () => {
         await applyUpdate(['price', 'categoryName', 'attributes', 'design'], ['categoryName']);
 
-        expect(productServiceMock.update).toHaveBeenCalledWith('p1', { price: 499 });
+        expect(productServiceMock.update).toHaveBeenCalledWith('p1', { price: 499 }, null);
         expect(repositoryMock.setSpecValues).not.toHaveBeenCalled();
         const [{ lastImported }] = repositoryMock.recordImported.mock.calls[0];
         expect(lastImported.price).toMatch(/^[0-9a-f]{16}$/);

@@ -605,7 +605,9 @@ export class CatalogImportService {
     if (wanted('design')) data.attributes = source.design ? { color: source.design } : {};
 
     if (Object.keys(data).length > 0) {
-      await this.productService.update(planned.productId, data);
+      // No loaded form behind an import → no version to compare (`null`). A product
+      // edited after the preview is still overwritten here — TASK-2662.
+      await this.productService.update(planned.productId, data, null);
     }
     return planned.productId;
   }

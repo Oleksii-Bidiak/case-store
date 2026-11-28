@@ -1,4 +1,4 @@
-import { plainToInstance } from 'class-transformer';
+import { ClassConstructor, plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateProductDto } from './create-product.dto';
 import { UpdateProductDto } from './update-product.dto';
@@ -7,7 +7,7 @@ import { UpdateProductDto } from './update-product.dto';
 describe('Product DTOs — a blank name (TASK-1984)', () => {
   const base = { price: 100, categoryId: '550e8400-e29b-41d4-a716-446655440000' };
 
-  it.each([
+  it.each<[ClassConstructor<object>, string]>([
     [CreateProductDto, ''],
     [CreateProductDto, '   '],
     [UpdateProductDto, ''],

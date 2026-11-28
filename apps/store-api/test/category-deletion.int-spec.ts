@@ -1106,7 +1106,12 @@ describe('Category deletion (integration, TASK-652/653)', () => {
       const pMove = await makeProduct('p-update-move', home);
       const { release, holder } = await holdTreeLockThenTombstone(doomed, slug('update-doomed'));
 
-      const update = products.update(pMove, { categoryId: doomed, name: 'del moved' });
+      const update = products.update(
+        pMove,
+        { categoryId: doomed, name: 'del moved' },
+        undefined,
+        null,
+      );
       const state = watch(update);
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(state.settled()).toBe(false);
@@ -1132,7 +1137,7 @@ describe('Category deletion (integration, TASK-652/653)', () => {
       await deleteAsPreviewed(doomed, { kind: 'existing', id: resendTarget });
 
       await expect(
-        products.update(pResend, { categoryId: doomed, price: 1 }),
+        products.update(pResend, { categoryId: doomed, price: 1 }, undefined, null),
       ).rejects.toBeInstanceOf(ProductCategoryGoneError);
       const [row] = await productState([pResend]);
       expect(row.categoryId).toBe(resendTarget);
@@ -1179,7 +1184,7 @@ describe('Category deletion (integration, TASK-652/653)', () => {
       const { branchVersion } = await categories.countDeletionImpact(doomed);
 
       const [updated, deleted] = await Promise.allSettled([
-        products.update(pRace, { categoryId: doomed }),
+        products.update(pRace, { categoryId: doomed }, undefined, null),
         categories.deleteSubtreeWithMove(
           doomed,
           { kind: 'existing', id: raceTarget },
@@ -1261,7 +1266,7 @@ describe('Category deletion (integration, TASK-652/653)', () => {
         const startedAt = Date.now();
         const [created, updated, restored] = await Promise.allSettled([
           createInto('p-busy-new', home),
-          products.update(pBusy, { categoryId: other, name: 'del busy moved' }),
+          products.update(pBusy, { categoryId: other, name: 'del busy moved' }, undefined, null),
           products.restore(pBusyGone, slug('p-busy-gone'), null),
         ]);
         const waited = Date.now() - startedAt;

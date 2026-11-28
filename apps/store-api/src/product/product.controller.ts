@@ -297,6 +297,22 @@ class AdminProductPreviewResponseEnvelope {
 class GroupDeviceCompatResult {
   @ApiProperty({ description: 'Number of positions updated', example: 3 })
   updatedCount!: number;
+
+  @ApiProperty({
+    description:
+      'The new `deviceCompatVersion` of every position of the group — they all hold this set ' +
+      'now (TASK-2537). The page that applied it sends this with its next compat save.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+  })
+  deviceCompatVersion!: string;
+
+  @ApiProperty({
+    description: 'The new `groupDeviceCompatVersion` of the group (TASK-2537).',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+  })
+  groupDeviceCompatVersion!: string;
 }
 
 /**
@@ -311,7 +327,7 @@ class GroupDeviceCompatResponseEnvelope {
  * Type aliases for controller return types.
  */
 type ProductResponse = { data: ProductEntity };
-type GroupDeviceCompatResponse = { data: { updatedCount: number } };
+type GroupDeviceCompatResponse = { data: GroupDeviceCompatResult };
 type ProductListResponse = { data: PublicProductEntity[]; meta: PaginationMeta };
 type AdminProductListResponse = { data: AdminProductListItemEntity[]; meta: PaginationMeta };
 type ProductCardsResponse = { data: PublicProductEntity[] };
@@ -627,19 +643,24 @@ export class ProductController {
       'Invalid input data, or PRODUCT_CATEGORY_GONE — categoryId names a deleted or missing ' +
       'category (TASK-1831), or ' +
       PRODUCT_NOT_READY_DESCRIPTION +
-      ' — checked when `isActive: true` shows a hidden product, on the values after the write',
+      ' — checked when `isActive: true` shows a hidden product, on the values after the write. ' +
+      'Also a validation error for a missing or malformed expectedUpdatedAt (TASK-2537)',
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
   @ApiResponse({
     status: 409,
     description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the product’s `updatedAt`: a ' +
+      'colleague saved it, a bulk action or a sale changed it since the form loaded; nothing ' +
+      'was written, reload and retry (TASK-2537). ' +
       'PRODUCT_CATEGORY_BUSY — categories are being changed right now (a category delete ' +
       'holds the tree lock longer than a save may wait); nothing was written, retry. ' +
       'Also a plain 409 when the slug or SKU is already taken',
   })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(@Param('id') id: string, @Body() dto: UpdateProductDto): Promise<ProductResponse> {
-    const product = await this.productService.update(id, dto);
+    const { expectedUpdatedAt, ...input } = dto;
+    const product = await this.productService.update(id, input, expectedUpdatedAt);
 
     return { data: product };
   }
@@ -666,14 +687,28 @@ export class ProductController {
     description: 'Compatibility applied to all group positions',
     type: GroupDeviceCompatResponseEnvelope,
   })
-  @ApiResponse({ status: 400, description: 'Unknown device model id(s)' })
+  @ApiResponse({
+    status: 400,
+    description: 'Unknown device model id(s), or a missing or malformed expectedVersion',
+  })
   @ApiResponse({ status: 404, description: 'Product group not found or has no positions' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedVersion is no longer the group’s ' +
+      '`groupDeviceCompatVersion`: a position’s compatibility, or the group’s membership, ' +
+      'changed since the page loaded; nothing was written, reload and retry (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async updateGroupDeviceCompat(
     @Param('groupId') groupId: string,
     @Body() dto: SetDeviceCompatDto,
   ): Promise<GroupDeviceCompatResponse> {
-    const result = await this.productService.updateGroupDeviceCompat(groupId, dto.deviceModelIds);
+    const result = await this.productService.updateGroupDeviceCompat(
+      groupId,
+      dto.deviceModelIds,
+      dto.expectedVersion,
+    );
     return { data: result };
   }
 
@@ -694,14 +729,28 @@ export class ProductController {
   })
   @ApiParam({ name: 'id', description: 'Product UUID' })
   @ApiResponse({ status: 200, description: 'Compatibility updated', type: ProductResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Unknown device model id(s)' })
+  @ApiResponse({
+    status: 400,
+    description: 'Unknown device model id(s), or a missing or malformed expectedVersion',
+  })
   @ApiResponse({ status: 404, description: 'Product not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedVersion is no longer the product’s `deviceCompatVersion`: ' +
+      'a colleague, a bulk compat action, a group apply or an import changed the set since the ' +
+      'page loaded; nothing was written, reload and retry (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async updateDeviceCompat(
     @Param('id') id: string,
     @Body() dto: SetDeviceCompatDto,
   ): Promise<ProductResponse> {
-    const product = await this.productService.updateDeviceCompat(id, dto.deviceModelIds);
+    const product = await this.productService.updateDeviceCompat(
+      id,
+      dto.deviceModelIds,
+      dto.expectedVersion,
+    );
     return { data: product };
   }
 
@@ -723,14 +772,25 @@ export class ProductController {
   })
   @ApiParam({ name: 'id', description: 'Product UUID' })
   @ApiResponse({ status: 200, description: 'Specs updated', type: ProductResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid spec value or unknown definition' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid spec value or unknown definition, or a missing or malformed expectedVersion',
+  })
   @ApiResponse({ status: 404, description: 'Product not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedVersion is no longer the product’s `specsVersion`: a ' +
+      'colleague, a bulk colour or an import changed the specs since the page loaded; nothing ' +
+      'was written, reload and retry (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async updateSpecs(
     @Param('id') id: string,
     @Body() dto: UpdateProductSpecsDto,
   ): Promise<ProductResponse> {
-    const product = await this.productService.updateSpecs(id, dto.specs);
+    const product = await this.productService.updateSpecs(id, dto.specs, dto.expectedVersion);
     return { data: product };
   }
 

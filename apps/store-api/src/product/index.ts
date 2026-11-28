@@ -1,6 +1,8 @@
 // Product Module — public API
 export { ProductModule } from './product.module';
 export { ProductService } from './product.service';
+// The advisory locks every writer of a product's specs / compat rows takes (TASK-2537).
+export { compatLockKey, specsLockKey } from './product-list-locks';
 export {
   ProductRepository,
   type CreateProductInput,

@@ -1,7 +1,35 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { assertCollectionVersion } from '../common/concurrency';
+import { acquireAdvisoryLocks } from '../common/reorder';
 import { PrismaService } from '../prisma';
+import {
+  COMPAT_LOCK_RESOURCE,
+  GROUP_COMPAT_LOCK_RESOURCE,
+  GroupCompatState,
+  compatLockKey,
+  groupCompatItems,
+} from './product-list-locks';
 import { PUBLIC_PRODUCT_WHERE, publicProductSql } from './product-visibility';
+
+/**
+ * A bulk compat write locks up to MAX_REORDER_IDS (500) products one statement at a
+ * time before it writes — more than the default 5 s budget is sure to cover on a
+ * loaded server. Same budget as the bulk colour.
+ */
+const BULK_COMPAT_TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 } as const;
+
+/** A product's compat ids, through the caller's client (a tx sees its own lock). */
+async function readModelIds(
+  client: Pick<Prisma.TransactionClient, 'productDeviceCompat'>,
+  productId: string,
+): Promise<string[]> {
+  const rows = await client.productDeviceCompat.findMany({
+    where: { productId },
+    select: { deviceModelId: true },
+  });
+  return rows.map((row) => row.deviceModelId);
+}
 
 /** Recursion guard for the category rollup — the same bound the device hub uses. */
 const COVERAGE_MAX_CATEGORY_DEPTH = 50;
@@ -125,22 +153,57 @@ export class ProductDeviceCompatRepository {
   }
 
   /**
+   * The compat set of every live position of `groupId` — what the group's compat
+   * version is computed over (`groupDeviceCompatVersionOf`, TASK-2537). Through the
+   * caller's client, so inside a transaction it sees what its locks let it see.
+   */
+  async readGroupState(
+    groupId: string,
+    client: Pick<Prisma.TransactionClient, 'product'> = this.prisma,
+  ): Promise<GroupCompatState[]> {
+    const rows = await client.product.findMany({
+      where: { groupId, deletedAt: null },
+      select: { id: true, deviceCompat: { select: { deviceModelId: true } } },
+    });
+    return rows.map((row) => ({
+      productId: row.id,
+      deviceModelIds: row.deviceCompat.map((link) => link.deviceModelId),
+    }));
+  }
+
+  /**
    * Replace the full compat set for a product in one transaction (delete every
    * existing row, insert the new set). Never leaves a partial state on error.
+   *
+   * TASK-2537: only if the set is still the one the operator's page loaded —
+   * `expectedVersion` is compared under the `product-compat` advisory lock
+   * (`compatLockKey`), which every writer of these rows takes; a set that has moved
+   * on is refused with 409 STALE_WRITE and nothing is written. The product row is
+   * not touched, so the main form's `updatedAt` stays where it was. Returns the
+   * stored ids, for the new version.
    */
-  async setDeviceCompat(productId: string, deviceModelIds: string[]): Promise<void> {
+  async setDeviceCompat(
+    productId: string,
+    deviceModelIds: string[],
+    expectedVersion: string,
+  ): Promise<string[]> {
     const uniqueIds = [...new Set(deviceModelIds)];
-    await this.prisma.$transaction([
-      this.prisma.productDeviceCompat.deleteMany({ where: { productId } }),
-      ...(uniqueIds.length > 0
-        ? [
-            this.prisma.productDeviceCompat.createMany({
-              data: uniqueIds.map((deviceModelId) => ({ productId, deviceModelId })),
-              skipDuplicates: true,
-            }),
-          ]
-        : []),
-    ]);
+    return this.prisma.$transaction(async (tx) => {
+      await assertCollectionVersion(
+        tx,
+        [COMPAT_LOCK_RESOURCE, productId],
+        (client) => readModelIds(client, productId),
+        expectedVersion,
+      );
+      await tx.productDeviceCompat.deleteMany({ where: { productId } });
+      if (uniqueIds.length > 0) {
+        await tx.productDeviceCompat.createMany({
+          data: uniqueIds.map((deviceModelId) => ({ productId, deviceModelId })),
+          skipDuplicates: true,
+        });
+      }
+      return readModelIds(tx, productId);
+    });
   }
 
   /**
@@ -150,34 +213,55 @@ export class ProductDeviceCompatRepository {
    * the public (slug-keyed) detail cache and the real `isActive` to index or
    * de-index each position (TASK-826). Runs the per-position delete+insert inside
    * a single transaction.
+   *
+   * TASK-2537: only if the group's compat — every live position and its set — is
+   * still what the page loaded (`expectedVersion`, `groupDeviceCompatVersionOf`).
+   * The apply rewrites every position's own set, so it first takes each position's
+   * `product-compat` lock (sorted, the same keys the single-product save and the
+   * bulk tools take), then the group's own key, and only then reads and compares.
+   * A position that joined or left the group meanwhile moves the version → 409.
    */
   async setDeviceCompatForGroup(
     groupId: string,
     deviceModelIds: string[],
-  ): Promise<{ updatedCount: number; positions: GroupCompatPosition[] }> {
+    expectedVersion: string,
+  ): Promise<{
+    updatedCount: number;
+    positions: GroupCompatPosition[];
+    groupState: GroupCompatState[];
+  }> {
     const uniqueIds = [...new Set(deviceModelIds)];
-    const positions = await this.prisma.product.findMany({
-      where: { groupId, deletedAt: null },
-      select: { id: true, slug: true, isActive: true },
+    return this.prisma.$transaction(async (tx) => {
+      const positions = await tx.product.findMany({
+        where: { groupId, deletedAt: null },
+        select: { id: true, slug: true, isActive: true },
+      });
+      const productIds = positions.map((p) => p.id);
+      if (productIds.length === 0) {
+        return { updatedCount: 0, positions: [], groupState: [] };
+      }
+      await acquireAdvisoryLocks(tx, productIds.map(compatLockKey));
+      await assertCollectionVersion(
+        tx,
+        [GROUP_COMPAT_LOCK_RESOURCE, groupId],
+        async (client) => groupCompatItems(await this.readGroupState(groupId, client)),
+        expectedVersion,
+      );
+      await tx.productDeviceCompat.deleteMany({ where: { productId: { in: productIds } } });
+      if (uniqueIds.length > 0) {
+        await tx.productDeviceCompat.createMany({
+          data: productIds.flatMap((productId) =>
+            uniqueIds.map((deviceModelId) => ({ productId, deviceModelId })),
+          ),
+          skipDuplicates: true,
+        });
+      }
+      return {
+        updatedCount: productIds.length,
+        positions,
+        groupState: await this.readGroupState(groupId, tx),
+      };
     });
-    const productIds = positions.map((p) => p.id);
-    if (productIds.length === 0) {
-      return { updatedCount: 0, positions: [] };
-    }
-    await this.prisma.$transaction([
-      this.prisma.productDeviceCompat.deleteMany({ where: { productId: { in: productIds } } }),
-      ...(uniqueIds.length > 0
-        ? [
-            this.prisma.productDeviceCompat.createMany({
-              data: productIds.flatMap((productId) =>
-                uniqueIds.map((deviceModelId) => ({ productId, deviceModelId })),
-              ),
-              skipDuplicates: true,
-            }),
-          ]
-        : []),
-    ]);
-    return { updatedCount: productIds.length, positions };
   }
 
   // ─── Bulk compat (TASK-1955) ──────────────────────────────────────────────
@@ -218,16 +302,26 @@ export class ProductDeviceCompatRepository {
     return map;
   }
 
-  /** Link every product to every model; existing links are kept. Returns links created. */
+  /**
+   * Link every product to every model; existing links are kept. Returns links created.
+   *
+   * The bulk tools (this, {@link removeCompat}, {@link replaceCompat}) carry no
+   * version — the operator picked products, not a loaded set — but they take every
+   * product's `product-compat` lock first (TASK-2537), so a guarded single-product
+   * save or group apply never interleaves with them.
+   */
   async addCompat(productIds: string[], deviceModelIds: string[]): Promise<number> {
     if (productIds.length === 0 || deviceModelIds.length === 0) {
       return 0;
     }
-    const { count } = await this.prisma.productDeviceCompat.createMany({
-      data: crossPairs(productIds, deviceModelIds),
-      skipDuplicates: true,
-    });
-    return count;
+    return this.prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLocks(tx, productIds.map(compatLockKey));
+      const { count } = await tx.productDeviceCompat.createMany({
+        data: crossPairs(productIds, deviceModelIds),
+        skipDuplicates: true,
+      });
+      return count;
+    }, BULK_COMPAT_TX_OPTIONS);
   }
 
   /** Unlink exactly these models from these products. Returns links removed. */
@@ -235,10 +329,13 @@ export class ProductDeviceCompatRepository {
     if (productIds.length === 0 || deviceModelIds.length === 0) {
       return 0;
     }
-    const { count } = await this.prisma.productDeviceCompat.deleteMany({
-      where: { productId: { in: productIds }, deviceModelId: { in: deviceModelIds } },
-    });
-    return count;
+    return this.prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLocks(tx, productIds.map(compatLockKey));
+      const { count } = await tx.productDeviceCompat.deleteMany({
+        where: { productId: { in: productIds }, deviceModelId: { in: deviceModelIds } },
+      });
+      return count;
+    }, BULK_COMPAT_TX_OPTIONS);
   }
 
   /**
@@ -254,16 +351,17 @@ export class ProductDeviceCompatRepository {
     if (productIds.length === 0) {
       return { added: 0, removed: 0 };
     }
-    const [deleted, created] = await this.prisma.$transaction([
-      this.prisma.productDeviceCompat.deleteMany({
+    return this.prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLocks(tx, productIds.map(compatLockKey));
+      const deleted = await tx.productDeviceCompat.deleteMany({
         where: { productId: { in: productIds }, deviceModelId: { notIn: deviceModelIds } },
-      }),
-      this.prisma.productDeviceCompat.createMany({
+      });
+      const created = await tx.productDeviceCompat.createMany({
         data: crossPairs(productIds, deviceModelIds),
         skipDuplicates: true,
-      }),
-    ]);
-    return { added: created.count, removed: deleted.count };
+      });
+      return { added: created.count, removed: deleted.count };
+    }, BULK_COMPAT_TX_OPTIONS);
   }
 
   // ─── Model coverage (TASK-1955) ───────────────────────────────────────────

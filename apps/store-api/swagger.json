@@ -3358,7 +3358,7 @@
             }
           },
           "400": {
-            "description": "Invalid input data, or PRODUCT_CATEGORY_GONE — categoryId names a deleted or missing category (TASK-1831), or PRODUCT_NOT_READY — the write would show a product that is not ready (no name, category, price above zero or photo); `blockers` lists what is missing (TASK-2573) — checked when `isActive: true` shows a hidden product, on the values after the write",
+            "description": "Invalid input data, or PRODUCT_CATEGORY_GONE — categoryId names a deleted or missing category (TASK-1831), or PRODUCT_NOT_READY — the write would show a product that is not ready (no name, category, price above zero or photo); `blockers` lists what is missing (TASK-2573) — checked when `isActive: true` shows a hidden product, on the values after the write. Also a validation error for a missing or malformed expectedUpdatedAt (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3374,7 +3374,7 @@
             "description": "Product not found"
           },
           "409": {
-            "description": "PRODUCT_CATEGORY_BUSY — categories are being changed right now (a category delete holds the tree lock longer than a save may wait); nothing was written, retry. Also a plain 409 when the slug or SKU is already taken"
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the product’s `updatedAt`: a colleague saved it, a bulk action or a sale changed it since the form loaded; nothing was written, reload and retry (TASK-2537). PRODUCT_CATEGORY_BUSY — categories are being changed right now (a category delete holds the tree lock longer than a save may wait); nothing was written, retry. Also a plain 409 when the slug or SKU is already taken"
           }
         },
         "security": [
@@ -3458,13 +3458,16 @@
             }
           },
           "400": {
-            "description": "Unknown device model id(s)"
+            "description": "Unknown device model id(s), or a missing or malformed expectedVersion"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Product group not found or has no positions"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the group’s `groupDeviceCompatVersion`: a position’s compatibility, or the group’s membership, changed since the page loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -3514,13 +3517,16 @@
             }
           },
           "400": {
-            "description": "Unknown device model id(s)"
+            "description": "Unknown device model id(s), or a missing or malformed expectedVersion"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Product not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the product’s `deviceCompatVersion`: a colleague, a bulk compat action, a group apply or an import changed the set since the page loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -3570,13 +3576,16 @@
             }
           },
           "400": {
-            "description": "Invalid spec value or unknown definition"
+            "description": "Invalid spec value or unknown definition, or a missing or malformed expectedVersion"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Product not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the product’s `specsVersion`: a colleague, a bulk colour or an import changed the specs since the page loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -9399,13 +9408,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, or a missing or malformed expectedUpdatedAt"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Product group not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the group’s `updatedAt`: a colleague saved its name, flag or axes since the form loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -20834,6 +20846,25 @@
             "items": {
               "$ref": "#/components/schemas/ProductSpecEntity"
             }
+          },
+          "specsVersion": {
+            "type": "string",
+            "description": "The version of the structured-spec values (sha256 over the stored rows). Send it back as `expectedVersion` to `PUT /products/:id/specs`; if the specs changed since, that write is refused with 409 STALE_WRITE. Present on `GET /products/admin/:id`, on create and on the main and specs saves.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "deviceCompatVersion": {
+            "type": "string",
+            "description": "The version of this position’s device-compatibility set (sha256 over the model ids). Send it back as `expectedVersion` to `PUT /products/:id/device-compat`; if the set changed since, that write is refused with 409 STALE_WRITE. Present on `GET /products/admin/:id`, on create and on the main and compat saves.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "groupDeviceCompatVersion": {
+            "type": "string",
+            "description": "The version of the compatibility of the WHOLE group (every live position and its set). Send it back as `expectedVersion` to `PUT /products/group/:groupId/device-compat`; if any position’s set, or the group’s membership, changed since, that write is refused with 409 STALE_WRITE. Null for a product with no group. Present where `deviceCompatVersion` is.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$",
+            "nullable": true
           }
         },
         "required": [
@@ -21248,6 +21279,25 @@
               "$ref": "#/components/schemas/ProductSpecEntity"
             }
           },
+          "specsVersion": {
+            "type": "string",
+            "description": "The version of the structured-spec values (sha256 over the stored rows). Send it back as `expectedVersion` to `PUT /products/:id/specs`; if the specs changed since, that write is refused with 409 STALE_WRITE. Present on `GET /products/admin/:id`, on create and on the main and specs saves.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "deviceCompatVersion": {
+            "type": "string",
+            "description": "The version of this position’s device-compatibility set (sha256 over the model ids). Send it back as `expectedVersion` to `PUT /products/:id/device-compat`; if the set changed since, that write is refused with 409 STALE_WRITE. Present on `GET /products/admin/:id`, on create and on the main and compat saves.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "groupDeviceCompatVersion": {
+            "type": "string",
+            "description": "The version of the compatibility of the WHOLE group (every live position and its set). Send it back as `expectedVersion` to `PUT /products/group/:groupId/device-compat`; if any position’s set, or the group’s membership, changed since, that write is refused with 409 STALE_WRITE. Null for a product with no group. Present where `deviceCompatVersion` is.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$",
+            "nullable": true
+          },
           "deletedAt": {
             "type": "string",
             "description": "When the product was deleted (TASK-1830): set on the `deleted=true` list, null on every live row. This is what `sortBy=deletedAt` orders by — `updatedAt` can move after the delete (a cancelled order returning stock), so it is no substitute",
@@ -21392,10 +21442,24 @@
             "type": "number",
             "description": "Number of positions updated",
             "example": 3
+          },
+          "deviceCompatVersion": {
+            "type": "string",
+            "description": "The new `deviceCompatVersion` of every position of the group — they all hold this set now (TASK-2537). The page that applied it sends this with its next compat save.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "groupDeviceCompatVersion": {
+            "type": "string",
+            "description": "The new `groupDeviceCompatVersion` of the group (TASK-2537).",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "updatedCount"
+          "updatedCount",
+          "deviceCompatVersion",
+          "groupDeviceCompatVersion"
         ]
       },
       "GroupDeviceCompatResponseEnvelope": {
@@ -21718,8 +21782,17 @@
             "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
             "example": "https://cdn.example.com/og/iphone-15-case.jpg",
             "nullable": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SetDeviceCompatDto": {
         "type": "object",
@@ -21733,10 +21806,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "deviceModelIds"
+          "deviceModelIds",
+          "expectedVersion"
         ]
       },
       "ProductSpecValueDto": {
@@ -21773,10 +21853,17 @@
             "items": {
               "$ref": "#/components/schemas/ProductSpecValueDto"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "specs"
+          "specs",
+          "expectedVersion"
         ]
       },
       "BulkProductStatusDto": {
@@ -26646,6 +26733,12 @@
             "description": "Whether the group is active",
             "example": true
           },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last change of the group (name, active flag, axes). Send it back as `expectedUpdatedAt` to `PATCH /product-groups/:id`; if the group changed since, that write is refused with 409 STALE_WRITE (TASK-2537).",
+            "example": "2026-11-28T10:15:30.123Z"
+          },
           "axes": {
             "type": "array",
             "items": {
@@ -26662,6 +26755,7 @@
           "id",
           "name",
           "isActive",
+          "updatedAt",
           "axes",
           "positionCount"
         ]
@@ -26683,6 +26777,12 @@
             "description": "Whether the group is active",
             "example": true
           },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last change of the group (name, active flag, axes). Send it back as `expectedUpdatedAt` to `PATCH /product-groups/:id`; if the group changed since, that write is refused with 409 STALE_WRITE (TASK-2537).",
+            "example": "2026-11-28T10:15:30.123Z"
+          },
           "axes": {
             "type": "array",
             "items": {
@@ -26700,6 +26800,7 @@
           "id",
           "name",
           "isActive",
+          "updatedAt",
           "axes",
           "positions"
         ]
@@ -26827,8 +26928,17 @@
             "type": "boolean",
             "description": "Whether the group is active",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "CompatLandingPageEntity": {
         "type": "object",

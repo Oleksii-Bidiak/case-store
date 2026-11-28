@@ -30,6 +30,11 @@ import { ProductDeviceCompatRepository } from './product-device-compat.repositor
 import { publishBlockers, type PublishBlocker, type PublishFacts } from './product-readiness';
 import { PRODUCT_DELETE_AUDIT } from './product.constants';
 import { ProductSpecRepository, SpecValueWrite } from './product-spec.repository';
+import {
+  deviceCompatVersionOf,
+  groupDeviceCompatVersionOf,
+  specsVersionOf,
+} from './product-list-locks';
 import { CategoryRepository } from '../category';
 import { BrandRepository } from '../brand';
 import { DeviceRepository } from '../device';
@@ -574,7 +579,7 @@ export class ProductService {
     const cacheKey = productDetailIdKey(id);
     const cached = await this.cache.get<ProductEntity>(cacheKey);
     if (cached) {
-      return cached;
+      return this.withGroupToken(cached);
     }
 
     const product = await this.productRepository.findById(id);
@@ -596,8 +601,52 @@ export class ProductService {
       specValues,
       reservedQty: reservedByProductId.get(id) ?? 0,
     });
+    // TASK-2537: the list tokens are computed from the very rows the page renders and
+    // cached with them, so a cached detail can never hand out a token newer than the
+    // list it shows (that would let a stale edit through) — only an older one (409).
+    entity.specsVersion = specsVersionOf(specValues);
+    entity.deviceCompatVersion = deviceCompatVersionOf(compatibleDeviceModels.map((m) => m.id));
     await this.cache.set(cacheKey, entity, this.cacheTtlSeconds);
+    return this.withGroupToken(entity);
+  }
+
+  /**
+   * The group compat token, read LIVE rather than cached (TASK-2537): it covers the
+   * sibling positions too, and a sibling's compat save evicts only the sibling's
+   * detail — a cached group token would refuse every apply until the TTL ran out.
+   * The page renders none of the siblings, so a fresh token hides nothing from it.
+   */
+  private async withGroupToken(entity: ProductEntity): Promise<ProductEntity> {
+    // Set on the (already cached) object itself: whatever the cache holds is
+    // overwritten here on every read, so a stale value never leaves this method.
+    entity.groupDeviceCompatVersion = await this.groupDeviceCompatVersion(entity.groupId);
     return entity;
+  }
+
+  private async groupDeviceCompatVersion(groupId: string | null): Promise<string | null> {
+    if (!groupId) {
+      return null;
+    }
+    return groupDeviceCompatVersionOf(await this.deviceCompatRepository.readGroupState(groupId));
+  }
+
+  /** Every section token of a product, read fresh — for the echoes of create / update. */
+  private async sectionTokens(
+    productId: string,
+    groupId: string | null,
+  ): Promise<
+    Pick<ProductEntity, 'specsVersion' | 'deviceCompatVersion' | 'groupDeviceCompatVersion'>
+  > {
+    const [specRows, modelIds, groupDeviceCompatVersion] = await Promise.all([
+      this.specRepository.readStored(productId),
+      this.deviceCompatRepository.getDeviceModelIds(productId),
+      this.groupDeviceCompatVersion(groupId),
+    ]);
+    return {
+      specsVersion: specsVersionOf(specRows),
+      deviceCompatVersion: deviceCompatVersionOf(modelIds),
+      groupDeviceCompatVersion,
+    };
   }
 
   /**
@@ -702,10 +751,14 @@ export class ProductService {
     await this.invalidateProductLists();
     await this.syncSearchIndex(product);
 
-    return ProductEntity.fromPrisma({
-      ...product,
-      reservedQty: await this.reservedQtyFor(product.id),
-    });
+    // The create page saves the specs and the compat right after this, with these.
+    return Object.assign(
+      ProductEntity.fromPrisma({
+        ...product,
+        reservedQty: await this.reservedQtyFor(product.id),
+      }),
+      await this.sectionTokens(product.id, product.groupId),
+    );
   }
 
   /**
@@ -713,8 +766,19 @@ export class ProductService {
    * Validates slug and SKU uniqueness if they are being changed.
    * Throws NotFoundException if the product is not found.
    * Throws ConflictException if the new slug or SKU is already taken.
+   *
+   * `expectedUpdatedAt` (TASK-2537): the `updatedAt` the admin form loaded — a product
+   * saved by someone else since is refused with 409 STALE_WRITE and nothing is
+   * written. `null` only for a writer with no loaded form behind it (the catalog
+   * import). The checks above run on the row read before the write; the guarded
+   * write itself re-checks the version, so a save they passed on an older row is
+   * still refused.
    */
-  async update(id: string, input: UpdateProductInput): Promise<ProductEntity> {
+  async update(
+    id: string,
+    input: UpdateProductInput,
+    expectedUpdatedAt: string | null,
+  ): Promise<ProductEntity> {
     // Verify the product exists
     const product = await this.productRepository.findById(id);
 
@@ -788,6 +852,7 @@ export class ProductService {
             : {}),
         },
         slugRename,
+        expectedUpdatedAt,
       )
       .catch(rethrowCategoryWrite);
 
@@ -800,10 +865,15 @@ export class ProductService {
     }
     await this.syncSearchIndex(updatedProduct);
 
-    return ProductEntity.fromPrisma({
-      ...updatedProduct,
-      reservedQty: await this.reservedQtyFor(updatedProduct.id),
-    });
+    // The main save moves `updatedAt` only; the list tokens come back unchanged (and
+    // the group token moved if the save changed the group).
+    return Object.assign(
+      ProductEntity.fromPrisma({
+        ...updatedProduct,
+        reservedQty: await this.reservedQtyFor(updatedProduct.id),
+      }),
+      await this.sectionTokens(updatedProduct.id, updatedProduct.groupId),
+    );
   }
 
   /**
@@ -1330,23 +1400,36 @@ export class ProductService {
    * the product's caches and re-indexes it. Returns the product with its new
    * `compatibleDeviceModels`.
    */
-  async updateDeviceCompat(productId: string, deviceModelIds: string[]): Promise<ProductEntity> {
+  async updateDeviceCompat(
+    productId: string,
+    deviceModelIds: string[],
+    expectedVersion: string,
+  ): Promise<ProductEntity> {
     const product = await this.productRepository.findById(productId);
     if (!product) {
       throw new NotFoundException('Product not found');
     }
 
     await this.assertDeviceModelsExist(deviceModelIds);
-    await this.deviceCompatRepository.setDeviceCompat(productId, deviceModelIds);
+    // TASK-2537: 409 STALE_WRITE when the set moved on since the page loaded it.
+    const storedIds = await this.deviceCompatRepository.setDeviceCompat(
+      productId,
+      deviceModelIds,
+      expectedVersion,
+    );
 
     await this.afterDeviceCompatWrite([product]);
 
     const compatibleDeviceModels = await this.deviceCompatRepository.getDeviceCompat(productId);
-    return ProductEntity.fromPrisma({
+    const entity = ProductEntity.fromPrisma({
       ...product,
       compatibleDeviceModels,
       reservedQty: await this.reservedQtyFor(productId),
     });
+    // Both compat tokens move (this set is part of the group's); `updatedAt` does not.
+    entity.deviceCompatVersion = deviceCompatVersionOf(storedIds);
+    entity.groupDeviceCompatVersion = await this.groupDeviceCompatVersion(product.groupId);
+    return entity;
   }
 
   /**
@@ -1354,25 +1437,41 @@ export class ProductService {
    * (admin-only bulk action, TASK-190 — doc 099 §3). Validates the ids, then
    * writes the set to all sibling positions in one transaction. 404 if the group
    * has zero live positions. Returns the count of positions updated.
+   *
+   * TASK-2537: `expectedVersion` is the group token the page loaded
+   * (`groupDeviceCompatVersion`); a sibling edited since → 409 STALE_WRITE. Returns
+   * the new tokens — the page's own set is now this one, so without them the page's
+   * next compat save would refuse itself.
    */
   async updateGroupDeviceCompat(
     groupId: string,
     deviceModelIds: string[],
-  ): Promise<{ updatedCount: number }> {
+    expectedVersion: string,
+  ): Promise<{
+    updatedCount: number;
+    deviceCompatVersion: string;
+    groupDeviceCompatVersion: string;
+  }> {
     const positionCount = await this.deviceCompatRepository.countGroupPositions(groupId);
     if (positionCount === 0) {
       throw new NotFoundException('Product group not found or has no positions');
     }
 
     await this.assertDeviceModelsExist(deviceModelIds);
-    const { updatedCount, positions } = await this.deviceCompatRepository.setDeviceCompatForGroup(
-      groupId,
-      deviceModelIds,
-    );
+    const { updatedCount, positions, groupState } =
+      await this.deviceCompatRepository.setDeviceCompatForGroup(
+        groupId,
+        deviceModelIds,
+        expectedVersion,
+      );
 
     await this.afterDeviceCompatWrite(positions);
 
-    return { updatedCount };
+    return {
+      updatedCount,
+      deviceCompatVersion: deviceCompatVersionOf(deviceModelIds),
+      groupDeviceCompatVersion: groupDeviceCompatVersionOf(groupState),
+    };
   }
 
   /**
@@ -1453,6 +1552,7 @@ export class ProductService {
   async updateSpecs(
     productId: string,
     incoming: Array<{ definitionId: string; value: string; valueNumber?: number | null }>,
+    expectedVersion: string,
   ): Promise<ProductEntity> {
     const product = await this.productRepository.findById(productId);
     if (!product) {
@@ -1486,17 +1586,21 @@ export class ProductService {
       writes.push({ definitionId: def.id, ...this.validateSpecValue(def, item.value) });
     }
 
-    await this.specRepository.setSpecs(productId, writes);
+    // TASK-2537: 409 STALE_WRITE when the specs moved on since the page loaded them.
+    const stored = await this.specRepository.setSpecs(productId, writes, expectedVersion);
 
     await this.invalidateProductLists();
     await this.evictProductDetail(productId, product.slug);
 
     const specValues = await this.specRepository.getSpecs(productId);
-    return ProductEntity.fromPrisma({
+    const entity = ProductEntity.fromPrisma({
       ...product,
       specValues,
       reservedQty: await this.reservedQtyFor(productId),
     });
+    // Only the specs token moves; the product row (`updatedAt`) is not touched.
+    entity.specsVersion = specsVersionOf(stored);
+    return entity;
   }
 
   /**

@@ -17,6 +17,7 @@ import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
 import { HttpExceptionFilter } from '../src/common/filters';
+import { StaleWriteException } from '../src/common/concurrency';
 
 /**
  * E2E tests for the Product module.
@@ -150,6 +151,14 @@ describe('ProductController (e2e)', () => {
     // ProductDeviceCompatRepository; default to no compat rows so the detail
     // path resolves cleanly with an empty `compatibleDeviceModels`.
     productDeviceCompat: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    // TASK-2537: the admin echoes carry the section tokens, read through the real
+    // spec / compat repositories — the stored spec rows and the group's positions.
+    productAttributeValue: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    product: {
       findMany: jest.fn().mockResolvedValue([]),
     },
     // TASK-420: `?brand=`/`?device=` are resolved by the REAL BrandRepository /
@@ -885,10 +894,13 @@ describe('ProductController (e2e)', () => {
   // ─── PUT /api/products/:id (admin) ───────────────────────────────────────────
 
   describe('PUT /api/products/:id', () => {
+    // TASK-2537: every save echoes the updatedAt its form loaded.
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
     it('should return 401 without auth token', async () => {
       await request(app.getHttpServer())
         .put('/api/products/product-e2e-1')
-        .send({ name: 'Updated Name' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Name' })
         .expect(401);
     });
 
@@ -898,7 +910,7 @@ describe('ProductController (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/products/product-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Updated Name' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Name' })
         .expect(403);
     });
 
@@ -915,7 +927,7 @@ describe('ProductController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/products/product-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Updated Product Name' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Product Name' })
         .expect(200);
 
       expect(response.body).toHaveProperty('data');
@@ -930,7 +942,7 @@ describe('ProductController (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/products/nonexistent-id')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Updated Name' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Name' })
         .expect(404);
     });
 
@@ -947,7 +959,7 @@ describe('ProductController (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/products/product-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ slug: 'taken-slug' })
+        .send({ expectedUpdatedAt: LOADED_AT, slug: 'taken-slug' })
         .expect(409);
     });
 
@@ -984,7 +996,7 @@ describe('ProductController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/products/product-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Updated Product Name', groupId: nonV4GroupId })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Product Name', groupId: nonV4GroupId })
         .expect(200);
 
       expect(response.body.data.name).toBe('Updated Product Name');
@@ -1015,7 +1027,11 @@ describe('ProductController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/products/product-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Updated Product Name', groupId: SEED_SHAPED_GROUP_ID })
+        .send({
+          expectedUpdatedAt: LOADED_AT,
+          name: 'Updated Product Name',
+          groupId: SEED_SHAPED_GROUP_ID,
+        })
         .expect(200);
 
       expect(response.body.data.name).toBe('Updated Product Name');
@@ -1047,7 +1063,7 @@ describe('ProductController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/products/product-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ stock: 3, groupId: SEED_SHAPED_GROUP_ID })
+        .send({ expectedUpdatedAt: LOADED_AT, stock: 3, groupId: SEED_SHAPED_GROUP_ID })
         .expect(200);
 
       expect(response.body.data.stock).toBe(3);
@@ -1068,11 +1084,67 @@ describe('ProductController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/products/product-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ groupId: 'not-a-uuid' })
+        .send({ expectedUpdatedAt: LOADED_AT, groupId: 'not-a-uuid' })
         .expect(400);
 
       expect(JSON.stringify(response.body.message)).toContain('Group ID must be a valid UUID');
       expect(productRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    // TASK-2537 — the version token over HTTP. The guarded write itself is proven
+    // against Postgres in product-stale-write.int-spec.ts.
+    it('refuses a save without expectedUpdatedAt — 400 naming the field, nothing written', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+      productRepositoryMock.findById.mockResolvedValue(testProduct);
+
+      const response = await request(app.getHttpServer())
+        .put('/api/products/product-e2e-1')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ name: 'Updated Name' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(productRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    it('forwards the token and answers a stale save with 409 STALE_WRITE', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+      productRepositoryMock.findById.mockResolvedValue(testProduct);
+      productRepositoryMock.update.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .put('/api/products/product-e2e-1')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Name' })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
+      const [, payload, , forwarded] = productRepositoryMock.update.mock.calls[0] as unknown[];
+      expect(payload).not.toHaveProperty('expectedUpdatedAt');
+      expect(forwarded).toBe(LOADED_AT);
+    });
+  });
+
+  // ─── The section saves carry their own version (TASK-2537) ──────────────────
+
+  describe('PUT specs / device-compat / group device-compat without expectedVersion', () => {
+    it.each([
+      ['/api/products/product-e2e-1/specs', { specs: [] }],
+      ['/api/products/product-e2e-1/device-compat', { deviceModelIds: [] }],
+      [
+        '/api/products/group/aaaaaaaa-bbbb-0ccc-0ddd-eeeeeeeeeeee/device-compat',
+        { deviceModelIds: [] },
+      ],
+    ])('%s answers 400 naming expectedVersion', async (url, body) => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .put(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body)
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedVersion');
     });
   });
 

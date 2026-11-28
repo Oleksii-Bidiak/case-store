@@ -23,6 +23,7 @@ import { BrandRepository } from '../brand';
 import { DeviceRepository } from '../device';
 import { AttributeDefinitionRepository } from '../attribute-definition';
 import { ProductService } from './product.service';
+import { deviceCompatVersionOf, groupDeviceCompatVersionOf } from './product-list-locks';
 import { ProductEntity, PublicProductEntity } from './entities';
 import { ProductListQueryDto } from './dto';
 import {
@@ -43,6 +44,12 @@ import {
   UNRESOLVED_FILTER_ID,
   UNRESOLVED_FILTER_KEY,
 } from '../catalog-filter/catalogue-filter.resolver';
+
+// TASK-2537: the tokens the admin page echoes back. The repositories are mocked, so any
+// well-formed value passes; the guarded writes are proven against Postgres in
+// test/product-stale-write.int-spec.ts.
+const EXPECTED_UPDATED_AT = '2026-11-28T10:15:30.123Z';
+const EXPECTED_VERSION = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 // ─── Mock data ────────────────────────────────────────────────────────────────
 
@@ -179,8 +186,11 @@ const deviceCompatRepositoryMock = {
   getDeviceModelIdsByProductIds: jest.fn((ids: string[]) =>
     Promise.resolve(new Map(ids.map((id) => [id, [] as string[]]))),
   ),
-  setDeviceCompat: jest.fn().mockResolvedValue(undefined),
-  setDeviceCompatForGroup: jest.fn().mockResolvedValue({ updatedCount: 0, positions: [] }),
+  setDeviceCompat: jest.fn().mockResolvedValue([]),
+  setDeviceCompatForGroup: jest
+    .fn()
+    .mockResolvedValue({ updatedCount: 0, positions: [], groupState: [] }),
+  readGroupState: jest.fn().mockResolvedValue([]),
   countGroupPositions: jest.fn().mockResolvedValue(0),
 };
 
@@ -199,7 +209,8 @@ const deviceRepositoryMock = {
 // ─── ProductSpecRepository / AttributeDefinitionRepository mocks (TASK-191) ────
 const specRepositoryMock = {
   getSpecs: jest.fn().mockResolvedValue([]),
-  setSpecs: jest.fn().mockResolvedValue(undefined),
+  setSpecs: jest.fn().mockResolvedValue([]),
+  readStored: jest.fn().mockResolvedValue([]),
 };
 
 const attributeDefinitionRepositoryMock = {
@@ -295,15 +306,18 @@ describe('ProductService', () => {
     deviceCompatRepositoryMock.getDeviceModelIdsByProductIds.mockImplementation((ids: string[]) =>
       Promise.resolve(new Map(ids.map((id) => [id, [] as string[]]))),
     );
-    deviceCompatRepositoryMock.setDeviceCompat.mockResolvedValue(undefined);
+    deviceCompatRepositoryMock.setDeviceCompat.mockResolvedValue([]);
+    deviceCompatRepositoryMock.readGroupState.mockResolvedValue([]);
     deviceCompatRepositoryMock.setDeviceCompatForGroup.mockResolvedValue({
+      groupState: [],
       updatedCount: 0,
       positions: [],
     });
     deviceCompatRepositoryMock.countGroupPositions.mockResolvedValue(0);
     deviceRepositoryMock.findModelsByIds.mockResolvedValue([]);
     specRepositoryMock.getSpecs.mockResolvedValue([]);
-    specRepositoryMock.setSpecs.mockResolvedValue(undefined);
+    specRepositoryMock.setSpecs.mockResolvedValue([]);
+    specRepositoryMock.readStored.mockResolvedValue([]);
     attributeDefinitionRepositoryMock.findEffectiveForCategory.mockResolvedValue([]);
     productRepositoryMock.getReservedQtyByProductId.mockResolvedValue(new Map<string, number>());
     productRepositoryMock.findPublishFacts.mockImplementation(readyFactsFor);
@@ -1389,7 +1403,7 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.update.mockResolvedValue(updatedProduct);
 
-      const result = await service.update('product-uuid-1', updateInput);
+      const result = await service.update('product-uuid-1', updateInput, EXPECTED_UPDATED_AT);
 
       expect(result).toBeInstanceOf(ProductEntity);
       expect(result.name).toBe('Updated Product Name');
@@ -1398,15 +1412,16 @@ describe('ProductService', () => {
         'product-uuid-1',
         updateInput,
         undefined,
+        EXPECTED_UPDATED_AT,
       );
     });
 
     it('should throw NotFoundException when product is not found', async () => {
       productRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.update('nonexistent-id', updateInput)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.update('nonexistent-id', updateInput, EXPECTED_UPDATED_AT),
+      ).rejects.toThrow(NotFoundException);
       expect(productRepositoryMock.update).not.toHaveBeenCalled();
     });
 
@@ -1415,9 +1430,9 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       categoryRepositoryMock.findById.mockResolvedValueOnce(null);
 
-      await expect(service.update('product-uuid-1', { categoryId: 'deleted-cat' })).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        service.update('product-uuid-1', { categoryId: 'deleted-cat' }, EXPECTED_UPDATED_AT),
+      ).rejects.toThrow(BadRequestException);
       expect(categoryRepositoryMock.findById).toHaveBeenCalledWith('deleted-cat');
       expect(productRepositoryMock.update).not.toHaveBeenCalled();
     });
@@ -1427,7 +1442,11 @@ describe('ProductService', () => {
       productRepositoryMock.update.mockResolvedValue(mockProduct);
       categoryRepositoryMock.findById.mockClear();
 
-      await service.update('product-uuid-1', { categoryId: mockProduct.categoryId, price: 1 });
+      await service.update(
+        'product-uuid-1',
+        { categoryId: mockProduct.categoryId, price: 1 },
+        EXPECTED_UPDATED_AT,
+      );
 
       expect(categoryRepositoryMock.findById).not.toHaveBeenCalled();
       expect(productRepositoryMock.update).toHaveBeenCalled();
@@ -1440,7 +1459,11 @@ describe('ProductService', () => {
       productRepositoryMock.update.mockRejectedValueOnce(new ProductCategoryGoneError());
 
       const error = await service
-        .update('product-uuid-1', { categoryId: mockProduct.categoryId, price: 1 })
+        .update(
+          'product-uuid-1',
+          { categoryId: mockProduct.categoryId, price: 1 },
+          EXPECTED_UPDATED_AT,
+        )
         .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(BadRequestException);
@@ -1455,7 +1478,11 @@ describe('ProductService', () => {
       productRepositoryMock.update.mockRejectedValueOnce(new ProductCategoryBusyError());
 
       const error = await service
-        .update('product-uuid-1', { categoryId: mockProduct.categoryId, price: 1 })
+        .update(
+          'product-uuid-1',
+          { categoryId: mockProduct.categoryId, price: 1 },
+          EXPECTED_UPDATED_AT,
+        )
         .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(ConflictException);
@@ -1468,14 +1495,19 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.update.mockResolvedValue(mockProduct);
 
-      await service.update('product-uuid-1', {
-        description: '<p>Kept</p><script>alert(1)</script>',
-      });
+      await service.update(
+        'product-uuid-1',
+        {
+          description: '<p>Kept</p><script>alert(1)</script>',
+        },
+        EXPECTED_UPDATED_AT,
+      );
 
       expect(productRepositoryMock.update).toHaveBeenCalledWith(
         'product-uuid-1',
         { description: '<p>Kept</p>' },
         undefined,
+        EXPECTED_UPDATED_AT,
       );
     });
 
@@ -1485,12 +1517,13 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.update.mockResolvedValue(mockProduct);
 
-      await service.update('product-uuid-1', { price: 24.99 });
+      await service.update('product-uuid-1', { price: 24.99 }, EXPECTED_UPDATED_AT);
 
       expect(productRepositoryMock.update).toHaveBeenCalledWith(
         'product-uuid-1',
         { price: 24.99 },
         undefined,
+        EXPECTED_UPDATED_AT,
       );
     });
 
@@ -1505,9 +1538,9 @@ describe('ProductService', () => {
         slug: 'taken-slug',
       });
 
-      await expect(service.update('product-uuid-1', updateWithSlug)).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.update('product-uuid-1', updateWithSlug, EXPECTED_UPDATED_AT),
+      ).rejects.toThrow(ConflictException);
       expect(productRepositoryMock.update).not.toHaveBeenCalled();
     });
 
@@ -1519,7 +1552,11 @@ describe('ProductService', () => {
       productRepositoryMock.findBySlug.mockResolvedValue(mockProduct); // same product
       productRepositoryMock.update.mockResolvedValue(mockProduct);
 
-      const result = await service.update('product-uuid-1', updateWithSameSlug);
+      const result = await service.update(
+        'product-uuid-1',
+        updateWithSameSlug,
+        EXPECTED_UPDATED_AT,
+      );
 
       expect(result).toBeInstanceOf(ProductEntity);
       expect(productRepositoryMock.update).toHaveBeenCalled();
@@ -1536,9 +1573,9 @@ describe('ProductService', () => {
         sku: 'TAKEN-SKU',
       });
 
-      await expect(service.update('product-uuid-1', updateWithSku)).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.update('product-uuid-1', updateWithSku, EXPECTED_UPDATED_AT),
+      ).rejects.toThrow(ConflictException);
       expect(productRepositoryMock.update).not.toHaveBeenCalled();
     });
 
@@ -1547,12 +1584,13 @@ describe('ProductService', () => {
       productRepositoryMock.findBySlug.mockResolvedValue(null);
       productRepositoryMock.update.mockResolvedValue({ ...mockProduct, slug: 'new-slug' });
 
-      await service.update('product-uuid-1', { slug: 'new-slug' });
+      await service.update('product-uuid-1', { slug: 'new-slug' }, EXPECTED_UPDATED_AT);
 
       expect(productRepositoryMock.update).toHaveBeenCalledWith(
         'product-uuid-1',
         expect.objectContaining({ slug: 'new-slug' }),
         { oldSlug: 'iphone-15-pro-case-clear-magsafe', newSlug: 'new-slug' },
+        EXPECTED_UPDATED_AT,
       );
     });
 
@@ -1561,12 +1599,13 @@ describe('ProductService', () => {
       productRepositoryMock.findBySlug.mockResolvedValue(null);
       productRepositoryMock.update.mockResolvedValue({ ...mockInactiveProduct, slug: 'new-slug' });
 
-      await service.update('product-uuid-2', { slug: 'new-slug' });
+      await service.update('product-uuid-2', { slug: 'new-slug' }, EXPECTED_UPDATED_AT);
 
       expect(productRepositoryMock.update).toHaveBeenCalledWith(
         'product-uuid-2',
         expect.objectContaining({ slug: 'new-slug' }),
         undefined,
+        EXPECTED_UPDATED_AT,
       );
     });
 
@@ -1579,12 +1618,17 @@ describe('ProductService', () => {
         isActive: false,
       });
 
-      await service.update('product-uuid-1', { slug: 'new-slug', isActive: false });
+      await service.update(
+        'product-uuid-1',
+        { slug: 'new-slug', isActive: false },
+        EXPECTED_UPDATED_AT,
+      );
 
       expect(productRepositoryMock.update).toHaveBeenCalledWith(
         'product-uuid-1',
         expect.objectContaining({ slug: 'new-slug', isActive: false }),
         { oldSlug: 'iphone-15-pro-case-clear-magsafe', newSlug: 'new-slug' },
+        EXPECTED_UPDATED_AT,
       );
     });
 
@@ -1598,7 +1642,7 @@ describe('ProductService', () => {
 
       it('refuses when the written price is zero, though the stored one is fine', async () => {
         const error = await service
-          .update('product-uuid-2', { isActive: true, price: 0 })
+          .update('product-uuid-2', { isActive: true, price: 0 }, EXPECTED_UPDATED_AT)
           .catch((e: unknown) => e);
 
         expect(error).toBeInstanceOf(ProductNotReadyException);
@@ -1612,12 +1656,13 @@ describe('ProductService', () => {
           publishFacts('product-uuid-2', { price: new Prisma.Decimal('0') }),
         ]);
 
-        await service.update('product-uuid-2', { isActive: true, price: 10 });
+        await service.update('product-uuid-2', { isActive: true, price: 10 }, EXPECTED_UPDATED_AT);
 
         expect(productRepositoryMock.update).toHaveBeenCalledWith(
           'product-uuid-2',
           expect.objectContaining({ isActive: true, price: 10 }),
           undefined,
+          EXPECTED_UPDATED_AT,
         );
       });
 
@@ -1627,7 +1672,7 @@ describe('ProductService', () => {
         ]);
 
         const error = await service
-          .update('product-uuid-2', { isActive: true, name: 'Renamed' })
+          .update('product-uuid-2', { isActive: true, name: 'Renamed' }, EXPECTED_UPDATED_AT)
           .catch((e: unknown) => e);
 
         expect((error as ProductNotReadyException).blockers).toEqual(['photo']);
@@ -1639,7 +1684,7 @@ describe('ProductService', () => {
           publishFacts('product-uuid-2', { imageCount: 0, price: new Prisma.Decimal('0') }),
         ]);
 
-        await service.update('product-uuid-2', { isActive: false });
+        await service.update('product-uuid-2', { isActive: false }, EXPECTED_UPDATED_AT);
 
         expect(productRepositoryMock.update).toHaveBeenCalled();
       });
@@ -2531,7 +2576,7 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.update.mockResolvedValue(mockProduct);
 
-      await service.update('product-uuid-1', { name: 'Renamed' });
+      await service.update('product-uuid-1', { name: 'Renamed' }, EXPECTED_UPDATED_AT);
 
       expect(cacheServiceMock.delByPrefix).toHaveBeenCalledWith(PRODUCT_LIST_PREFIX);
       expect(cacheServiceMock.del).toHaveBeenCalledWith(productDetailIdKey('product-uuid-1'));
@@ -2543,7 +2588,7 @@ describe('ProductService', () => {
       productRepositoryMock.findBySlug.mockResolvedValue(null);
       productRepositoryMock.update.mockResolvedValue({ ...mockProduct, slug: 'brand-new-slug' });
 
-      await service.update('product-uuid-1', { slug: 'brand-new-slug' });
+      await service.update('product-uuid-1', { slug: 'brand-new-slug' }, EXPECTED_UPDATED_AT);
 
       expect(cacheServiceMock.del).toHaveBeenCalledWith(productDetailSlugKey(mockProduct.slug));
       expect(cacheServiceMock.del).toHaveBeenCalledWith(productDetailSlugKey('brand-new-slug'));
@@ -2605,7 +2650,7 @@ describe('ProductService', () => {
         async () => {
           productRepositoryMock.findById.mockResolvedValue(mockProduct);
           productRepositoryMock.update.mockResolvedValue(mockProduct);
-          await service.update('product-uuid-1', { price: 999 });
+          await service.update('product-uuid-1', { price: 999 }, EXPECTED_UPDATED_AT);
         },
       ],
       [
@@ -2636,7 +2681,7 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.update.mockResolvedValue(mockProduct);
 
-      await service.update('product-uuid-1', { price: 999 });
+      await service.update('product-uuid-1', { price: 999 }, EXPECTED_UPDATED_AT);
 
       // One product-list purge ⇔ one storefront purge. Counted on the
       // product-list prefix specifically, since an invalidation round also
@@ -2657,9 +2702,9 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.update.mockResolvedValue(mockProduct);
 
-      await expect(service.update('product-uuid-1', { price: 999 })).resolves.toBeInstanceOf(
-        ProductEntity,
-      );
+      await expect(
+        service.update('product-uuid-1', { price: 999 }, EXPECTED_UPDATED_AT),
+      ).resolves.toBeInstanceOf(ProductEntity);
     });
 
     it('does not purge on a read', async () => {
@@ -3030,7 +3075,7 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.update.mockResolvedValue(mockProduct);
 
-      await service.update('product-uuid-1', { name: 'Renamed' });
+      await service.update('product-uuid-1', { name: 'Renamed' }, EXPECTED_UPDATED_AT);
 
       expect(productIndexerMock.index).toHaveBeenCalledWith(mockProduct.id);
     });
@@ -3083,18 +3128,18 @@ describe('ProductService', () => {
       // Only 'm1' exists; 'ghost' is unknown.
       deviceRepositoryMock.findModelsByIds.mockResolvedValue([{ id: 'm1' }]);
 
-      await expect(service.updateDeviceCompat(mockProduct.id, ['m1', 'ghost'])).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        service.updateDeviceCompat(mockProduct.id, ['m1', 'ghost'], EXPECTED_VERSION),
+      ).rejects.toThrow(BadRequestException);
       expect(deviceCompatRepositoryMock.setDeviceCompat).not.toHaveBeenCalled();
     });
 
     it('throws NotFoundException when the product does not exist', async () => {
       productRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.updateDeviceCompat('ghost', [])).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
+      await expect(
+        service.updateDeviceCompat('ghost', [], EXPECTED_VERSION),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('replaces the compat set and returns the enriched product', async () => {
@@ -3104,11 +3149,13 @@ describe('ProductService', () => {
         { id: 'm1', name: 'iPhone 15', slug: 'iphone-15', brandName: 'Apple' },
       ]);
 
-      const result = await service.updateDeviceCompat(mockProduct.id, ['m1']);
+      const result = await service.updateDeviceCompat(mockProduct.id, ['m1'], EXPECTED_VERSION);
 
-      expect(deviceCompatRepositoryMock.setDeviceCompat).toHaveBeenCalledWith(mockProduct.id, [
-        'm1',
-      ]);
+      expect(deviceCompatRepositoryMock.setDeviceCompat).toHaveBeenCalledWith(
+        mockProduct.id,
+        ['m1'],
+        EXPECTED_VERSION,
+      );
       expect(result.compatibleDeviceModels).toHaveLength(1);
       expect(result.compatibleDeviceModels[0]).toMatchObject({ id: 'm1', brandName: 'Apple' });
     });
@@ -3116,10 +3163,14 @@ describe('ProductService', () => {
     it('accepts an empty set (clears compat) without validating ids', async () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
 
-      await service.updateDeviceCompat(mockProduct.id, []);
+      await service.updateDeviceCompat(mockProduct.id, [], EXPECTED_VERSION);
 
       expect(deviceRepositoryMock.findModelsByIds).not.toHaveBeenCalled();
-      expect(deviceCompatRepositoryMock.setDeviceCompat).toHaveBeenCalledWith(mockProduct.id, []);
+      expect(deviceCompatRepositoryMock.setDeviceCompat).toHaveBeenCalledWith(
+        mockProduct.id,
+        [],
+        EXPECTED_VERSION,
+      );
     });
   });
 
@@ -3127,9 +3178,9 @@ describe('ProductService', () => {
     it('throws NotFoundException when the group has no positions', async () => {
       deviceCompatRepositoryMock.countGroupPositions.mockResolvedValue(0);
 
-      await expect(service.updateGroupDeviceCompat('g1', ['m1'])).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
+      await expect(
+        service.updateGroupDeviceCompat('g1', ['m1'], EXPECTED_VERSION),
+      ).rejects.toBeInstanceOf(NotFoundException);
       expect(deviceCompatRepositoryMock.setDeviceCompatForGroup).not.toHaveBeenCalled();
     });
 
@@ -3137,6 +3188,7 @@ describe('ProductService', () => {
       deviceCompatRepositoryMock.countGroupPositions.mockResolvedValue(3);
       deviceRepositoryMock.findModelsByIds.mockResolvedValue([{ id: 'm1' }]);
       deviceCompatRepositoryMock.setDeviceCompatForGroup.mockResolvedValue({
+        groupState: [],
         updatedCount: 3,
         positions: [
           { id: 'p1', slug: 'case-red', isActive: true },
@@ -3145,10 +3197,18 @@ describe('ProductService', () => {
         ],
       });
 
-      const result = await service.updateGroupDeviceCompat('g1', ['m1']);
+      const result = await service.updateGroupDeviceCompat('g1', ['m1'], EXPECTED_VERSION);
 
-      expect(result).toEqual({ updatedCount: 3 });
-      expect(deviceCompatRepositoryMock.setDeviceCompatForGroup).toHaveBeenCalledWith('g1', ['m1']);
+      expect(result).toEqual({
+        updatedCount: 3,
+        deviceCompatVersion: deviceCompatVersionOf(['m1']),
+        groupDeviceCompatVersion: groupDeviceCompatVersionOf([]),
+      });
+      expect(deviceCompatRepositoryMock.setDeviceCompatForGroup).toHaveBeenCalledWith(
+        'g1',
+        ['m1'],
+        EXPECTED_VERSION,
+      );
     });
 
     // TASK-826: the public PDP is cached under the slug key, so evicting only the
@@ -3157,6 +3217,7 @@ describe('ProductService', () => {
       deviceCompatRepositoryMock.countGroupPositions.mockResolvedValue(2);
       deviceRepositoryMock.findModelsByIds.mockResolvedValue([{ id: 'm1' }]);
       deviceCompatRepositoryMock.setDeviceCompatForGroup.mockResolvedValue({
+        groupState: [],
         updatedCount: 2,
         positions: [
           { id: 'p1', slug: 'case-red', isActive: true },
@@ -3164,7 +3225,7 @@ describe('ProductService', () => {
         ],
       });
 
-      await service.updateGroupDeviceCompat('g1', ['m1']);
+      await service.updateGroupDeviceCompat('g1', ['m1'], EXPECTED_VERSION);
 
       expect(cacheServiceMock.del).toHaveBeenCalledWith(productDetailIdKey('p1'));
       expect(cacheServiceMock.del).toHaveBeenCalledWith(productDetailSlugKey('case-red'));
@@ -3178,6 +3239,7 @@ describe('ProductService', () => {
       deviceCompatRepositoryMock.countGroupPositions.mockResolvedValue(2);
       deviceRepositoryMock.findModelsByIds.mockResolvedValue([{ id: 'm1' }]);
       deviceCompatRepositoryMock.setDeviceCompatForGroup.mockResolvedValue({
+        groupState: [],
         updatedCount: 2,
         positions: [
           { id: 'p1', slug: 'case-red', isActive: true },
@@ -3185,7 +3247,7 @@ describe('ProductService', () => {
         ],
       });
 
-      await service.updateGroupDeviceCompat('g1', ['m1']);
+      await service.updateGroupDeviceCompat('g1', ['m1'], EXPECTED_VERSION);
 
       expect(productIndexerMock.index).toHaveBeenCalledWith('p1');
       expect(productIndexerMock.index).not.toHaveBeenCalledWith('p2');
@@ -3203,7 +3265,7 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       deviceRepositoryMock.findModelsByIds.mockResolvedValue([{ id: 'm1' }]);
 
-      await service.updateDeviceCompat(mockProduct.id, ['m1']);
+      await service.updateDeviceCompat(mockProduct.id, ['m1'], EXPECTED_VERSION);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(DEVICE_HUBS_REVALIDATE_TARGET);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(CATALOGUE_REVALIDATE_TARGET);
@@ -3213,11 +3275,12 @@ describe('ProductService', () => {
       deviceCompatRepositoryMock.countGroupPositions.mockResolvedValue(1);
       deviceRepositoryMock.findModelsByIds.mockResolvedValue([{ id: 'm1' }]);
       deviceCompatRepositoryMock.setDeviceCompatForGroup.mockResolvedValue({
+        groupState: [],
         updatedCount: 1,
         positions: [{ id: 'p1', slug: 'case-red', isActive: true }],
       });
 
-      await service.updateGroupDeviceCompat('g1', ['m1']);
+      await service.updateGroupDeviceCompat('g1', ['m1'], EXPECTED_VERSION);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(DEVICE_HUBS_REVALIDATE_TARGET);
     });
@@ -3297,7 +3360,11 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(null);
 
       await expect(
-        service.updateSpecs('ghost', [{ definitionId: 'def-material', value: 'Силікон' }]),
+        service.updateSpecs(
+          'ghost',
+          [{ definitionId: 'def-material', value: 'Силікон' }],
+          EXPECTED_VERSION,
+        ),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(specRepositoryMock.setSpecs).not.toHaveBeenCalled();
     });
@@ -3307,7 +3374,11 @@ describe('ProductService', () => {
       attributeDefinitionRepositoryMock.findEffectiveForCategory.mockResolvedValue([materialDef]);
 
       await expect(
-        service.updateSpecs('product-uuid-1', [{ definitionId: 'def-unknown', value: 'x' }]),
+        service.updateSpecs(
+          'product-uuid-1',
+          [{ definitionId: 'def-unknown', value: 'x' }],
+          EXPECTED_VERSION,
+        ),
       ).rejects.toMatchObject({ status: 400 });
       expect(specRepositoryMock.setSpecs).not.toHaveBeenCalled();
     });
@@ -3317,7 +3388,11 @@ describe('ProductService', () => {
       attributeDefinitionRepositoryMock.findEffectiveForCategory.mockResolvedValue([powerDef]);
 
       await expect(
-        service.updateSpecs('product-uuid-1', [{ definitionId: 'def-power', value: 'abc' }]),
+        service.updateSpecs(
+          'product-uuid-1',
+          [{ definitionId: 'def-power', value: 'abc' }],
+          EXPECTED_VERSION,
+        ),
       ).rejects.toMatchObject({ status: 400 });
       expect(specRepositoryMock.setSpecs).not.toHaveBeenCalled();
     });
@@ -3327,7 +3402,11 @@ describe('ProductService', () => {
       attributeDefinitionRepositoryMock.findEffectiveForCategory.mockResolvedValue([materialDef]);
 
       await expect(
-        service.updateSpecs('product-uuid-1', [{ definitionId: 'def-material', value: 'Метал' }]),
+        service.updateSpecs(
+          'product-uuid-1',
+          [{ definitionId: 'def-material', value: 'Метал' }],
+          EXPECTED_VERSION,
+        ),
       ).rejects.toMatchObject({ status: 400 });
       expect(specRepositoryMock.setSpecs).not.toHaveBeenCalled();
     });
@@ -3342,15 +3421,23 @@ describe('ProductService', () => {
         { value: 'Силікон', definition: materialDef },
       ]);
 
-      const result = await service.updateSpecs('product-uuid-1', [
-        { definitionId: 'def-material', value: 'Силікон' },
-        { definitionId: 'def-power', value: '20' },
-      ]);
+      const result = await service.updateSpecs(
+        'product-uuid-1',
+        [
+          { definitionId: 'def-material', value: 'Силікон' },
+          { definitionId: 'def-power', value: '20' },
+        ],
+        EXPECTED_VERSION,
+      );
 
-      expect(specRepositoryMock.setSpecs).toHaveBeenCalledWith('product-uuid-1', [
-        { definitionId: 'def-material', value: 'Силікон' },
-        { definitionId: 'def-power', value: '20', valueNumber: 20 },
-      ]);
+      expect(specRepositoryMock.setSpecs).toHaveBeenCalledWith(
+        'product-uuid-1',
+        [
+          { definitionId: 'def-material', value: 'Силікон' },
+          { definitionId: 'def-power', value: '20', valueNumber: 20 },
+        ],
+        EXPECTED_VERSION,
+      );
       expect(result).toBeInstanceOf(ProductEntity);
       expect(result.specs).toHaveLength(1);
       expect(cacheServiceMock.delByPrefix).toHaveBeenCalledWith(PRODUCT_LIST_PREFIX);
@@ -3363,14 +3450,20 @@ describe('ProductService', () => {
         powerDef,
       ]);
 
-      await service.updateSpecs('product-uuid-1', [
-        { definitionId: 'def-material', value: 'Силікон' },
-        { definitionId: 'def-power', value: '' },
-      ]);
+      await service.updateSpecs(
+        'product-uuid-1',
+        [
+          { definitionId: 'def-material', value: 'Силікон' },
+          { definitionId: 'def-power', value: '' },
+        ],
+        EXPECTED_VERSION,
+      );
 
-      expect(specRepositoryMock.setSpecs).toHaveBeenCalledWith('product-uuid-1', [
-        { definitionId: 'def-material', value: 'Силікон' },
-      ]);
+      expect(specRepositoryMock.setSpecs).toHaveBeenCalledWith(
+        'product-uuid-1',
+        [{ definitionId: 'def-material', value: 'Силікон' }],
+        EXPECTED_VERSION,
+      );
     });
   });
 
@@ -3410,7 +3503,7 @@ describe('ProductService', () => {
         run: () => {
           productRepositoryMock.findById.mockResolvedValue(mockProduct);
           productRepositoryMock.update.mockResolvedValue(mockProduct);
-          return service.update('product-uuid-1', { name: 'Renamed' });
+          return service.update('product-uuid-1', { name: 'Renamed' }, EXPECTED_UPDATED_AT);
         },
       },
       {
@@ -3452,7 +3545,7 @@ describe('ProductService', () => {
         run: () => {
           productRepositoryMock.findById.mockResolvedValue(mockProduct);
           deviceRepositoryMock.findModelsByIds.mockResolvedValue([]);
-          return service.updateDeviceCompat('product-uuid-1', []);
+          return service.updateDeviceCompat('product-uuid-1', [], EXPECTED_VERSION);
         },
       },
       {
@@ -3460,7 +3553,7 @@ describe('ProductService', () => {
         run: () => {
           productRepositoryMock.findById.mockResolvedValue(mockProduct);
           attributeDefinitionRepositoryMock.findEffectiveForCategory.mockResolvedValue([]);
-          return service.updateSpecs('product-uuid-1', []);
+          return service.updateSpecs('product-uuid-1', [], EXPECTED_VERSION);
         },
       },
     ];

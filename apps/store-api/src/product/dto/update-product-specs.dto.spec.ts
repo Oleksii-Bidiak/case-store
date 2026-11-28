@@ -6,7 +6,11 @@ const DEFINITION_ID = '550e8400-e29b-41d4-a716-446655440000';
 
 const errorsFor = (value: unknown) =>
   validate(
-    plainToInstance(UpdateProductSpecsDto, { specs: [{ definitionId: DEFINITION_ID, value }] }),
+    plainToInstance(UpdateProductSpecsDto, {
+      specs: [{ definitionId: DEFINITION_ID, value }],
+      // TASK-2537: required on every save; not what these cases test.
+      expectedVersion: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    }),
   );
 
 /**
