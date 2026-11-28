@@ -15,9 +15,13 @@ import {
   ReorderStaleError,
 } from '../src/common/reorder';
 import { PrismaService } from '../src/prisma';
+import { StaleWriteException } from '../src/common/concurrency';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
 /**
  * E2E tests for the FAQ module (TASK-242).
@@ -285,10 +289,44 @@ describe('FAQ (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/admin/faq/faq-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ isActive: false })
+        .send({ expectedUpdatedAt: LOADED_AT, isActive: false })
         .expect(200);
 
       expect(response.body.data.isActive).toBe(false);
+      expect(faqRepositoryMock.update).toHaveBeenCalledWith(
+        'faq-e2e-1',
+        expect.objectContaining({ isActive: false }),
+        LOADED_AT,
+      );
+    });
+
+    // TASK-2537: the token is required (the list's show/hide toggle included), and a stale
+    // one is a 409 the panel keys off.
+    it('answers 400 naming expectedUpdatedAt when the save sends no token', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .put('/api/admin/faq/faq-e2e-1')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ isActive: false })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(faqRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 STALE_WRITE when the item changed since it loaded', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+      faqRepositoryMock.findById.mockResolvedValue(faqRow);
+      faqRepositoryMock.update.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .put('/api/admin/faq/faq-e2e-1')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT, isActive: false })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
     });
 
     it('returns 404 when updating a missing item', async () => {
@@ -298,7 +336,7 @@ describe('FAQ (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/faq/ghost')
         .set('Authorization', `Bearer ${token}`)
-        .send({ question: 'X' })
+        .send({ expectedUpdatedAt: LOADED_AT, question: 'X' })
         .expect(404);
     });
 

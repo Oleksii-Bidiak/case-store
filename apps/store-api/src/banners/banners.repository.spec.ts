@@ -32,6 +32,8 @@ const bannerDelegate = {
   findMany: jest.fn(),
   count: jest.fn(),
   findUnique: jest.fn(),
+  findUniqueOrThrow: jest.fn(),
+  findFirst: jest.fn(),
   aggregate: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
@@ -313,14 +315,22 @@ describe('BannerRepository', () => {
     });
   });
 
+  /** TASK-2537: every banner edit echoes the `updatedAt` its form loaded. */
+  const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
   describe('update', () => {
+    beforeEach(() => {
+      bannerDelegate.updateMany.mockResolvedValue({ count: 1 });
+      bannerDelegate.findUniqueOrThrow.mockResolvedValue(mockBanner);
+    });
+
     it('forwards partial data as-is', async () => {
       prismaMock.banner.update.mockResolvedValue(mockBanner);
 
-      await repository.update('banner-uuid-1', { title: 'Renamed' });
+      await repository.update('banner-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
-      expect(prismaMock.banner.update).toHaveBeenCalledWith({
-        where: { id: 'banner-uuid-1' },
+      expect(prismaMock.banner.updateMany).toHaveBeenCalledWith({
+        where: { id: 'banner-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { title: 'Renamed' },
       });
     });
@@ -329,6 +339,11 @@ describe('BannerRepository', () => {
   // ─── updateWithPlacementMove (TASK-580) ────────────────────────────────────
 
   describe('updateWithPlacementMove', () => {
+    beforeEach(() => {
+      bannerDelegate.updateMany.mockResolvedValue({ count: 1 });
+      bannerDelegate.findUniqueOrThrow.mockResolvedValue(mockBanner);
+    });
+
     // The defect: a plain `update` wrote `placement` straight through and kept the row's
     // OLD slot, so a banner moved from HERO_SLIDE slot 0 into PROMO_TILE (0,1,2) became a
     // SECOND row at 0 and the storefront tiebroke the pair by createdAt — the banner landed
@@ -345,6 +360,7 @@ describe('BannerRepository', () => {
         'banner-uuid-1',
         { title: 'Renamed', placement: BannerPlacement.PROMO_TILE },
         BannerPlacement.PROMO_TILE,
+        LOADED_AT,
       );
 
       // The max is read for the TARGET bucket — the source's numbers say nothing about it.
@@ -352,8 +368,8 @@ describe('BannerRepository', () => {
         where: { placement: BannerPlacement.PROMO_TILE },
         _max: { sortOrder: true },
       });
-      expect(prismaMock.banner.update).toHaveBeenCalledWith({
-        where: { id: 'banner-uuid-1' },
+      expect(prismaMock.banner.updateMany).toHaveBeenCalledWith({
+        where: { id: 'banner-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { title: 'Renamed', placement: BannerPlacement.PROMO_TILE, sortOrder: 3 },
       });
     });
@@ -368,6 +384,7 @@ describe('BannerRepository', () => {
         'banner-uuid-1',
         { placement: BannerPlacement.PROMO_TILE },
         BannerPlacement.PROMO_TILE,
+        LOADED_AT,
       );
 
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
@@ -375,6 +392,22 @@ describe('BannerRepository', () => {
       const lockCallOrder = txMock.$executeRaw.mock.invocationCallOrder[0];
       const maxCallOrder = prismaMock.banner.aggregate.mock.invocationCallOrder[0];
       expect(lockCallOrder).toBeLessThan(maxCallOrder);
+    });
+
+    it('refuses a stale move with 409 STALE_WRITE — the banner is neither moved nor written (TASK-2537)', async () => {
+      prismaMock.banner.aggregate.mockResolvedValue({ _max: { sortOrder: 0 } });
+      bannerDelegate.updateMany.mockResolvedValue({ count: 0 });
+      bannerDelegate.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(
+        repository.updateWithPlacementMove(
+          'banner-uuid-1',
+          { placement: BannerPlacement.PROMO_TILE },
+          BannerPlacement.PROMO_TILE,
+          LOADED_AT,
+        ),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
+      expect(bannerDelegate.findUniqueOrThrow).not.toHaveBeenCalled();
     });
 
     it('locks the TARGET placement key, the same one create and reorder take', async () => {
@@ -394,6 +427,7 @@ describe('BannerRepository', () => {
         'banner-uuid-1',
         { placement: BannerPlacement.PROMO_TILE },
         BannerPlacement.PROMO_TILE,
+        LOADED_AT,
       );
 
       // Same key both times: a move serialises against a create in the SAME bucket.
@@ -409,10 +443,11 @@ describe('BannerRepository', () => {
         'banner-uuid-1',
         { placement: BannerPlacement.PROMO_TILE },
         BannerPlacement.PROMO_TILE,
+        LOADED_AT,
       );
 
-      expect(prismaMock.banner.update).toHaveBeenCalledWith({
-        where: { id: 'banner-uuid-1' },
+      expect(prismaMock.banner.updateMany).toHaveBeenCalledWith({
+        where: { id: 'banner-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { placement: BannerPlacement.PROMO_TILE, sortOrder: 0 },
       });
     });
@@ -424,11 +459,12 @@ describe('BannerRepository', () => {
         'banner-uuid-1',
         { placement: BannerPlacement.PROMO_TILE, sortOrder: 9 },
         BannerPlacement.PROMO_TILE,
+        LOADED_AT,
       );
 
       expect(prismaMock.banner.aggregate).not.toHaveBeenCalled();
-      expect(prismaMock.banner.update).toHaveBeenCalledWith({
-        where: { id: 'banner-uuid-1' },
+      expect(prismaMock.banner.updateMany).toHaveBeenCalledWith({
+        where: { id: 'banner-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { placement: BannerPlacement.PROMO_TILE, sortOrder: 9 },
       });
     });

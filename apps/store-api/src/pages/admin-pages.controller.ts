@@ -163,12 +163,23 @@ export class AdminPageController {
   @ApiOperation({ summary: 'Update a page (admin)' })
   @ApiParam({ name: 'id', description: 'Page UUID' })
   @ApiResponse({ status: 200, description: 'Page updated', type: PageResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Page not found' })
-  @ApiResponse({ status: 409, description: 'Slug is already taken' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Slug is already taken. Also error: STALE_WRITE — expectedUpdatedAt is no longer the ' +
+      'page’s `updatedAt`: a colleague saved or published it since the form loaded; nothing ' +
+      'was written (no redirect either), reload and retry (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(@Param('id') id: string, @Body() dto: UpdatePageDto): Promise<PageResponseEnvelope> {
-    const page = await this.pageService.update(id, dto);
+    const { expectedUpdatedAt, ...input } = dto;
+    const page = await this.pageService.update(id, input, expectedUpdatedAt);
 
     return { data: page };
   }

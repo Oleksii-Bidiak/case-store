@@ -144,9 +144,15 @@ export class BannerService {
   /**
    * Update a banner (admin). Only provided fields are written; publish fields are
    * resolved only when `status` is supplied. Revalidates the homepage whenever
-   * public visibility could have changed.
+   * public visibility could have changed. 409 STALE_WRITE when `expectedUpdatedAt` — the
+   * `updatedAt` the form loaded — is no longer the banner's (TASK-2537); nothing is
+   * written then, and a placement move does not happen either.
    */
-  async update(id: string, dto: UpdateBannerDto): Promise<BannerEntity> {
+  async update(
+    id: string,
+    dto: Omit<UpdateBannerDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<BannerEntity> {
     const banner = await this.bannerRepository.findById(id);
     if (!banner) {
       throw new NotFoundException('Banner not found');
@@ -199,8 +205,13 @@ export class BannerService {
     );
 
     const updated = targetPlacement
-      ? await this.bannerRepository.updateWithPlacementMove(id, input, targetPlacement)
-      : await this.bannerRepository.update(id, input);
+      ? await this.bannerRepository.updateWithPlacementMove(
+          id,
+          input,
+          targetPlacement,
+          expectedUpdatedAt,
+        )
+      : await this.bannerRepository.update(id, input, expectedUpdatedAt);
     const entity = BannerEntity.fromPrisma(updated);
     // Revalidate whenever public visibility could have changed: the banner is
     // live now, or it was live before (e.g. just unpublished or edited in place).

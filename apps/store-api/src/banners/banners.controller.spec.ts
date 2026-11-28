@@ -115,10 +115,17 @@ describe('Banner controllers', () => {
     it('update delegates to the service and wraps the result', async () => {
       serviceMock.update.mockResolvedValue(entity);
 
-      const result = await adminController.update('banner-uuid-1', { title: 'Renamed' });
+      const result = await adminController.update('banner-uuid-1', {
+        title: 'Renamed',
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
 
       expect(result).toEqual({ data: entity });
-      expect(serviceMock.update).toHaveBeenCalledWith('banner-uuid-1', { title: 'Renamed' });
+      expect(serviceMock.update).toHaveBeenCalledWith(
+        'banner-uuid-1',
+        { title: 'Renamed' },
+        '2026-01-01T00:00:00.000Z',
+      );
     });
 
     it('publish delegates to the service', async () => {

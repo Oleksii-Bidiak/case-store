@@ -1,4 +1,4 @@
-import { plainToInstance } from 'class-transformer';
+import { ClassConstructor, plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreatePickupPointDto, UpdatePickupPointDto } from './pickup-point-admin.dto';
 
@@ -8,10 +8,10 @@ import { CreatePickupPointDto, UpdatePickupPointDto } from './pickup-point-admin
  */
 const BASE = { name: 'Магазин', city: 'Київ', address: 'вул. Хрещатик, 1' };
 
-const cases = [
+const cases: [string, ClassConstructor<{ phone?: string | null }>][] = [
   ['CreatePickupPointDto', CreatePickupPointDto],
   ['UpdatePickupPointDto', UpdatePickupPointDto],
-] as const;
+];
 
 describe.each(cases)('%s phone', (_name, cls) => {
   const build = (phone: unknown) =>

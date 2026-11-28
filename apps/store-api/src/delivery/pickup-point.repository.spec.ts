@@ -7,6 +7,8 @@ import {
   PickupPointRepository,
 } from './pickup-point.repository';
 
+const UPDATED_AT = new Date('2026-01-01T00:00:00.000Z');
+
 const point = {
   id: '6f1c1f4e-6d8c-4c86-9d57-2a3f5f0c9a11',
   name: 'Магазин на Хрещатику',
@@ -22,6 +24,7 @@ const adminRow = (over: Record<string, unknown> = {}) => ({
   ...point,
   isActive: true,
   sortOrder: 0,
+  updatedAt: UPDATED_AT,
   _count: { orders: 0 },
   ...over,
 });
@@ -35,6 +38,7 @@ const pickupDelegate = {
   findMany: jest.fn(),
   findFirst: jest.fn(),
   findUnique: jest.fn(),
+  findUniqueOrThrow: jest.fn(),
   aggregate: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
@@ -115,6 +119,7 @@ describe('PickupPointRepository (TASK-643)', () => {
       ...PICKUP_POINT_SELECT,
       isActive: true,
       sortOrder: true,
+      updatedAt: true,
       _count: { select: { orders: true } },
     });
   });
@@ -134,8 +139,15 @@ describe('PickupPointRepository (TASK-643)', () => {
       });
       // The domain object carries a flat `ordersCount`, never Prisma's `_count`.
       expect(result).toEqual([
-        { ...point, isActive: true, sortOrder: 0, ordersCount: 3 },
-        { ...point, id: 'p2', isActive: false, sortOrder: 1, ordersCount: 0 },
+        { ...point, isActive: true, sortOrder: 0, ordersCount: 3, updatedAt: UPDATED_AT },
+        {
+          ...point,
+          id: 'p2',
+          isActive: false,
+          sortOrder: 1,
+          ordersCount: 0,
+          updatedAt: UPDATED_AT,
+        },
       ]);
       expect(result[0]).not.toHaveProperty('_count');
     });
@@ -150,6 +162,7 @@ describe('PickupPointRepository (TASK-643)', () => {
         isActive: false,
         sortOrder: 0,
         ordersCount: 0,
+        updatedAt: UPDATED_AT,
       });
       expect(prismaMock.pickupPoint.findUnique).toHaveBeenCalledWith({
         where: { id: point.id },
@@ -219,17 +232,34 @@ describe('PickupPointRepository (TASK-643)', () => {
   });
 
   describe('update', () => {
-    it('writes only the provided fields and returns the domain object', async () => {
-      prismaMock.pickupPoint.update.mockResolvedValue(adminRow({ isActive: false }));
+    /** TASK-2537: every edit echoes the `updatedAt` its list row loaded. */
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
-      const result = await repository.update(point.id, { isActive: false, phone: null });
+    it('writes only the provided fields, guarded by the loaded version, and returns the domain object', async () => {
+      prismaMock.pickupPoint.updateMany.mockResolvedValue({ count: 1 });
+      prismaMock.pickupPoint.findUniqueOrThrow.mockResolvedValue(adminRow({ isActive: false }));
 
-      expect(prismaMock.pickupPoint.update).toHaveBeenCalledWith({
-        where: { id: point.id },
+      const result = await repository.update(point.id, { isActive: false, phone: null }, LOADED_AT);
+
+      expect(prismaMock.pickupPoint.updateMany).toHaveBeenCalledWith({
+        where: { id: point.id, updatedAt: new Date(LOADED_AT) },
         data: { isActive: false, phone: null },
+      });
+      expect(prismaMock.pickupPoint.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { id: point.id },
         select: ADMIN_PICKUP_POINT_SELECT,
       });
       expect(result).toMatchObject({ isActive: false, ordersCount: 0 });
+    });
+
+    it('refuses a stale save with 409 STALE_WRITE (TASK-2537)', async () => {
+      prismaMock.pickupPoint.updateMany.mockResolvedValue({ count: 0 });
+      prismaMock.pickupPoint.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(
+        repository.update(point.id, { isActive: false }, LOADED_AT),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
+      expect(prismaMock.pickupPoint.findUniqueOrThrow).not.toHaveBeenCalled();
     });
   });
 

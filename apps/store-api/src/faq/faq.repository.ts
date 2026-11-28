@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { FaqItem, Prisma } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { ReorderTx, acquireAdvisoryLocks, lockKey, reorderBucket } from '../common/reorder';
 
@@ -179,11 +180,19 @@ export class FaqRepository {
 
   /**
    * Update a FAQ item's fields. Only provided fields are written.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the form (or the list row's
+   * show/hide toggle) loaded: the write goes through {@link guardedUpdate}, so of two
+   * tabs the later save is refused with 409 STALE_WRITE (404 for an item gone
+   * meanwhile). The re-read shares the transaction, so the echo carries the version THIS
+   * write produced.
    */
-  update(id: string, data: UpdateFaqItemInput): Promise<FaqItem> {
-    return this.prisma.faqItem.update({
-      where: { id },
-      data,
+  update(id: string, data: UpdateFaqItemInput, expectedUpdatedAt: string): Promise<FaqItem> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.faqItem, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('FAQ item not found'),
+      });
+      return tx.faqItem.findUniqueOrThrow({ where: { id } });
     });
   }
 

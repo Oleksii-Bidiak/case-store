@@ -6,6 +6,9 @@ import { FaqItemEntity } from './entities';
 import { RevalidationNotifier } from '../publishing';
 import { ReorderNotFoundError, ReorderStaleError } from '../common/reorder';
 
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 const mockFaq = {
   id: 'faq-uuid-1',
   question: 'Скільки коштує доставка?',
@@ -130,14 +133,18 @@ describe('FaqService', () => {
       repositoryMock.findById.mockResolvedValue(mockFaq);
       repositoryMock.update.mockResolvedValue({ ...mockFaq, isActive: false });
 
-      const result = await service.update('faq-uuid-1', { isActive: false });
+      const result = await service.update('faq-uuid-1', { isActive: false }, LOADED_AT);
 
-      expect(repositoryMock.update).toHaveBeenCalledWith('faq-uuid-1', {
-        question: undefined,
-        answer: undefined,
-        sortOrder: undefined,
-        isActive: false,
-      });
+      expect(repositoryMock.update).toHaveBeenCalledWith(
+        'faq-uuid-1',
+        {
+          question: undefined,
+          answer: undefined,
+          sortOrder: undefined,
+          isActive: false,
+        },
+        LOADED_AT,
+      );
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({ tags: ['faq'] });
       expect(result.isActive).toBe(false);
     });
@@ -145,7 +152,7 @@ describe('FaqService', () => {
     it('throws NotFoundException when the item is missing (no revalidate)', async () => {
       repositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.update('ghost', { question: 'X' })).rejects.toBeInstanceOf(
+      await expect(service.update('ghost', { question: 'X' }, LOADED_AT)).rejects.toBeInstanceOf(
         NotFoundException,
       );
       expect(repositoryMock.update).not.toHaveBeenCalled();

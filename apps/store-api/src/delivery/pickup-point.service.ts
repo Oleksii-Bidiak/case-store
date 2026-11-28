@@ -29,10 +29,19 @@ export class PickupPointService {
     return this.repository.create(input);
   }
 
-  /** @throws NotFoundException for an unknown id. */
-  async update(id: string, input: UpdatePickupPointInput): Promise<AdminPickupPoint> {
+  /**
+   * @throws NotFoundException for an unknown id.
+   * @throws StaleWriteException (409 STALE_WRITE) when `expectedUpdatedAt` — the
+   *   `updatedAt` the list loaded — is no longer the point's (TASK-2537); nothing is
+   *   written then.
+   */
+  async update(
+    id: string,
+    input: UpdatePickupPointInput,
+    expectedUpdatedAt: string,
+  ): Promise<AdminPickupPoint> {
     await this.requireExisting(id);
-    return this.repository.update(id, input);
+    return this.repository.update(id, input, expectedUpdatedAt);
   }
 
   /**

@@ -188,9 +188,15 @@ export class PageService {
 
   /**
    * Update a page (admin). Guards uniqueness whenever the page's address —
-   * slug or kind — changes.
+   * slug or kind — changes. 409 STALE_WRITE when `expectedUpdatedAt` — the `updatedAt`
+   * the form loaded — is no longer the page's (TASK-2537); nothing is written then, no
+   * redirect either.
    */
-  async update(id: string, dto: UpdatePageDto): Promise<PageEntity> {
+  async update(
+    id: string,
+    dto: Omit<UpdatePageDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<PageEntity> {
     const page = await this.pageRepository.findById(id);
     if (!page) {
       throw new NotFoundException('Page not found');
@@ -261,7 +267,7 @@ export class PageService {
     }
 
     try {
-      const updated = await this.pageRepository.update(id, input, slugRename);
+      const updated = await this.pageRepository.update(id, input, expectedUpdatedAt, slugRename);
       const entity = PageEntity.fromPrisma(updated);
       // Revalidate whenever public visibility could have changed: the page is
       // live now, or it was live before (e.g. just unpublished). The page's

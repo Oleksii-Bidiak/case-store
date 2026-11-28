@@ -11,9 +11,13 @@ import { UserRepository } from '../src/user/user.repository';
 import { PageRepository } from '../src/pages/pages.repository';
 import { ReorderNotFoundError, ReorderStaleError } from '../src/common/reorder';
 import { PrismaService } from '../src/prisma';
+import { StaleWriteException } from '../src/common/concurrency';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
 /**
  * E2E tests for the Pages module (TASK-153).
@@ -529,10 +533,44 @@ describe('Pages (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put(`/api/admin/pages/${publishedPage.id}`)
         .set('Authorization', `Bearer ${token}`)
-        .send({ title: 'Updated', content: '<p>new</p>' })
+        .send({ expectedUpdatedAt: LOADED_AT, title: 'Updated', content: '<p>new</p>' })
         .expect(200);
 
       expect(response.body.data).toMatchObject({ title: 'Updated', content: '<p>new</p>' });
+      expect(pageRepositoryMock.update).toHaveBeenCalledWith(
+        publishedPage.id,
+        expect.objectContaining({ title: 'Updated' }),
+        LOADED_AT,
+        undefined,
+      );
+    });
+
+    // TASK-2537: the token is required, and a stale one is a 409 the panel keys off.
+    it('PUT answers 400 naming expectedUpdatedAt when the form sends no token', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/pages/${publishedPage.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ title: 'Updated' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(pageRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    it('PUT answers 409 STALE_WRITE when the page changed since the form loaded', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+      pageRepositoryMock.findById.mockResolvedValue(publishedPage);
+      pageRepositoryMock.update.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/pages/${publishedPage.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT, title: 'Updated' })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
     });
 
     it('PATCH publish sets status = PUBLISHED', async () => {
@@ -590,7 +628,7 @@ describe('Pages (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/pages/missing')
         .set('Authorization', `Bearer ${token}`)
-        .send({ title: 'X' })
+        .send({ expectedUpdatedAt: LOADED_AT, title: 'X' })
         .expect(404);
     });
   });

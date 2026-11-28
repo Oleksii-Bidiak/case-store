@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { ReorderTx, acquireAdvisoryLocks, lockKey, reorderBucket } from '../common/reorder';
 
@@ -33,6 +34,7 @@ export const ADMIN_PICKUP_POINT_SELECT = {
   ...PICKUP_POINT_SELECT,
   isActive: true,
   sortOrder: true,
+  updatedAt: true,
   _count: { select: { orders: true } },
 } as const satisfies Prisma.PickupPointSelect;
 
@@ -46,6 +48,8 @@ export interface AdminPickupPoint extends PickupPoint {
   sortOrder: number;
   /** Orders that reference this point (and would lose the FK on delete). */
   ordersCount: number;
+  /** The version a save echoes back as `expectedUpdatedAt` (TASK-2537). */
+  updatedAt: Date;
 }
 
 /** Fields of a new point. `sortOrder` is never accepted — a new point is appended. */
@@ -168,14 +172,28 @@ export class PickupPointRepository {
     });
   }
 
-  /** Write only the provided fields. A vanished row surfaces as Prisma P2025 → 404. */
-  async update(id: string, input: UpdatePickupPointInput): Promise<AdminPickupPoint> {
-    const row = await this.prisma.pickupPoint.update({
-      where: { id },
-      data: input,
-      select: ADMIN_PICKUP_POINT_SELECT,
+  /**
+   * Write only the provided fields — only if the point still carries `expectedUpdatedAt`,
+   * the `updatedAt` the admin list loaded (TASK-2537): through {@link guardedUpdate}, so
+   * of two tabs the later save is refused with 409 STALE_WRITE (404 for a point gone
+   * meanwhile). The echo is re-read in the same transaction, so it carries the version
+   * THIS write produced.
+   */
+  update(
+    id: string,
+    input: UpdatePickupPointInput,
+    expectedUpdatedAt: string,
+  ): Promise<AdminPickupPoint> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.pickupPoint, { id, expectedUpdatedAt }, input, {
+        notFound: () => new NotFoundException('Pickup point not found'),
+      });
+      const row = await tx.pickupPoint.findUniqueOrThrow({
+        where: { id },
+        select: ADMIN_PICKUP_POINT_SELECT,
+      });
+      return toAdminPickupPoint(row);
     });
-    return toAdminPickupPoint(row);
   }
 
   /**

@@ -6,6 +6,7 @@ import { MAX_RICH_TEXT_CONTENT_LENGTH } from '../../common/sanitize';
 import { IsKeywordsField, IsOgImageField } from '../../common/validators';
 import { PublishFieldsDto } from '../../publishing';
 import { HUB_SLUGS } from '../hub-routes';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * DTO for updating a static page (admin-only).
@@ -103,4 +104,12 @@ export class UpdatePageDto extends PublishFieldsDto {
   @IsInt({ message: 'Sort order must be an integer' })
   @Min(0, { message: 'Sort order must be at least 0' })
   sortOrder?: number;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the page form loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

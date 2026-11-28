@@ -9,6 +9,9 @@ import { BannerEntity } from './entities';
 import { BannerErrorCode } from './banners.errors';
 import { RevalidationNotifier } from '../publishing';
 
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 const mockBanner = {
   id: 'banner-uuid-1',
   placement: BannerPlacement.HERO_SLIDE,
@@ -276,7 +279,9 @@ describe('BannerService', () => {
     it('throws NotFoundException when the banner is missing', async () => {
       bannerRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.update('missing', { title: 'x' })).rejects.toThrow(NotFoundException);
+      await expect(service.update('missing', { title: 'x' }, LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     // ─── placement moves re-append (TASK-580) ───────────────────────────────
@@ -293,15 +298,20 @@ describe('BannerService', () => {
         sortOrder: 3,
       });
 
-      const entity = await service.update('banner-uuid-1', {
-        placement: BannerPlacement.PROMO_TILE,
-      });
+      const entity = await service.update(
+        'banner-uuid-1',
+        {
+          placement: BannerPlacement.PROMO_TILE,
+        },
+        LOADED_AT,
+      );
 
       expect(bannerRepositoryMock.update).not.toHaveBeenCalled();
       expect(bannerRepositoryMock.updateWithPlacementMove).toHaveBeenCalledWith(
         'banner-uuid-1',
         expect.objectContaining({ placement: BannerPlacement.PROMO_TILE }),
         BannerPlacement.PROMO_TILE,
+        LOADED_AT,
       );
       expect(entity.placement).toBe(BannerPlacement.PROMO_TILE);
       // A live banner changing homepage section changes what the shopper sees.
@@ -312,10 +322,14 @@ describe('BannerService', () => {
       bannerRepositoryMock.findById.mockResolvedValue(mockBanner); // stored: HERO_SLIDE
       bannerRepositoryMock.update.mockResolvedValue(mockBanner);
 
-      await service.update('banner-uuid-1', {
-        title: 'Renamed',
-        placement: BannerPlacement.HERO_SLIDE,
-      });
+      await service.update(
+        'banner-uuid-1',
+        {
+          title: 'Renamed',
+          placement: BannerPlacement.HERO_SLIDE,
+        },
+        LOADED_AT,
+      );
 
       // The admin form always submits the select's current value; treating an unchanged
       // placement as a move would drop the banner to the bottom of its own list on every
@@ -328,7 +342,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.findById.mockResolvedValue(mockBanner);
       bannerRepositoryMock.update.mockResolvedValue(mockBanner);
 
-      await service.update('banner-uuid-1', { title: 'Renamed' });
+      await service.update('banner-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       expect(bannerRepositoryMock.updateWithPlacementMove).not.toHaveBeenCalled();
       expect(bannerRepositoryMock.update).toHaveBeenCalledTimes(1);
@@ -338,7 +352,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.findById.mockResolvedValue(mockBanner);
       bannerRepositoryMock.update.mockResolvedValue(mockBanner);
 
-      await service.update('banner-uuid-1', { title: 'Renamed' });
+      await service.update('banner-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       const passed = bannerRepositoryMock.update.mock.calls[0][1] as {
         status?: PublishStatus;
@@ -352,7 +366,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.findById.mockResolvedValue(mockBanner);
       bannerRepositoryMock.update.mockResolvedValue(mockBanner);
 
-      await service.update('banner-uuid-1', { title: 'Renamed' });
+      await service.update('banner-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({ tags: ['banners'], paths: ['/'] });
     });
@@ -361,7 +375,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.findById.mockResolvedValue(draftBanner);
       bannerRepositoryMock.update.mockResolvedValue(draftBanner);
 
-      await service.update('banner-uuid-2', { title: 'Renamed' });
+      await service.update('banner-uuid-2', { title: 'Renamed' }, LOADED_AT);
 
       expect(revalidationMock.revalidate).not.toHaveBeenCalled();
     });
@@ -370,7 +384,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.findById.mockResolvedValue(mockBanner);
       bannerRepositoryMock.update.mockResolvedValue(mockBanner);
 
-      await service.update('banner-uuid-1', { status: PublishStatus.PUBLISHED });
+      await service.update('banner-uuid-1', { status: PublishStatus.PUBLISHED }, LOADED_AT);
 
       const passed = bannerRepositoryMock.update.mock.calls[0][1] as {
         status?: PublishStatus;
@@ -386,10 +400,14 @@ describe('BannerService', () => {
       bannerRepositoryMock.update.mockResolvedValue(mockBanner);
       const until = new Date('2026-09-01T00:00:00.000Z').toISOString();
 
-      await service.update('banner-uuid-1', {
-        status: PublishStatus.PUBLISHED,
-        scheduledUntil: until,
-      });
+      await service.update(
+        'banner-uuid-1',
+        {
+          status: PublishStatus.PUBLISHED,
+          scheduledUntil: until,
+        },
+        LOADED_AT,
+      );
 
       const passed = bannerRepositoryMock.update.mock.calls[0][1] as {
         scheduledUntil?: Date | null;
@@ -404,7 +422,7 @@ describe('BannerService', () => {
       });
       bannerRepositoryMock.update.mockResolvedValue(mockBanner);
 
-      await service.update('banner-uuid-1', { status: PublishStatus.PUBLISHED });
+      await service.update('banner-uuid-1', { status: PublishStatus.PUBLISHED }, LOADED_AT);
 
       const passed = bannerRepositoryMock.update.mock.calls[0][1] as {
         scheduledUntil?: Date | null;
@@ -421,7 +439,7 @@ describe('BannerService', () => {
       });
       bannerRepositoryMock.update.mockResolvedValue(mockBanner);
 
-      await service.update('banner-uuid-1', { title: 'Renamed' });
+      await service.update('banner-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       const passed = bannerRepositoryMock.update.mock.calls[0][1] as {
         scheduledUntil?: Date | null;
@@ -601,7 +619,9 @@ describe('BannerService', () => {
       bannerRepositoryMock.findById.mockResolvedValue(promoDraft);
       bannerRepositoryMock.countByPlacementAndStatus.mockResolvedValue(5);
 
-      await expectLimitRefusal(service.update('promo-draft', { status: PublishStatus.PUBLISHED }));
+      await expectLimitRefusal(
+        service.update('promo-draft', { status: PublishStatus.PUBLISHED }, LOADED_AT),
+      );
 
       expect(bannerRepositoryMock.countByPlacementAndStatus).toHaveBeenCalledWith(
         BannerPlacement.PROMO_TILE,
@@ -616,7 +636,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.countByPlacementAndStatus.mockResolvedValue(5);
 
       await expectLimitRefusal(
-        service.update(mockBanner.id, { placement: BannerPlacement.PROMO_TILE }),
+        service.update(mockBanner.id, { placement: BannerPlacement.PROMO_TILE }, LOADED_AT),
       );
       expect(bannerRepositoryMock.updateWithPlacementMove).not.toHaveBeenCalled();
     });
@@ -626,11 +646,15 @@ describe('BannerService', () => {
       bannerRepositoryMock.countByPlacementAndStatus.mockResolvedValue(6);
       bannerRepositoryMock.update.mockResolvedValue(promoLive);
 
-      await service.update('promo-live', {
-        title: 'Renamed',
-        placement: BannerPlacement.PROMO_TILE,
-        status: PublishStatus.PUBLISHED,
-      });
+      await service.update(
+        'promo-live',
+        {
+          title: 'Renamed',
+          placement: BannerPlacement.PROMO_TILE,
+          status: PublishStatus.PUBLISHED,
+        },
+        LOADED_AT,
+      );
 
       expect(bannerRepositoryMock.countByPlacementAndStatus).not.toHaveBeenCalled();
       expect(bannerRepositoryMock.update).toHaveBeenCalledTimes(1);
@@ -652,7 +676,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.countByPlacementAndStatus.mockResolvedValue(6);
       bannerRepositoryMock.update.mockResolvedValue(promoDraft);
 
-      await service.update('promo-live', { status: PublishStatus.DRAFT });
+      await service.update('promo-live', { status: PublishStatus.DRAFT }, LOADED_AT);
 
       expect(bannerRepositoryMock.update).toHaveBeenCalledTimes(1);
     });

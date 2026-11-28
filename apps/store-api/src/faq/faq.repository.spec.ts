@@ -20,6 +20,8 @@ const mockFaq = {
  */
 const faqDelegate = {
   findUnique: jest.fn(),
+  findUniqueOrThrow: jest.fn(),
+  findFirst: jest.fn(),
   findMany: jest.fn(),
   count: jest.fn(),
   aggregate: jest.fn(),
@@ -233,16 +235,29 @@ describe('FaqRepository', () => {
   });
 
   describe('update', () => {
-    it('writes only the provided fields', async () => {
-      prismaMock.faqItem.update.mockResolvedValue({ ...mockFaq, sortOrder: 3 });
+    /** TASK-2537: every edit echoes the `updatedAt` its form loaded. */
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
-      const result = await repository.update('faq-uuid-1', { sortOrder: 3 });
+    it('writes only the provided fields, guarded by the loaded version', async () => {
+      faqDelegate.updateMany.mockResolvedValue({ count: 1 });
+      faqDelegate.findUniqueOrThrow.mockResolvedValue({ ...mockFaq, sortOrder: 3 });
+
+      const result = await repository.update('faq-uuid-1', { sortOrder: 3 }, LOADED_AT);
 
       expect(result.sortOrder).toBe(3);
-      expect(prismaMock.faqItem.update).toHaveBeenCalledWith({
-        where: { id: 'faq-uuid-1' },
+      expect(faqDelegate.updateMany).toHaveBeenCalledWith({
+        where: { id: 'faq-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { sortOrder: 3 },
       });
+    });
+
+    it('refuses a stale save with 409 STALE_WRITE (TASK-2537)', async () => {
+      faqDelegate.updateMany.mockResolvedValue({ count: 0 });
+      faqDelegate.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(
+        repository.update('faq-uuid-1', { isActive: false }, LOADED_AT),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
     });
   });
 

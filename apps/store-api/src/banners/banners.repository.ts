@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Banner, BannerPlacement, Prisma, PublishStatus } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import type { PublishablePort, RevalidateTarget } from '../publishing';
 import { ReorderTx, acquireAdvisoryLocks, lockKey, reorderBucket } from '../common/reorder';
@@ -10,6 +11,9 @@ import { ReorderTx, acquireAdvisoryLocks, lockKey, reorderBucket } from '../comm
  * resource's bucket of the same name.
  */
 const LOCK_RESOURCE = 'banners';
+
+/** The 404 a guarded edit answers for a banner deleted while its form was open. */
+const bannerNotFound = (): Error => new NotFoundException('Banner not found');
 
 /** Page size used when the admin asks for a page but names no `limit` (TASK-357). */
 const DEFAULT_ADMIN_PAGE_SIZE = 20;
@@ -287,11 +291,16 @@ export class BannerRepository implements PublishablePort {
    * Valid only while the row STAYS in its placement. A `placement` that differs from the
    * stored one must go through {@link updateWithPlacementMove} instead — see its docblock
    * for the duplicate-slot failure this plain write causes. The service makes that call.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the banner form loaded: the write
+   * goes through {@link guardedUpdate}, so of two tabs the later save is refused with 409
+   * STALE_WRITE (404 for a banner gone meanwhile). The re-read shares the transaction, so
+   * the echo carries the version THIS write produced.
    */
-  update(id: string, data: UpdateBannerInput): Promise<Banner> {
-    return this.prisma.banner.update({
-      where: { id },
-      data,
+  update(id: string, data: UpdateBannerInput, expectedUpdatedAt: string): Promise<Banner> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.banner, { id, expectedUpdatedAt }, data, { notFound: bannerNotFound });
+      return tx.banner.findUniqueOrThrow({ where: { id } });
     });
   }
 
@@ -316,21 +325,29 @@ export class BannerRepository implements PublishablePort {
    * second lock in the same transaction to fix nothing.
    *
    * An EXPLICIT `data.sortOrder` still wins, same as in `create` — the append is the default.
+   *
+   * TASK-2537: guarded by `expectedUpdatedAt` exactly as {@link update} is — a stale form
+   * neither moves the banner nor writes its fields. The placement lock comes first, as
+   * in `create`, so the guard is still the first row write of the transaction.
    */
   updateWithPlacementMove(
     id: string,
     data: UpdateBannerInput,
     placement: BannerPlacement,
+    expectedUpdatedAt: string,
   ): Promise<Banner> {
     return this.prisma.$transaction(async (tx) => {
       await acquireAdvisoryLocks(tx, [placementLockKey(placement)]);
 
       const sortOrder = data.sortOrder ?? (await this.nextSortOrder(tx, placement));
 
-      return tx.banner.update({
-        where: { id },
-        data: { ...data, placement, sortOrder },
-      });
+      await guardedUpdate(
+        tx.banner,
+        { id, expectedUpdatedAt },
+        { ...data, placement, sortOrder },
+        { notFound: bannerNotFound },
+      );
+      return tx.banner.findUniqueOrThrow({ where: { id } });
     });
   }
 

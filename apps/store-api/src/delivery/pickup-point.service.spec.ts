@@ -4,6 +4,9 @@ import { ReorderStaleError } from '../common/reorder';
 import { PickupPointRepository, type AdminPickupPoint } from './pickup-point.repository';
 import { PickupPointService } from './pickup-point.service';
 
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 const point: AdminPickupPoint = {
   id: '6f1c1f4e-6d8c-4c86-9d57-2a3f5f0c9a11',
   name: 'Магазин на Хрещатику',
@@ -15,6 +18,7 @@ const point: AdminPickupPoint = {
   isActive: true,
   sortOrder: 0,
   ordersCount: 2,
+  updatedAt: new Date(LOADED_AT),
 };
 
 const repositoryMock = {
@@ -57,16 +61,18 @@ describe('PickupPointService (TASK-645)', () => {
       repositoryMock.findById.mockResolvedValue(point);
       repositoryMock.update.mockResolvedValue({ ...point, isActive: false });
 
-      await expect(service.update(point.id, { isActive: false })).resolves.toMatchObject({
-        isActive: false,
-      });
-      expect(repositoryMock.update).toHaveBeenCalledWith(point.id, { isActive: false });
+      await expect(service.update(point.id, { isActive: false }, LOADED_AT)).resolves.toMatchObject(
+        {
+          isActive: false,
+        },
+      );
+      expect(repositoryMock.update).toHaveBeenCalledWith(point.id, { isActive: false }, LOADED_AT);
     });
 
     it('answers 404 for an unknown id and writes nothing', async () => {
       repositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.update('missing', { name: 'x' })).rejects.toBeInstanceOf(
+      await expect(service.update('missing', { name: 'x' }, LOADED_AT)).rejects.toBeInstanceOf(
         NotFoundException,
       );
       expect(repositoryMock.update).not.toHaveBeenCalled();

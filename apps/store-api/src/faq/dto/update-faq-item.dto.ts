@@ -1,5 +1,6 @@
 import { IsString, IsOptional, IsBoolean, IsInt, Min, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * DTO for updating an existing FAQ item (admin-only).
@@ -42,4 +43,12 @@ export class UpdateFaqItemDto {
   @IsOptional()
   @IsBoolean({ message: 'isActive must be true or false' })
   isActive?: boolean;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the FAQ form (or the list row's show/hide toggle) loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

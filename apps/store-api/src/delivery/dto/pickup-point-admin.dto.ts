@@ -4,6 +4,7 @@ import { IsBoolean, IsNotEmpty, IsString, IsUrl, MaxLength, ValidateIf } from 'c
 import { ReorderFlatDto } from '../../common/dto';
 import { IsInternationalPhone } from '../../common/validators';
 import { PickupPointPublicDto } from './delivery-methods.dto';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * Admin payloads and responses for the pickup-point CRUD (TASK-645).
@@ -187,6 +188,14 @@ export class UpdatePickupPointDto {
   @Transform(rawValue)
   @IsBoolean({ message: 'isActive must be true or false' })
   isActive?: boolean;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the pickup-point list row loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }
 
 /**
@@ -211,6 +220,17 @@ export class AdminPickupPointDto extends PickupPointPublicDto {
     example: 3,
   })
   ordersCount!: number;
+
+  @ApiProperty({
+    description:
+      'Last change to the point. Send it back as `expectedUpdatedAt` to ' +
+      '`PUT /admin/pickup-points/:id`; if the point changed since, that save is refused ' +
+      'with 409 STALE_WRITE (TASK-2537)',
+    example: '2026-11-28T10:15:30.123Z',
+    format: 'date-time',
+    type: String,
+  })
+  updatedAt!: Date;
 }
 
 /**

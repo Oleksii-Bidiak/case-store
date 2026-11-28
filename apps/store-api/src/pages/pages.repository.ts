@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Page, PageKind, Prisma, PublishStatus, SlugRedirectEntity } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { SlugRedirectRepository } from '../slug-redirect';
 import type { PublishablePort, RevalidateTarget } from '../publishing';
@@ -370,13 +371,22 @@ export class PageRepository implements PublishablePort {
    * When `slugRename` is present (a publicly-visible page's address — slug or kind — is changing —
    * gated by the service, plan 147 §Design Decision 3), the update and the
    * slug-redirect chain-collapse write commit in ONE transaction so the ledger
-   * can never drift from the page's actual slug. When absent, the behavior is
-   * byte-for-byte the pre-TASK-285 single-statement update (no transaction on
-   * the hot, no-rename path).
+   * can never drift from the page's actual slug.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the page form loaded: the row
+   * write goes through {@link guardedUpdate} — the first write of the transaction, so a
+   * stale save is refused with 409 STALE_WRITE before any redirect is recorded (404 for
+   * a page gone meanwhile). The re-read shares the transaction, so the echo carries the
+   * version THIS write produced.
    */
-  update(id: string, data: UpdatePageInput, slugRename?: SlugRenameInput): Promise<Page> {
+  update(
+    id: string,
+    data: UpdatePageInput,
+    expectedUpdatedAt: string,
+    slugRename?: SlugRenameInput,
+  ): Promise<Page> {
     const { status, ...rest } = data;
-    const updateData: Prisma.PageUpdateInput = {
+    const updateData: Prisma.PageUpdateManyMutationInput = {
       ...rest,
       ...(status !== undefined && {
         status,
@@ -384,19 +394,19 @@ export class PageRepository implements PublishablePort {
       }),
     };
 
-    if (!slugRename) {
-      return this.prisma.page.update({ where: { id }, data: updateData });
-    }
-
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.page.update({ where: { id }, data: updateData });
-      await this.slugRedirectRepository.recordRename(
-        tx,
-        SlugRedirectEntity.PAGE,
-        { scope: slugRename.from.kind, slug: slugRename.from.slug },
-        { scope: slugRename.to.kind, slug: slugRename.to.slug },
-      );
-      return updated;
+      await guardedUpdate(tx.page, { id, expectedUpdatedAt }, updateData, {
+        notFound: () => new NotFoundException('Page not found'),
+      });
+      if (slugRename) {
+        await this.slugRedirectRepository.recordRename(
+          tx,
+          SlugRedirectEntity.PAGE,
+          { scope: slugRename.from.kind, slug: slugRename.from.slug },
+          { scope: slugRename.to.kind, slug: slugRename.to.slug },
+        );
+      }
+      return tx.page.findUniqueOrThrow({ where: { id } });
     });
   }
 
