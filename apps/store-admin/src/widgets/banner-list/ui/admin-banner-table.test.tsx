@@ -30,6 +30,7 @@ import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { formatDate, formatDateTime } from "@/shared/lib";
 import { resetReorderLock } from "@/shared/lib/reorder-lock";
+import { toast } from "@/shared/ui/toast";
 import { AdminBannerTable } from "./admin-banner-table";
 
 // useSearchParams is unavailable under jsdom — mock the URL state. `mockSearchParams`
@@ -461,7 +462,41 @@ describe("AdminBannerTable — row actions (TASK-1073)", () => {
       screen.getByRole("menuitem", { name: d.moveTo(d.placements.PROMO_TILE) }),
     );
 
-    await waitFor(() => expect(bodies).toEqual([{ placement: "PROMO_TILE" }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { placement: "PROMO_TILE", expectedUpdatedAt: hero().updatedAt },
+      ]),
+    );
+  });
+
+  // TASK-2537: a move holds no draft — a colleague's save in between is a
+  // toast and a re-read list.
+  it("a stale «Перенести в» says so and re-reads the list", async () => {
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    let lists = 0;
+    server.use(
+      http.get("*/api/admin/banners", () => {
+        lists += 1;
+        return HttpResponse.json({ data: [hero()] });
+      }),
+      http.put("*/api/admin/banners/:id", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderTable();
+
+    await openRowMenu("Аксесуари");
+    const before = lists;
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: d.moveTo(d.placements.PROMO_TILE) }),
+    );
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith(d.toastMoveStale));
+    await waitFor(() => expect(lists).toBeGreaterThan(before));
+    error.mockRestore();
   });
 
   it("«Видалити…» asks in an AlertDialog; cancelling deletes nothing", async () => {

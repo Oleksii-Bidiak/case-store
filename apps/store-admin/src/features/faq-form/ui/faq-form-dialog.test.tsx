@@ -15,7 +15,14 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import type { FaqItemEntity } from "@/entities/faq";
+import { toast } from "@/shared/ui/toast";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { FaqFormDialog } from "./faq-form-dialog";
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  usePathname: () => "/faq",
+}));
 
 jest.mock("@/shared/ui/toast", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -166,6 +173,7 @@ describe("FaqFormDialog — edit (ЧП4)", () => {
         question: ITEM.question,
         answer: ITEM.answer,
         isActive: false,
+        expectedUpdatedAt: ITEM.updatedAt,
       }),
     );
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
@@ -208,5 +216,142 @@ describe("FaqFormDialog — edit (ЧП4)", () => {
     });
     await userEvent.click(close);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("FaqFormDialog — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const c = dict.canon;
+  const FRESH_AT = "2026-01-02T12:00:00.000Z";
+
+  beforeEach(() => (toast.error as jest.Mock).mockClear());
+
+  /**
+   * The list's row stays the one the dialog opened with (`ITEM`); the server
+   * moved on. GET serves `served.current`; a PUT with an old token is a 409.
+   */
+  function enforcingServer() {
+    const served = { current: ITEM };
+    const puts: Record<string, unknown>[] = [];
+    server.use(
+      http.get(`*/api/admin/faq/${ITEM.id}`, () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+      http.put(`*/api/admin/faq/${ITEM.id}`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (body.expectedUpdatedAt !== served.current.updatedAt) {
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        served.current = {
+          ...served.current,
+          ...body,
+          updatedAt: "2026-01-03T00:00:00.000Z",
+        } as FaqItemEntity;
+        return HttpResponse.json({ data: served.current });
+      }),
+    );
+    return {
+      puts,
+      // The colleague hid the question in another tab.
+      colleague: () => {
+        served.current = { ...ITEM, isActive: false, updatedAt: FRESH_AT };
+      },
+    };
+  }
+
+  function renderGuarded() {
+    const onOpenChange = jest.fn();
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <FaqFormDialog open onOpenChange={onOpenChange} item={ITEM} />
+      </UnsavedChangesProvider>,
+    );
+    return onOpenChange;
+  }
+
+  const activeSwitch = () => screen.getByRole("switch", { name: f.isActive });
+
+  async function typeAndSave(user: ReturnType<typeof userEvent.setup>) {
+    await waitFor(() => expect(questionField()).toHaveValue(ITEM.question));
+    await user.type(questionField(), " Україною");
+    await user.click(screen.getByRole("button", { name: f.submit }));
+  }
+
+  it("shows the panel in the dialog, keeps what was typed, and stays open", async () => {
+    const user = userEvent.setup();
+    const { puts, colleague } = enforcingServer();
+    const onOpenChange = renderGuarded();
+    colleague();
+    await typeAndSave(user);
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(puts[0]).toMatchObject({ expectedUpdatedAt: ITEM.updatedAt });
+    expect(questionField()).toHaveValue(`${ITEM.question} Україною`);
+    expect(screen.getByRole("button", { name: f.submit })).toBeDisabled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it("«Перечитати» drops the draft and shows the colleague's version", async () => {
+    const user = userEvent.setup();
+    const { colleague } = enforcingServer();
+    renderGuarded();
+    colleague();
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(questionField()).toHaveValue(ITEM.question));
+    expect(activeSwitch()).not.toBeChecked();
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the draft against the fresh version, with the colleague's untouched switch", async () => {
+    const user = userEvent.setup();
+    const { puts, colleague } = enforcingServer();
+    const onOpenChange = renderGuarded();
+    colleague();
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(activeSwitch()).not.toBeChecked());
+    expect(questionField()).toHaveValue(`${ITEM.question} Україною`);
+
+    await user.click(screen.getByRole("button", { name: f.submit }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(puts[1]).toMatchObject({
+      expectedUpdatedAt: FRESH_AT,
+      question: `${ITEM.question} Україною`,
+      isActive: false,
+    });
+  });
+
+  it("closing with an unsaved edit asks first; a clean dialog closes at once", async () => {
+    const user = userEvent.setup();
+    enforcingServer();
+    const onOpenChange = renderGuarded();
+
+    await user.click(screen.getByRole("button", { name: dict.common.cancel }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    onOpenChange.mockClear();
+
+    await waitFor(() => expect(questionField()).toHaveValue(ITEM.question));
+    await user.type(questionField(), " Україною");
+    await user.click(screen.getByRole("button", { name: dict.common.cancel }));
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: c.unsavedLeaveConfirm }),
+    );
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 });

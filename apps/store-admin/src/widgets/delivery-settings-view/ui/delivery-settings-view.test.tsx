@@ -60,6 +60,7 @@ function point(id: string, isActive: boolean) {
     isActive,
     sortOrder: 0,
     ordersCount: 0,
+    updatedAt: "2026-06-01T09:00:00.000Z",
   };
 }
 

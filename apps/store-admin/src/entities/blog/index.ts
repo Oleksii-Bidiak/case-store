@@ -24,6 +24,11 @@ export {
   getAdminBlogControllerFindCategoryQueryKey,
 } from "@/shared/api";
 
+export {
+  fetchFreshBlogCategory,
+  fetchFreshBlogPost,
+} from "./lib/fetch-fresh-blog";
+
 export type {
   BlogPostEntity,
   BlogCategoryEntity,

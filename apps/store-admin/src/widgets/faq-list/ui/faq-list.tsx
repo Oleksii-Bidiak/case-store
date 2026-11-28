@@ -73,6 +73,7 @@ import {
   type RowActionItem,
   type SortableTreeRowRenderProps,
 } from "@/shared/ui";
+import { isStaleWriteError } from "@/shared/lib";
 import { cn } from "@/shared/lib/utils";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { useMediaQuery } from "@/shared/lib/use-media-query";
@@ -233,15 +234,28 @@ function AdminFaqGrid({ dialog }: AdminFaqTableProps) {
       queryKey: getAdminFaqControllerFindAllQueryKey(),
     });
 
+  // TASK-2537: the show/hide goes through the guarded PUT with the row's
+  // `updatedAt`. A colleague's save in between is a 409 — a toggle holds no
+  // draft, so no panel: re-read the list and say so.
   const handleToggle = (item: FaqItemEntity) => {
     update.mutate(
-      { id: item.id, data: { isActive: !item.isActive } },
+      {
+        id: item.id,
+        data: { isActive: !item.isActive, expectedUpdatedAt: item.updatedAt },
+      },
       {
         onSuccess: () => {
           void invalidateList();
           toast.success(item.isActive ? d.toastDeactivated : d.toastActivated);
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(d.toastStatusStale);
+            return;
+          }
+          toast.error(d.toastStatusFailed);
+        },
       },
     );
   };

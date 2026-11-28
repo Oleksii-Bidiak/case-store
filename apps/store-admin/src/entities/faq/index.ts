@@ -13,6 +13,8 @@ export {
   getAdminFaqControllerFindByIdQueryKey,
 } from "@/shared/api";
 
+export { fetchFreshFaqItem } from "./lib/fetch-fresh-faq";
+
 export type {
   FaqItemEntity,
   CreateFaqItemDto,

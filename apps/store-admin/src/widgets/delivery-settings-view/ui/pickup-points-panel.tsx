@@ -41,6 +41,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "@/shared/ui/toast";
+import { isStaleWriteError } from "@/shared/lib";
 import {
   getListAdminPickupPointsQueryKey,
   useDeletePickupPoint,
@@ -161,15 +162,24 @@ function PickupPointsGrid() {
       queryKey: getListAdminPickupPointsQueryKey(),
     });
 
+  // TASK-2537: the row's `updatedAt`. A colleague's save in between is a 409 —
+  // a toggle holds no draft, so no panel: re-read the list and say so.
   const setActive = (point: AdminPickupPointDto, isActive: boolean) => {
     update.mutate(
-      { id: point.id, data: { isActive } },
+      { id: point.id, data: { isActive, expectedUpdatedAt: point.updatedAt } },
       {
         onSuccess: () => {
           void invalidateList();
           toast.success(isActive ? t.toastActivated : t.toastDeactivated);
         },
-        onError: () => toast.error(t.toastStatusFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(t.toastStatusStale);
+            return;
+          }
+          toast.error(t.toastStatusFailed);
+        },
       },
     );
   };

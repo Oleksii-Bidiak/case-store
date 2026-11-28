@@ -3062,6 +3062,8 @@ export const dict = {
     deleteDescription:
       "Цю дію не можна скасувати. Якщо банер ще знадобиться — краще «Зняти з публікації».",
     deleteConfirmLabel: "Видалити банер",
+    // TASK-2537: «Перенести в» refused as stale (409 STALE_WRITE).
+    toastMoveStale: "Банер щойно змінив інший співробітник — список оновлено",
   },
 
   bannerForm: {
@@ -3756,6 +3758,9 @@ export const dict = {
       `«${question}» зникне зі сторінки /info. Цю дію не можна скасувати — якщо запитання ще знадобиться, краще «Приховати».`,
     deleteAction: "Видалити запитання",
     notFound: "Запитання не знайдено — можливо, його вже видалили.",
+    // TASK-2537: «Показати» / «Приховати» refused as stale (409 STALE_WRITE).
+    toastStatusStale:
+      "Запитання щойно змінив інший співробітник — список оновлено",
   },
 
   faqForm: {
@@ -8415,6 +8420,8 @@ export const dict = {
     // TASK-1979: the point's map link in the list.
     mapLink: "Відкрити на карті ↗",
     mapLinkAria: (name: string) => `Відкрити «${name}» на карті (нова вкладка)`,
+    // TASK-2537: «Увімкнути» / «Вимкнути» refused as stale (409 STALE_WRITE).
+    toastStatusStale: "Точку щойно змінив інший співробітник — список оновлено",
   },
 
   // Діалог точки самовивозу (TASK-645; макет ДН-1.4 / ДН-1.5).

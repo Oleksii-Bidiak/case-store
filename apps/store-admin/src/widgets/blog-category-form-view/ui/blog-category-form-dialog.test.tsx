@@ -9,6 +9,7 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { PERM } from "@/entities/permission";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { BlogCategoryFormDialog } from "./blog-category-form-dialog";
 
 const c = dict.blogCategories;
@@ -109,7 +110,13 @@ describe("BlogCategoryFormDialog (КБ4 — the form over the list)", () => {
     );
 
     await waitFor(() =>
-      expect(bodies).toEqual([{ name: "Огляди", slug: "reviews" }]),
+      expect(bodies).toEqual([
+        {
+          name: "Огляди",
+          slug: "reviews",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ]),
     );
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith(c.toastUpdated),
@@ -172,5 +179,140 @@ describe("BlogCategoryFormDialog (КБ4 — the form over the list)", () => {
     renderWithProviders(<BlogCategoryFormDialog />);
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("BlogCategoryFormDialog — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const k = dict.canon;
+  const FRESH_AT = "2026-01-02T12:00:00.000Z";
+
+  /** GET serves `served.current`; a PUT with an old token is a 409. */
+  function enforcingServer() {
+    const served = { current: category };
+    const puts: Record<string, unknown>[] = [];
+    server.use(
+      http.get(`*/api/admin/blog/categories/${ID}`, () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+      http.put(`*/api/admin/blog/categories/${ID}`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (body.expectedUpdatedAt !== served.current.updatedAt) {
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({ data: served.current });
+      }),
+    );
+    return {
+      puts,
+      // The colleague renamed the filter address in another tab.
+      colleague: () => {
+        served.current = { ...category, slug: "news", updatedAt: FRESH_AT };
+      },
+    };
+  }
+
+  function renderGuarded() {
+    mockSearchParams = new URLSearchParams(`edit=${ID}`);
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <BlogCategoryFormDialog />
+      </UnsavedChangesProvider>,
+      { auth: WRITER },
+    );
+  }
+
+  const nameField = () => screen.getByRole("textbox", { name: f.name });
+  const slugField = () => screen.getByLabelText(f.slug);
+
+  async function typeAndSave(
+    user: ReturnType<typeof userEvent.setup>,
+    colleague: () => void,
+  ) {
+    await waitFor(() => expect(slugField()).toHaveValue("reviews"));
+    colleague();
+    await user.type(nameField(), " техніки");
+    await user.click(screen.getByRole("button", { name: f.submit }));
+  }
+
+  it("shows the panel in the dialog and keeps what was typed", async () => {
+    const user = userEvent.setup();
+    const { puts, colleague } = enforcingServer();
+    renderGuarded();
+    await typeAndSave(user, colleague);
+
+    expect(await screen.findByText(k.staleWriteTitle)).toBeInTheDocument();
+    expect(puts[0]).toMatchObject({ expectedUpdatedAt: category.updatedAt });
+    expect(nameField()).toHaveValue("Огляди техніки");
+    expect(screen.getByRole("button", { name: f.submit })).toBeDisabled();
+    expect(toastError).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("«Перечитати» drops the draft and shows the colleague's version", async () => {
+    const user = userEvent.setup();
+    const { colleague } = enforcingServer();
+    renderGuarded();
+    await typeAndSave(user, colleague);
+    await user.click(
+      await screen.findByRole("button", { name: k.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(nameField()).toHaveValue("Огляди"));
+    expect(slugField()).toHaveValue("news");
+    expect(screen.queryByText(k.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the draft against the fresh version, with the colleague's untouched slug", async () => {
+    const user = userEvent.setup();
+    const { puts, colleague } = enforcingServer();
+    renderGuarded();
+    await typeAndSave(user, colleague);
+    await user.click(
+      await screen.findByRole("button", { name: k.staleWriteKeepMine }),
+    );
+    await waitFor(() => expect(slugField()).toHaveValue("news"));
+    expect(nameField()).toHaveValue("Огляди техніки");
+
+    await user.click(screen.getByRole("button", { name: f.submit }));
+
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith(c.toastUpdated),
+    );
+    expect(puts[1]).toEqual({
+      name: "Огляди техніки",
+      slug: "news",
+      expectedUpdatedAt: FRESH_AT,
+    });
+  });
+
+  it("closing with an unsaved edit asks first", async () => {
+    const user = userEvent.setup();
+    enforcingServer();
+    renderGuarded();
+
+    await waitFor(() => expect(slugField()).toHaveValue("reviews"));
+    await user.type(nameField(), " техніки");
+    await user.click(screen.getByRole("button", { name: dict.common.cancel }));
+    expect(await screen.findByText(k.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(mockReplace).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: k.unsavedLeaveConfirm }),
+    );
+    await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+  });
+
+  it("a clean dialog closes without asking", async () => {
+    const user = userEvent.setup();
+    enforcingServer();
+    renderGuarded();
+
+    await waitFor(() => expect(slugField()).toHaveValue("reviews"));
+    await user.click(screen.getByRole("button", { name: dict.common.cancel }));
+    expect(mockReplace).toHaveBeenCalled();
+    expect(screen.queryByText(k.unsavedLeaveTitle)).not.toBeInTheDocument();
   });
 });

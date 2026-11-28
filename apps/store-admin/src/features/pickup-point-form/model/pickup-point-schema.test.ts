@@ -110,6 +110,7 @@ describe("pickupPointFormToDto / mapPickupPointToForm", () => {
         isActive: true,
         sortOrder: 0,
         ordersCount: 4,
+        updatedAt: "2026-06-01T09:00:00.000Z",
       }),
     ).toEqual({
       name: "Склад",

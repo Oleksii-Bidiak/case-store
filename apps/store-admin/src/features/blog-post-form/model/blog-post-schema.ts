@@ -223,9 +223,15 @@ export function blogPostFormValuesToCreateDto(
   };
 }
 
+/**
+ * The update payload without its lock token: the page adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type BlogPostUpdateFields = Omit<UpdateBlogPostDto, "expectedUpdatedAt">;
+
 /** Update payload mirrors the create mapper — all DTO fields are optional. */
 export function blogPostFormValuesToUpdateDto(
   values: BlogPostFormValues,
-): UpdateBlogPostDto {
+): BlogPostUpdateFields {
   return blogPostFormValuesToCreateDto(values);
 }

@@ -36,6 +36,8 @@ export {
   useReorderPickupPoints,
 } from "@/shared/api/generated/delivery/delivery";
 
+// TASK-2537: one pickup point past the cache (there is no GET by id).
+export { fetchFreshPickupPoint } from "./model/fetch-fresh-pickup-point";
 // TASK-1984: `AddressDto`'s length limits, mirrored by both address forms.
 export { ADDRESS_LIMITS } from "./model/address-limits";
 // TASK-1973: the pickup point cards of the phone order and the delivery edit.

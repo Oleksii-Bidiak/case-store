@@ -22,6 +22,7 @@ import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { PERM } from "@/entities/permission";
 import { dict, STOREFRONT_URL } from "@/shared/config";
 import { resetReorderLock } from "@/shared/lib/reorder-lock";
+import { toast } from "@/shared/ui/toast";
 import { AdminFaqTable } from "./faq-list";
 
 const mockReplace = jest.fn();
@@ -286,7 +287,13 @@ describe("AdminFaqTable — «⋯» (ЧП1, ЧП6)", () => {
       within(menu).getByRole("menuitem", { name: d.deactivate }),
     );
     await waitFor(() =>
-      expect(sent).toContainEqual({ id: A, body: { isActive: false } }),
+      expect(sent).toContainEqual({
+        id: A,
+        body: {
+          isActive: false,
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      }),
     );
 
     menu = await openRowMenu(B);
@@ -294,8 +301,43 @@ describe("AdminFaqTable — «⋯» (ЧП1, ЧП6)", () => {
       within(menu).getByRole("menuitem", { name: d.activate }),
     );
     await waitFor(() =>
-      expect(sent).toContainEqual({ id: B, body: { isActive: true } }),
+      expect(sent).toContainEqual({
+        id: B,
+        body: { isActive: true, expectedUpdatedAt: "2026-01-01T00:00:00.000Z" },
+      }),
     );
+  });
+
+  // TASK-2537: a toggle holds no draft — a colleague's save in between is a
+  // toast and a re-read list, never a silent overwrite.
+  it("a stale «Приховати» says so and re-reads the list", async () => {
+    mockReorder();
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    let lists = 0;
+    server.use(
+      http.get("*/api/admin/faq", () => {
+        lists += 1;
+        return HttpResponse.json(listResponse());
+      }),
+      http.put("*/api/admin/faq/:id", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    await renderGrid();
+    const before = lists;
+
+    const menu = await openRowMenu(A);
+    await userEvent.click(
+      within(menu).getByRole("menuitem", { name: d.deactivate }),
+    );
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith(d.toastStatusStale));
+    await waitFor(() => expect(lists).toBeGreaterThan(before));
+    expect(error).not.toHaveBeenCalledWith(d.toastStatusFailed);
+    error.mockRestore();
   });
 
   it("«Видалити…» asks in an AlertDialog that advises «Приховати», then deletes", async () => {

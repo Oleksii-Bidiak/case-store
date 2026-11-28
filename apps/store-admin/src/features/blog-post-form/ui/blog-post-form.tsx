@@ -3,6 +3,7 @@
 import {
   useEffect,
   useImperativeHandle,
+  useRef,
   type ReactNode,
   type Ref,
 } from "react";
@@ -45,6 +46,10 @@ import { useSeoSettingsControllerGetSettings } from "@/entities/seo-settings";
 import { slugify } from "@/shared/lib/slug";
 import { countLabel } from "@/shared/lib";
 import type { FormSubmitController } from "@/shared/lib/form-submit-controller";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import { cn } from "@/shared/lib/utils";
 import {
   resolveEffectiveTitleTemplate,
@@ -146,10 +151,43 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: BlogPostStatus; label: string }> =
 
 const MAX_LENGTH_LABEL = BLOG_CONTENT_MAX_LENGTH.toLocaleString("uk-UA");
 
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface BlogPostFormLock {
+  /** The post's `updatedAt` as loaded. */
+  current: string;
+  /** The post past the cache, mapped to form values. */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<BlogPostFormInput>>>;
+}
+
+/** What the page's save needs from the lock (TASK-2537). */
+export interface BlogPostSaveLock {
+  /** Send as `expectedUpdatedAt`. Empty in create mode. */
+  expectedUpdatedAt: string;
+  /**
+   * Call FIRST when the write fails: `true` — a stale 409, the panel in the
+   * bar handles it (no toast, no field error).
+   */
+  onSaveError: (error: unknown) => boolean;
+}
+
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new blog post has no saved version"));
+
 interface BlogPostFormProps {
-  /** Entity id (edit mode) — drives the forms.md reset keyed to the entity. */
+  /**
+   * Entity id (edit mode). forms.md Rule 2a: the form follows the post
+   * through `values` + `keepDirtyValues` — a refetch refreshes the fields the
+   * operator has not touched and keeps the ones they have. A DIFFERENT id
+   * re-seeds it whole. Omitted in create mode.
+   */
   id?: string;
   defaultValues?: Partial<BlogPostFormInput>;
+  /**
+   * Edit mode (TASK-2537): a colleague's save in between is a 409 and the
+   * panel in the bar.
+   */
+  lock?: BlogPostFormLock;
   /**
    * The form's one «Зберегти». May return a promise: resolving to `true` means
    * it saved and the form takes the submitted values as its baseline.
@@ -159,6 +197,7 @@ interface BlogPostFormProps {
     /** How a server refusal lands under its field (TASK-1984, Rule 6b) —
      *  hand it to `placeBlogPostSaveError`. */
     setError: BlogPostFormSetError,
+    save: BlogPostSaveLock,
   ) => void | Promise<boolean | void>;
   isPending: boolean;
   submitLabel?: string;
@@ -207,6 +246,7 @@ const errorId = (field: string) => `post-${field}-error`;
 export function BlogPostForm({
   id,
   defaultValues,
+  lock,
   onSubmit,
   isPending,
   submitLabel = f.submit,
@@ -215,6 +255,7 @@ export function BlogPostForm({
   const { data: categoriesData } = useAdminBlogControllerFindCategories();
   const categories = categoriesData?.data ?? [];
 
+  const seed: BlogPostFormInput = { ...EMPTY_VALUES, ...defaultValues };
   const {
     register,
     control,
@@ -226,15 +267,20 @@ export function BlogPostForm({
     formState: { errors, dirtyFields, submitCount },
   } = useForm<BlogPostFormInput, unknown, BlogPostFormValues>({
     resolver: zodResolver(blogPostSchema),
-    defaultValues: EMPTY_VALUES,
+    // forms.md Rule 2a in edit mode: follow the post, keep the edits — so
+    // «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. Create mode seeds once.
+    ...(id ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
   });
 
-  // forms.md: re-seed only when navigating to a different entity (`id` changes),
-  // NOT on every render or background refetch.
+  // A DIFFERENT post (the route moved on) starts from its own values —
+  // `keepDirtyValues` must not carry the previous one's draft over.
+  const seededId = useRef(id);
   useEffect(() => {
-    if (id && defaultValues) {
-      reset({ ...EMPTY_VALUES, ...defaultValues });
-    }
+    if (seededId.current === id) return;
+    seededId.current = id;
+    reset(seed, { keepDirtyValues: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -337,9 +383,23 @@ export function BlogPostForm({
     .filter((section) => section.dirty)
     .map((section) => section.label);
 
+  // TASK-2537: the token is the version the operator started editing.
+  const stale = useStaleWriteGuard<Partial<BlogPostFormInput>>({
+    isDirty: Object.values(dirtyFields).some(Boolean),
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset({ ...EMPTY_VALUES, ...fresh.values }, { keepDirtyValues: false }),
+  });
+
   const submit = async (values: BlogPostFormValues) => {
-    const saved = await onSubmit(values, setError);
-    if (saved === true) reset(getValues());
+    const saved = await onSubmit(values, setError, {
+      expectedUpdatedAt: stale.token,
+      onSaveError: stale.onSaveError,
+    });
+    // What was submitted is the new baseline. The form-level
+    // `keepDirtyValues` would otherwise keep the dirty flags.
+    if (saved === true) reset(getValues(), { keepDirtyValues: false });
     return saved === true;
   };
 
@@ -931,9 +991,12 @@ export function BlogPostForm({
         variant="sticky"
         formId={FORM_ID}
         dirtySections={dirtySections}
-        onDiscard={() => reset()}
+        onDiscard={() => reset(undefined, { keepDirtyValues: false })}
         saveLabel={isPending ? dict.common.saving : submitLabel}
         isSaving={isPending}
+        // TASK-2538: leaving with an unsaved edit asks first.
+        guardUnsaved
+        conflict={stale.panel}
       />
     </form>
   );

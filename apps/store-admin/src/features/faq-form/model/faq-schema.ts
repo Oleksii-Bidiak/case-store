@@ -39,6 +39,12 @@ export type FaqFormInput = z.input<typeof faqSchema>;
 export type FaqFormValues = z.output<typeof faqSchema>;
 
 /**
+ * The update payload without its lock token: the dialog adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type FaqUpdateFields = Omit<UpdateFaqItemDto, "expectedUpdatedAt">;
+
+/**
  * Map parsed form values to a create/update payload. Create and update share the
  * same additive shape.
  *
@@ -48,7 +54,7 @@ export type FaqFormValues = z.output<typeof faqSchema>;
  */
 export function faqFormValuesToDto(
   values: FaqFormValues,
-): CreateFaqItemDto & UpdateFaqItemDto {
+): CreateFaqItemDto & FaqUpdateFields {
   return {
     question: values.question,
     answer: values.answer,

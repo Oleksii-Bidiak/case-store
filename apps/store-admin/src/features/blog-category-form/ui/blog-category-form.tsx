@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, FieldError, Input, Label } from "@/shared/ui";
+import { Button, FieldError, Input, Label, StaleWritePanel } from "@/shared/ui";
 import { slugify } from "@/shared/lib/slug";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import { dict } from "@/shared/config";
 import {
   BLOG_CATEGORY_LIMITS,
@@ -16,9 +20,39 @@ import type { BlogCategoryFormSetError } from "../model/save-error";
 
 const f = dict.blogCategoryForm;
 
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface BlogCategoryFormLock {
+  /** The category's `updatedAt` as loaded. */
+  current: string;
+  /** The category past the cache, mapped to form values. */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<BlogCategoryFormInput>>>;
+}
+
+/** What the dialog's save needs from the lock (TASK-2537). */
+export interface BlogCategorySaveLock {
+  /** Send as `expectedUpdatedAt`. Empty in create mode. */
+  expectedUpdatedAt: string;
+  /** Call FIRST in `onError`: `true` — a stale 409, the panel handles it. */
+  onSaveError: (error: unknown) => boolean;
+}
+
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new blog category has no saved version"));
+
 interface BlogCategoryFormProps {
+  /**
+   * Entity id (edit mode). forms.md Rule 2a: the form follows the category
+   * through `values` + `keepDirtyValues` — untouched fields refresh, edited
+   * ones stay. A DIFFERENT id re-seeds it whole.
+   */
   id?: string;
   defaultValues?: Partial<BlogCategoryFormInput>;
+  /**
+   * Edit mode (TASK-2537): a colleague's save in between is a 409 and the
+   * panel above the buttons.
+   */
+  lock?: BlogCategoryFormLock;
   /**
    * The dialog's save. `setError` is how a server refusal lands under its
    * field (TASK-1984, Rule 6b) — hand it to `placeBlogCategorySaveError`.
@@ -26,7 +60,10 @@ interface BlogCategoryFormProps {
   onSubmit: (
     values: BlogCategoryFormValues,
     setError: BlogCategoryFormSetError,
+    save: BlogCategorySaveLock,
   ) => void;
+  /** The form holds unsaved edits — the dialog asks before closing then. */
+  onDirtyChange?: (dirty: boolean) => void;
   /** «Скасувати» — shown when the host (a dialog) can be closed. */
   onCancel?: () => void;
   isPending: boolean;
@@ -49,40 +86,69 @@ const errorId = (field: string) => `blog-category-${field}-error`;
 export function BlogCategoryForm({
   id,
   defaultValues,
+  lock,
   onSubmit,
+  onDirtyChange,
   onCancel,
   isPending,
   submitLabel = f.submit,
 }: BlogCategoryFormProps) {
+  const seed: BlogCategoryFormInput = { ...EMPTY_VALUES, ...defaultValues };
   const {
     register,
     control,
     handleSubmit,
     reset,
     setError,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = useForm<BlogCategoryFormInput, unknown, BlogCategoryFormValues>({
     resolver: zodResolver(blogCategorySchema),
-    defaultValues: EMPTY_VALUES,
+    // forms.md Rule 2a in edit mode: follow the category, keep the edits — so
+    // «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. Create mode seeds once.
+    ...(id ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
   });
 
-  // forms.md: re-seed only when a different category is opened.
+  // A DIFFERENT category starts from its own values — `keepDirtyValues` must
+  // not carry the previous one's draft over.
+  const seededId = useRef(id);
   useEffect(() => {
-    if (id && defaultValues) {
-      reset({ ...EMPTY_VALUES, ...defaultValues });
-    }
+    if (seededId.current === id) return;
+    seededId.current = id;
+    reset(seed, { keepDirtyValues: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  const isDirty = Object.values(dirtyFields).some(Boolean);
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  // TASK-2537: the token is the version the operator started editing.
+  const stale = useStaleWriteGuard<Partial<BlogCategoryFormInput>>({
+    isDirty,
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset({ ...EMPTY_VALUES, ...fresh.values }, { keepDirtyValues: false }),
+  });
+
+  const onFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+    if (event.target !== event.currentTarget) return;
+    void handleSubmit((values) =>
+      onSubmit(values, setError, {
+        expectedUpdatedAt: stale.token,
+        onSaveError: stale.onSaveError,
+      }),
+    )(event);
+  };
 
   const nameValue = useWatch({ control, name: "name" }) ?? "";
   const slugValue = useWatch({ control, name: "slug" });
 
   return (
-    <form
-      onSubmit={handleSubmit((values) => onSubmit(values, setError))}
-      className="flex flex-col gap-4"
-      noValidate
-    >
+    <form onSubmit={onFormSubmit} className="flex flex-col gap-4" noValidate>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="blog-category-name" required>
           {f.name}
@@ -141,6 +207,8 @@ export function BlogCategoryForm({
 
       <p className="text-xs text-muted-foreground">{f.chipHint}</p>
 
+      {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
+
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         {onCancel ? (
           <Button
@@ -152,7 +220,7 @@ export function BlogCategoryForm({
             {dict.common.cancel}
           </Button>
         ) : null}
-        <Button type="submit" disabled={isPending}>
+        <Button type="submit" disabled={isPending || stale.conflict}>
           {isPending ? dict.common.saving : submitLabel}
         </Button>
       </div>
