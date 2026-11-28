@@ -1,4 +1,4 @@
-import { plainToInstance } from 'class-transformer';
+import { ClassConstructor, plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { MAX_RICH_TEXT_CONTENT_LENGTH } from '../../common/sanitize';
 import { CreateBlogPostDto } from './create-blog-post.dto';
@@ -9,10 +9,7 @@ import { UpdateBlogPostDto } from './update-blog-post.dto';
  * manager could park base64 blobs in the database. Only the `content` errors
  * are read, so the rest of each DTO can evolve without touching this spec.
  */
-const contentErrors = async (
-  dto: typeof CreateBlogPostDto | typeof UpdateBlogPostDto,
-  content: string,
-): Promise<string[]> => {
+const contentErrors = async (dto: ClassConstructor<object>, content: string): Promise<string[]> => {
   const errors = await validate(plainToInstance(dto, { title: 'T', content }));
   return errors
     .filter((e) => e.property === 'content')

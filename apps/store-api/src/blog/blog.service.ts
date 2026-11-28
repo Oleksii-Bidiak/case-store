@@ -313,9 +313,14 @@ export class BlogService {
    * category when moved, sanitizes content when present, resolves publish state
    * when `status` is sent, and revalidates whenever public visibility could
    * change (published now, was published before, or a published post's content
-   * changed).
+   * changed). 409 STALE_WRITE when `expectedUpdatedAt` — the `updatedAt` the form
+   * loaded — is no longer the post's (TASK-2537); nothing is written then.
    */
-  async update(id: string, dto: UpdateBlogPostDto): Promise<BlogPostEntity> {
+  async update(
+    id: string,
+    dto: Omit<UpdateBlogPostDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<BlogPostEntity> {
     const post = await this.blogRepository.findById(id);
     if (!post) {
       throw new NotFoundException('Blog post not found');
@@ -379,7 +384,7 @@ export class BlogService {
     }
 
     try {
-      const updated = await this.blogRepository.update(id, input, slugRename);
+      const updated = await this.blogRepository.edit(id, input, expectedUpdatedAt, slugRename);
       const entity = BlogPostEntity.fromPrisma(updated);
       await this.syncSearchIndex(entity);
       // Revalidate whenever public visibility could have changed. If the slug was
@@ -492,7 +497,15 @@ export class BlogService {
     }
   }
 
-  async updateCategory(id: string, dto: UpdateBlogCategoryDto): Promise<BlogCategoryEntity> {
+  /**
+   * Rename / re-slug a category (admin). 409 STALE_WRITE when `expectedUpdatedAt` — the
+   * `updatedAt` its row loaded — is no longer the category's (TASK-2537).
+   */
+  async updateCategory(
+    id: string,
+    dto: Omit<UpdateBlogCategoryDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<BlogCategoryEntity> {
     const category = await this.blogRepository.findCategoryById(id);
     if (!category) {
       throw new NotFoundException('Blog category not found');
@@ -506,10 +519,11 @@ export class BlogService {
     }
 
     try {
-      const updated = await this.blogRepository.updateCategory(id, {
-        slug: dto.slug,
-        name: dto.name,
-      });
+      const updated = await this.blogRepository.updateCategory(
+        id,
+        { slug: dto.slug, name: dto.name },
+        expectedUpdatedAt,
+      );
       // A renamed/re-slugged category changes what the blog hub renders.
       await this.revalidation.revalidate(this.collectionRevalidateTarget());
       return BlogCategoryEntity.fromPrisma(updated);

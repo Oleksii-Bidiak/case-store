@@ -9,6 +9,9 @@ import { BlogPostEntity, BlogCategoryEntity, BlogPostSuggestionEntity } from './
 import { RevalidationNotifier } from '../publishing';
 import { BlogIndexer } from '../search/blog-indexer';
 
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 const category = { id: 'cat-1', slug: 'compare', name: 'Порівняння' };
 
 const mockPost = {
@@ -48,6 +51,7 @@ const repositoryMock = {
   findBySlugAny: jest.fn(),
   create: jest.fn(),
   update: jest.fn(),
+  edit: jest.fn(),
   delete: jest.fn(),
   findAllCategories: jest.fn(),
   findAllCategoriesAdmin: jest.fn(),
@@ -303,8 +307,8 @@ describe('BlogService', () => {
 
     it('re-indexes on update, publish; de-indexes on unpublish and delete', async () => {
       repositoryMock.findById.mockResolvedValue(mockPost);
-      repositoryMock.update.mockResolvedValue(mockPost);
-      await service.update('post-1', { title: 'Оновлено' });
+      repositoryMock.edit.mockResolvedValue(mockPost);
+      await service.update('post-1', { title: 'Оновлено' }, LOADED_AT);
       expect(indexerMock.index).toHaveBeenCalledWith('post-1');
 
       jest.clearAllMocks();
@@ -625,16 +629,22 @@ describe('BlogService', () => {
   describe('update', () => {
     it('throws NotFoundException when the post is missing', async () => {
       repositoryMock.findById.mockResolvedValue(null);
-      await expect(service.update('missing', { title: 'x' })).rejects.toThrow(NotFoundException);
+      await expect(service.update('missing', { title: 'x' }, LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('sanitizes content on update and revalidates a published post', async () => {
       repositoryMock.findById.mockResolvedValue(mockPost);
-      repositoryMock.update.mockResolvedValue(mockPost);
+      repositoryMock.edit.mockResolvedValue(mockPost);
 
-      await service.update('post-1', { content: '<p>keep</p><img src="x" onerror="hack()" />' });
+      await service.update(
+        'post-1',
+        { content: '<p>keep</p><img src="x" onerror="hack()" />' },
+        LOADED_AT,
+      );
 
-      const passed = repositoryMock.update.mock.calls[0][1] as { content: string };
+      const passed = repositoryMock.edit.mock.calls[0][1] as { content: string };
       expect(passed.content).toContain('<p>keep</p>');
       expect(passed.content).not.toContain('onerror');
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(
@@ -644,11 +654,11 @@ describe('BlogService', () => {
 
     it('leaves content undefined when not provided (no blanking)', async () => {
       repositoryMock.findById.mockResolvedValue(mockPost);
-      repositoryMock.update.mockResolvedValue(mockPost);
+      repositoryMock.edit.mockResolvedValue(mockPost);
 
-      await service.update('post-1', { title: 'Renamed' });
+      await service.update('post-1', { title: 'Renamed' }, LOADED_AT);
 
-      const passed = repositoryMock.update.mock.calls[0][1] as { content?: string };
+      const passed = repositoryMock.edit.mock.calls[0][1] as { content?: string };
       expect(passed.content).toBeUndefined();
     });
 
@@ -657,11 +667,11 @@ describe('BlogService', () => {
     // take a wrong meta title back off a live article.
     it('forwards an explicit null so an override can be cleared', async () => {
       repositoryMock.findById.mockResolvedValue(mockPost);
-      repositoryMock.update.mockResolvedValue(mockPost);
+      repositoryMock.edit.mockResolvedValue(mockPost);
 
-      await service.update('post-1', { metaTitle: null, ogImage: null, keywords: [] });
+      await service.update('post-1', { metaTitle: null, ogImage: null, keywords: [] }, LOADED_AT);
 
-      const passed = repositoryMock.update.mock.calls[0][1] as {
+      const passed = repositoryMock.edit.mock.calls[0][1] as {
         metaTitle: string | null;
         ogImage: string | null;
         keywords: string[];
@@ -675,27 +685,27 @@ describe('BlogService', () => {
       repositoryMock.findById.mockResolvedValue(mockPost);
       repositoryMock.findCategoryById.mockResolvedValue(null);
 
-      await expect(service.update('post-1', { categoryId: 'nope' })).rejects.toThrow(
+      await expect(service.update('post-1', { categoryId: 'nope' }, LOADED_AT)).rejects.toThrow(
         BadRequestException,
       );
     });
 
     it('preserves the original publishedAt when re-saving an already-PUBLISHED post', async () => {
       repositoryMock.findById.mockResolvedValue(mockPost);
-      repositoryMock.update.mockResolvedValue(mockPost);
+      repositoryMock.edit.mockResolvedValue(mockPost);
 
-      await service.update('post-1', { status: PublishStatus.PUBLISHED });
+      await service.update('post-1', { status: PublishStatus.PUBLISHED }, LOADED_AT);
 
-      const passed = repositoryMock.update.mock.calls[0][1] as { publishedAt?: Date | null };
+      const passed = repositoryMock.edit.mock.calls[0][1] as { publishedAt?: Date | null };
       expect(passed.publishedAt).toEqual(mockPost.publishedAt);
     });
 
     it('purges both old and new slug when a published post is renamed', async () => {
       repositoryMock.findById.mockResolvedValue(mockPost);
       repositoryMock.findBySlugAny.mockResolvedValue(null);
-      repositoryMock.update.mockResolvedValue({ ...mockPost, slug: 'new-slug' });
+      repositoryMock.edit.mockResolvedValue({ ...mockPost, slug: 'new-slug' });
 
-      await service.update('post-1', { slug: 'new-slug' });
+      await service.update('post-1', { slug: 'new-slug' }, LOADED_AT);
 
       const target = revalidationMock.revalidate.mock.calls[0][0] as { tags: string[] };
       expect(target.tags).toEqual(expect.arrayContaining(['blog:iphone16-vs-15', 'blog:new-slug']));
@@ -704,13 +714,14 @@ describe('BlogService', () => {
     it('records a slug redirect when renaming a PUBLISHED post', async () => {
       repositoryMock.findById.mockResolvedValue(mockPost); // PUBLISHED
       repositoryMock.findBySlugAny.mockResolvedValue(null);
-      repositoryMock.update.mockResolvedValue({ ...mockPost, slug: 'new-slug' });
+      repositoryMock.edit.mockResolvedValue({ ...mockPost, slug: 'new-slug' });
 
-      await service.update('post-1', { slug: 'new-slug' });
+      await service.update('post-1', { slug: 'new-slug' }, LOADED_AT);
 
-      expect(repositoryMock.update).toHaveBeenCalledWith(
+      expect(repositoryMock.edit).toHaveBeenCalledWith(
         'post-1',
         expect.objectContaining({ slug: 'new-slug' }),
+        LOADED_AT,
         { oldSlug: 'iphone16-vs-15', newSlug: 'new-slug' },
       );
     });
@@ -718,26 +729,28 @@ describe('BlogService', () => {
     it('does NOT record a redirect when renaming a DRAFT post', async () => {
       repositoryMock.findById.mockResolvedValue(draftPost); // DRAFT
       repositoryMock.findBySlugAny.mockResolvedValue(null);
-      repositoryMock.update.mockResolvedValue({ ...draftPost, slug: 'new-slug' });
+      repositoryMock.edit.mockResolvedValue({ ...draftPost, slug: 'new-slug' });
 
-      await service.update('post-2', { slug: 'new-slug' });
+      await service.update('post-2', { slug: 'new-slug' }, LOADED_AT);
 
-      expect(repositoryMock.update).toHaveBeenCalledWith(
+      expect(repositoryMock.edit).toHaveBeenCalledWith(
         'post-2',
         expect.objectContaining({ slug: 'new-slug' }),
+        LOADED_AT,
         undefined,
       );
     });
 
     it('does NOT record a redirect when updating a published post without changing the slug', async () => {
       repositoryMock.findById.mockResolvedValue(mockPost); // PUBLISHED
-      repositoryMock.update.mockResolvedValue({ ...mockPost, title: 'Renamed' });
+      repositoryMock.edit.mockResolvedValue({ ...mockPost, title: 'Renamed' });
 
-      await service.update('post-1', { title: 'Renamed' });
+      await service.update('post-1', { title: 'Renamed' }, LOADED_AT);
 
-      expect(repositoryMock.update).toHaveBeenCalledWith(
+      expect(repositoryMock.edit).toHaveBeenCalledWith(
         'post-1',
         expect.objectContaining({ title: 'Renamed' }),
+        LOADED_AT,
         undefined,
       );
     });

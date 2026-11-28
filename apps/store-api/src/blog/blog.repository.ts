@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   Author,
   BlogCategory,
@@ -7,6 +7,7 @@ import {
   PublishStatus,
   SlugRedirectEntity,
 } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { SlugRedirectRepository } from '../slug-redirect';
 import { ReorderTx, acquireAdvisoryLocks, lockKey, reorderBucket } from '../common/reorder';
@@ -500,6 +501,42 @@ export class BlogRepository {
     });
   }
 
+  /**
+   * The admin edit of a post (TASK-2537): {@link update}'s write, only if the post still
+   * carries `expectedUpdatedAt` — the `updatedAt` the post form loaded. The row write
+   * goes through {@link guardedUpdate}; the author re-link and the slug-redirect write
+   * share its transaction, so a stale save is refused with 409 STALE_WRITE and NOTHING
+   * is kept — no redirect, no new Author row (404 for a post gone meanwhile). The echo is
+   * re-read in the same transaction: it carries the version THIS write produced.
+   *
+   * `publish` / `unpublish` keep the unguarded {@link update}: they carry no form.
+   */
+  edit(
+    id: string,
+    data: UpdateBlogPostInput,
+    expectedUpdatedAt: string,
+    slugRename?: SlugRenameInput,
+  ): Promise<BlogPostWithCategory> {
+    return this.prisma.$transaction(async (tx) => {
+      const write: Prisma.BlogPostUncheckedUpdateManyInput =
+        data.authorName === undefined
+          ? data
+          : { ...data, authorId: await this.linkAuthor(tx, data.authorName) };
+      await guardedUpdate(tx.blogPost, { id, expectedUpdatedAt }, write, {
+        notFound: () => new NotFoundException('Blog post not found'),
+      });
+      if (slugRename) {
+        await this.slugRedirectRepository.recordRename(
+          tx,
+          SlugRedirectEntity.BLOG_POST,
+          slugRename.oldSlug,
+          slugRename.newSlug,
+        );
+      }
+      return tx.blogPost.findUniqueOrThrow({ where: { id }, include: POST_INCLUDE });
+    });
+  }
+
   /** Hard-delete a post (admin content, not user data — no tombstone). */
   delete(id: string): Promise<BlogPost> {
     return this.prisma.blogPost.delete({ where: { id } });
@@ -610,8 +647,22 @@ export class BlogRepository {
     });
   }
 
-  updateCategory(id: string, data: UpdateBlogCategoryInput): Promise<BlogCategory> {
-    return this.prisma.blogCategory.update({ where: { id }, data });
+  /**
+   * TASK-2537: only if the category still carries `expectedUpdatedAt`, the `updatedAt`
+   * its row loaded — {@link guardedUpdate}, 409 STALE_WRITE otherwise (404 for one gone
+   * meanwhile). The echo is re-read in the same transaction.
+   */
+  updateCategory(
+    id: string,
+    data: UpdateBlogCategoryInput,
+    expectedUpdatedAt: string,
+  ): Promise<BlogCategory> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.blogCategory, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Blog category not found'),
+      });
+      return tx.blogCategory.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   deleteCategory(id: string): Promise<BlogCategory> {

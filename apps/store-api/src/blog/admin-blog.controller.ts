@@ -195,13 +195,25 @@ export class AdminBlogController {
   @ApiOperation({ summary: 'Update a blog category (admin)' })
   @ApiParam({ name: 'id', description: 'Category UUID' })
   @ApiResponse({ status: 200, description: 'Category updated', type: BlogCategoryResponseEnvelope })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Category not found' })
-  @ApiResponse({ status: 409, description: 'Slug is already taken' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Slug is already taken. Also error: STALE_WRITE — expectedUpdatedAt is no longer the ' +
+      'category’s `updatedAt`: a colleague renamed it since it loaded; nothing was written, ' +
+      'reload and retry (TASK-2537)',
+  })
   async updateCategory(
     @Param('id') id: string,
     @Body() dto: UpdateBlogCategoryDto,
   ): Promise<BlogCategoryResponseEnvelope> {
-    const data = await this.blogService.updateCategory(id, dto);
+    const { expectedUpdatedAt, ...input } = dto;
+    const data = await this.blogService.updateCategory(id, input, expectedUpdatedAt);
     return { data };
   }
 
@@ -262,14 +274,25 @@ export class AdminBlogController {
   @ApiOperation({ summary: 'Update a post (admin)' })
   @ApiParam({ name: 'id', description: 'Post UUID' })
   @ApiResponse({ status: 200, description: 'Post updated', type: BlogPostResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Post not found' })
-  @ApiResponse({ status: 409, description: 'Slug is already taken' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Slug is already taken. Also error: STALE_WRITE — expectedUpdatedAt is no longer the ' +
+      'post’s `updatedAt`: a colleague saved or published it since the form loaded; nothing ' +
+      'was written (no redirect, no author re-link), reload and retry (TASK-2537)',
+  })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateBlogPostDto,
   ): Promise<BlogPostResponseEnvelope> {
-    const data = await this.blogService.update(id, dto);
+    const { expectedUpdatedAt, ...input } = dto;
+    const data = await this.blogService.update(id, input, expectedUpdatedAt);
     return { data };
   }
 

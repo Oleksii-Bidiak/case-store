@@ -1,5 +1,6 @@
 import { IsString, IsOptional, MaxLength, Matches } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * DTO for updating a blog category (admin-only). All fields optional — only
@@ -24,4 +25,12 @@ export class UpdateBlogCategoryDto {
 
   // TASK-295: no `sortOrder` — a new row is appended by the repository (max + 1) and the
   // order is edited only through the reorder endpoint, never through this form.
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the category row loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }
