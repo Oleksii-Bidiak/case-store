@@ -233,18 +233,25 @@ export class ContactService {
   /**
    * Apply an admin update: change status (NEW/IN_PROGRESS/READ/ARCHIVED) and/or
    * set the internal admin note. Throws NotFoundException when the message is
-   * missing.
+   * missing; 409 STALE_WRITE when `expectedUpdatedAt` — the `updatedAt` the operator
+   * loaded — is no longer the message's (TASK-2537), so a colleague's note is never
+   * silently replaced.
    */
-  async update(id: string, dto: UpdateContactMessageDto): Promise<ContactMessageEntity> {
+  async update(
+    id: string,
+    dto: Omit<UpdateContactMessageDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<ContactMessageEntity> {
     const existing = await this.contactRepository.findById(id);
     if (!existing) {
       throw new NotFoundException('Contact message not found');
     }
 
-    const updated = await this.contactRepository.update(id, {
-      status: dto.status,
-      adminNote: dto.adminNote,
-    });
+    const updated = await this.contactRepository.update(
+      id,
+      { status: dto.status, adminNote: dto.adminNote },
+      expectedUpdatedAt,
+    );
 
     this.logger.info({ contactMessageId: id, status: updated.status }, 'Contact message updated');
     // TASK-256: the email is immutable on update — resolve the match for the response.

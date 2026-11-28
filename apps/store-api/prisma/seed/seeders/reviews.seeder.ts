@@ -7,6 +7,7 @@ import {
   RATING_BURST_THRESHOLD,
   RATING_BURST_WINDOW_HOURS,
   ReviewRepository,
+  reviewReplyVersionOf,
 } from '../lib/domain';
 import { hashStr } from '../lib/ids';
 import { buildVerifiedPurchaseReviews } from '../lib/verified-purchase-reviews';
@@ -521,7 +522,13 @@ async function applyModeration(
 
   for (const reply of REVIEW_STATES.replies) {
     const author = reply.author === 'owner' ? staff.owner : staff.content;
-    await repository.upsertReply(await firstReviewOf(reply.slug), author.id, reply.body);
+    // The pool review is new on every run, so it has no reply yet (TASK-2537 token).
+    await repository.upsertReply(
+      await firstReviewOf(reply.slug),
+      author.id,
+      reply.body,
+      reviewReplyVersionOf(null),
+    );
   }
 
   return {

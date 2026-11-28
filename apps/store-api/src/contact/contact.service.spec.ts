@@ -7,6 +7,9 @@ import { ContactMessagesNotFoundError, ContactRepository } from './contact.repos
 import { ContactService } from './contact.service';
 import { ShopNotifier } from '../notification/shop-notifier.service';
 
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 const now = new Date('2026-07-05T10:00:00.000Z');
 
 const makeMessage = (overrides: Partial<ContactMessage> = {}): ContactMessage => ({
@@ -465,13 +468,18 @@ describe('ContactService', () => {
         makeMessage({ status: ContactMessageStatus.READ }),
       );
 
-      const result = await service.update('msg-uuid-1', { status: ContactMessageStatus.READ });
+      const result = await service.update(
+        'msg-uuid-1',
+        { status: ContactMessageStatus.READ },
+        LOADED_AT,
+      );
 
       expect(result.status).toBe(ContactMessageStatus.READ);
-      expect(contactRepositoryMock.update).toHaveBeenCalledWith('msg-uuid-1', {
-        status: ContactMessageStatus.READ,
-        adminNote: undefined,
-      });
+      expect(contactRepositoryMock.update).toHaveBeenCalledWith(
+        'msg-uuid-1',
+        { status: ContactMessageStatus.READ, adminNote: undefined },
+        LOADED_AT,
+      );
     });
 
     it('sets the admin note and archives', async () => {
@@ -480,10 +488,14 @@ describe('ContactService', () => {
         makeMessage({ status: ContactMessageStatus.ARCHIVED, adminNote: 'done' }),
       );
 
-      const result = await service.update('msg-uuid-1', {
-        status: ContactMessageStatus.ARCHIVED,
-        adminNote: 'done',
-      });
+      const result = await service.update(
+        'msg-uuid-1',
+        {
+          status: ContactMessageStatus.ARCHIVED,
+          adminNote: 'done',
+        },
+        LOADED_AT,
+      );
 
       expect(result.adminNote).toBe('done');
       expect(result.status).toBe(ContactMessageStatus.ARCHIVED);
@@ -496,9 +508,13 @@ describe('ContactService', () => {
       );
       contactRepositoryMock.findMatchingUserId.mockResolvedValue('user-uuid-1');
 
-      const result = await service.update('msg-uuid-1', {
-        status: ContactMessageStatus.IN_PROGRESS,
-      });
+      const result = await service.update(
+        'msg-uuid-1',
+        {
+          status: ContactMessageStatus.IN_PROGRESS,
+        },
+        LOADED_AT,
+      );
 
       expect(result.status).toBe(ContactMessageStatus.IN_PROGRESS);
       expect(result.matchedUserId).toBe('user-uuid-1');
@@ -509,7 +525,7 @@ describe('ContactService', () => {
       contactRepositoryMock.findById.mockResolvedValue(null);
 
       await expect(
-        service.update('missing', { status: ContactMessageStatus.READ }),
+        service.update('missing', { status: ContactMessageStatus.READ }, LOADED_AT),
       ).rejects.toThrow(NotFoundException);
       expect(contactRepositoryMock.update).not.toHaveBeenCalled();
     });

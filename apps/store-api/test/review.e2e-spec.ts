@@ -11,6 +11,11 @@ import { AuthRepository } from '../src/auth/auth.repository';
 import { UserRepository } from '../src/user/user.repository';
 import { ReviewRepository, ReviewsNotFoundError } from '../src/review/review.repository';
 import { PrismaService } from '../src/prisma';
+import { StaleWriteException } from '../src/common/concurrency';
+import { reviewReplyVersionOf } from '../src/review/review-reply-version';
+
+/** TASK-2537: the version of "no reply yet" — what a first answer echoes. */
+const NO_REPLY = reviewReplyVersionOf(null);
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
@@ -967,15 +972,18 @@ describe('ReviewController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .post(url)
         .set('Authorization', `Bearer ${token}`)
-        .send({ body: 'Дякуємо за відгук!' })
+        .send({ body: 'Дякуємо за відгук!', expectedReplyVersion: NO_REPLY })
         .expect(200);
 
       expect(reviewRepositoryMock.upsertReply).toHaveBeenCalledWith(
         'review-e2e-1',
         admin.id,
         'Дякуємо за відгук!',
+        NO_REPLY,
       );
       expect(response.body.data.body).toBe('Дякуємо за відгук!');
+      // TASK-2537: the version this save produced, for the panel's next correction.
+      expect(response.body.data.version).toMatch(/^[a-f0-9]{64}$/);
       // Recorded in the table, never on the wire — see the route's docblock.
       expect(response.body.data).not.toHaveProperty('authorUserId');
     });
@@ -987,7 +995,7 @@ describe('ReviewController (e2e)', () => {
       await request(app.getHttpServer())
         .post('/api/admin/reviews/missing/reply')
         .set('Authorization', `Bearer ${token}`)
-        .send({ body: 'Дякуємо!' })
+        .send({ body: 'Дякуємо!', expectedReplyVersion: NO_REPLY })
         .expect(404);
 
       expect(reviewRepositoryMock.upsertReply).not.toHaveBeenCalled();
@@ -1000,16 +1008,44 @@ describe('ReviewController (e2e)', () => {
       await request(app.getHttpServer())
         .post(url)
         .set('Authorization', `Bearer ${token}`)
-        .send({ body: '   ' })
+        .send({ body: '   ', expectedReplyVersion: NO_REPLY })
         .expect(400);
 
       await request(app.getHttpServer())
         .post(url)
         .set('Authorization', `Bearer ${token}`)
-        .send({ body: 'x'.repeat(1001) })
+        .send({ body: 'x'.repeat(1001), expectedReplyVersion: NO_REPLY })
         .expect(400);
 
       expect(reviewRepositoryMock.upsertReply).not.toHaveBeenCalled();
+    });
+
+    // TASK-2537: the reply version is required, and a stale one is a 409 the panel keys off.
+    it('refuses a reply without expectedReplyVersion with 400 naming the field', async () => {
+      const token = generateAccessToken(admin.id, admin.role);
+
+      const response = await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ body: 'Дякуємо!' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedReplyVersion');
+      expect(reviewRepositoryMock.upsertReply).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 STALE_WRITE when a colleague answered since the row loaded', async () => {
+      const token = generateAccessToken(admin.id, admin.role);
+      reviewRepositoryMock.findById.mockResolvedValue(makeReview());
+      reviewRepositoryMock.upsertReply.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ body: 'Дякуємо!', expectedReplyVersion: NO_REPLY })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
     });
 
     it('is refused to a manager who may moderate but not answer', async () => {
@@ -1056,13 +1092,14 @@ describe('ReviewController (e2e)', () => {
       await request(app.getHttpServer())
         .post(url)
         .set('Authorization', `Bearer ${generateAccessToken(manager.id, manager.role)}`)
-        .send({ body: 'Дякуємо!' })
+        .send({ body: 'Дякуємо!', expectedReplyVersion: NO_REPLY })
         .expect(200);
 
       expect(reviewRepositoryMock.upsertReply).toHaveBeenCalledWith(
         'review-e2e-1',
         manager.id,
         'Дякуємо!',
+        NO_REPLY,
       );
     });
   });

@@ -7,7 +7,7 @@ import {
   ReviewAggregateEntity,
   AdminReviewEntity,
   OwnReviewEntity,
-  ReviewReplyEntity,
+  AdminReviewReplyEntity,
 } from './entities';
 import { ReviewModerationStatus } from './dto';
 import type {
@@ -319,16 +319,23 @@ export class ReviewService {
   async replyToReview(
     id: string,
     actorUserId: string,
-    dto: CreateReviewReplyDto,
-  ): Promise<ReviewReplyEntity> {
+    dto: Pick<CreateReviewReplyDto, 'body'>,
+    expectedReplyVersion: string,
+  ): Promise<AdminReviewReplyEntity> {
     const existing = await this.reviewRepository.findById(id);
     if (!existing) {
       throw new NotFoundException('Review not found');
     }
 
-    const reply = await this.reviewRepository.upsertReply(id, actorUserId, dto.body);
+    // TASK-2537: 409 STALE_WRITE when a colleague answered or corrected meanwhile.
+    const reply = await this.reviewRepository.upsertReply(
+      id,
+      actorUserId,
+      dto.body,
+      expectedReplyVersion,
+    );
     this.logger.info({ reviewId: id, actorUserId }, 'Shop reply saved');
-    return ReviewReplyEntity.fromPrisma(reply);
+    return AdminReviewReplyEntity.fromPrismaWithVersion(reply);
   }
 
   /**

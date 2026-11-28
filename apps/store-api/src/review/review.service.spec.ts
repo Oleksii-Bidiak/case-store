@@ -5,6 +5,7 @@ import { Prisma, Review, ReviewHiddenReason, ReviewReply, ReviewTextStatus } fro
 import { ReviewRepository, ReviewsNotFoundError } from './review.repository';
 import { ReviewService } from './review.service';
 import { ReviewAuthorVisibility, ReviewModerationStatus } from './dto';
+import { reviewReplyVersionOf } from './review-reply-version';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -782,11 +783,14 @@ describe('ReviewService', () => {
   // customer byline stays «Покупець».
 
   describe('replyToReview', () => {
+    /** TASK-2537: every reply echoes the `replyVersion` its row loaded. */
+    const REPLY_VERSION = 'a'.repeat(64);
+
     it('throws NotFoundException when the review does not exist', async () => {
       reviewRepositoryMock.findById.mockResolvedValue(null);
 
       await expect(
-        service.replyToReview('missing', 'staff-uuid-1', { body: 'Дякуємо!' }),
+        service.replyToReview('missing', 'staff-uuid-1', { body: 'Дякуємо!' }, REPLY_VERSION),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(reviewRepositoryMock.upsertReply).not.toHaveBeenCalled();
     });
@@ -797,12 +801,18 @@ describe('ReviewService', () => {
       reviewRepositoryMock.findById.mockResolvedValue(makeReview());
       reviewRepositoryMock.upsertReply.mockResolvedValue(makeReply());
 
-      await service.replyToReview('review-uuid-1', 'staff-uuid-1', { body: 'Дякуємо!' });
+      await service.replyToReview(
+        'review-uuid-1',
+        'staff-uuid-1',
+        { body: 'Дякуємо!' },
+        REPLY_VERSION,
+      );
 
       expect(reviewRepositoryMock.upsertReply).toHaveBeenCalledWith(
         'review-uuid-1',
         'staff-uuid-1',
         'Дякуємо!',
+        REPLY_VERSION,
       );
     });
 
@@ -812,12 +822,17 @@ describe('ReviewService', () => {
       reviewRepositoryMock.findById.mockResolvedValue(makeReview());
       reviewRepositoryMock.upsertReply.mockResolvedValue(makeReply());
 
-      const result = await service.replyToReview('review-uuid-1', 'staff-uuid-1', {
-        body: 'Дякуємо!',
-      });
+      const result = await service.replyToReview(
+        'review-uuid-1',
+        'staff-uuid-1',
+        { body: 'Дякуємо!' },
+        REPLY_VERSION,
+      );
 
       expect(result.body).toBe('Дякуємо! Передали ваш відгук виробнику.');
       expect(result.createdAt).toEqual(now);
+      // TASK-2537: the version this save produced, for the panel's next correction.
+      expect(result.version).toBe(reviewReplyVersionOf(makeReply()));
       expect(result).not.toHaveProperty('authorUserId');
       expect(result).not.toHaveProperty('authorUser');
     });
