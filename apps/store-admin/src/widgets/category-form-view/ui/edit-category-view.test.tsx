@@ -11,13 +11,19 @@ import { server } from "@/shared/test/msw-server";
 import { dict, STOREFRONT_URL } from "@/shared/config";
 import { toast } from "@/shared/ui/toast";
 import { getCategoryControllerGetAdminTreeQueryKey } from "@/entities/category";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { EditCategoryView } from "./edit-category-view";
 
 const mockPush = jest.fn();
 // next/navigation is unavailable under jsdom — mock the router.
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: jest.fn(), push: mockPush }),
+  usePathname: () => "/categories/c1/edit",
 }));
+
+/** The add-on template's version (TASK-2537) the stubs serve. */
+const TEMPLATE_V1 = "1".repeat(64);
+const TEMPLATE_V2 = "2".repeat(64);
 
 jest.mock("@/shared/ui/toast", () => ({
   UNDO_TOAST_DURATION_MS: 10_000,
@@ -139,7 +145,9 @@ function stubCategory(
       }),
     ),
     http.get("*/api/addon-services/templates/category/:categoryId", () =>
-      HttpResponse.json({ data: { addonServiceIds: [] } }),
+      HttpResponse.json({
+        data: { addonServiceIds: [], templateVersion: TEMPLATE_V1 },
+      }),
     ),
     http.get(
       "*/api/addon-services/templates/category/:categoryId/resolved",
@@ -159,7 +167,12 @@ function stubCategory(
         calls.push("addons");
         addonCalls.push(await request.json());
         return addonStatus === 200
-          ? HttpResponse.json({ data: { addonServiceIds: ["svc-1"] } })
+          ? HttpResponse.json({
+              data: {
+                addonServiceIds: ["svc-1"],
+                templateVersion: TEMPLATE_V2,
+              },
+            })
           : HttpResponse.json({ message: "boom" }, { status: addonStatus });
       },
     ),
@@ -364,7 +377,10 @@ describe("EditCategoryView — CategoriesProposal КТ5 (wave 198)", () => {
     await submit();
 
     await waitFor(() => expect(calls).toEqual(["category", "addons"]));
-    expect(addonCalls[0]).toEqual({ addonServiceIds: ["svc-1"] });
+    expect(addonCalls[0]).toEqual({
+      addonServiceIds: ["svc-1"],
+      expectedVersion: TEMPLATE_V1,
+    });
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(dict.categories.toastUpdated),
     );
@@ -469,6 +485,242 @@ describe("EditCategoryView — CategoriesProposal КТ5 (wave 198)", () => {
     expect(mockPush).not.toHaveBeenCalled();
     // The add-on edit is still on screen, still unsaved.
     expect(screen.getByLabelText("Гарантія")).toBeChecked();
+  });
+});
+
+describe("EditCategoryView — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const c = dict.canon;
+  const FRESH_AT = "2026-06-02T12:00:00.000Z";
+  const NEXT_AT = "2026-06-03T08:00:00.000Z";
+
+  /**
+   * A server that ENFORCES both tokens, separately: the category PUT checks
+   * `expectedUpdatedAt` against the category's `updatedAt`, the template
+   * PATCH checks `expectedVersion` against the template's version — and
+   * neither write moves the other's token. `colleague*` save from another tab.
+   */
+  function enforcingServer() {
+    const stubs = stubCategory(makeCategory(true));
+    const state = {
+      category: makeCategory(true),
+      template: { ids: [] as string[], version: TEMPLATE_V1 },
+    };
+    const puts: Record<string, unknown>[] = [];
+    const patches: Record<string, unknown>[] = [];
+    const stale = () =>
+      HttpResponse.json(
+        { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+        { status: 409 },
+      );
+    server.use(
+      http.get(`*/api/admin/categories/${CATEGORY_ID}`, () =>
+        HttpResponse.json({ data: state.category }),
+      ),
+      http.put(`*/api/admin/categories/${CATEGORY_ID}`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (body.expectedUpdatedAt !== state.category.updatedAt) return stale();
+        state.category = {
+          ...state.category,
+          name: String(body.name),
+          updatedAt: NEXT_AT,
+        };
+        return HttpResponse.json({ data: state.category });
+      }),
+      http.get("*/api/addon-services/templates/category/:categoryId", () =>
+        HttpResponse.json({
+          data: {
+            addonServiceIds: state.template.ids,
+            templateVersion: state.template.version,
+          },
+        }),
+      ),
+      http.patch(
+        "*/api/addon-services/templates/category/:categoryId",
+        async ({ request }) => {
+          const body = (await request.json()) as {
+            addonServiceIds: string[];
+            expectedVersion: string;
+          };
+          patches.push(body);
+          if (body.expectedVersion !== state.template.version) return stale();
+          state.template = { ids: body.addonServiceIds, version: TEMPLATE_V2 };
+          return HttpResponse.json({
+            data: {
+              addonServiceIds: state.template.ids,
+              templateVersion: state.template.version,
+            },
+          });
+        },
+      ),
+    );
+    return {
+      ...stubs,
+      puts,
+      patches,
+      colleagueSavesCategory: (fields: Partial<typeof state.category>) => {
+        state.category = { ...state.category, ...fields, updatedAt: FRESH_AT };
+      },
+      colleagueSavesTemplate: (ids: string[]) => {
+        state.template = { ids, version: "9".repeat(64) };
+      },
+    };
+  }
+
+  async function renderGuarded() {
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* A menu link; its own preventDefault keeps jsdom from navigating
+            once the guard lets a clean form go. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <EditCategoryView categoryId={CATEGORY_ID} />
+      </UnsavedChangesProvider>,
+      { auth: WRITER },
+    );
+    await waitFor(() => expect(nameInput()).toHaveValue("Чохли"));
+  }
+
+  const nameInput = () =>
+    screen.getByRole("textbox", { name: dict.categoryForm.name });
+  const activeSwitch = () =>
+    screen.getByRole("switch", { name: dict.categoryForm.active });
+  const addonsSection = () =>
+    screen.getByRole("region", { name: dict.categoryForm.sectionAddons });
+
+  it("saves the fields AND the template from one load — both pass, no panel (no self-409)", async () => {
+    const user = userEvent.setup();
+    const { puts, patches } = enforcingServer();
+    await renderGuarded();
+
+    await user.type(nameInput(), " нові");
+    await user.click(await screen.findByLabelText("Гарантія"));
+    await submit();
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/categories"));
+    expect(puts).toEqual([
+      expect.objectContaining({
+        name: "Чохли нові",
+        expectedUpdatedAt: "2026-06-01T09:00:00.000Z",
+      }),
+    ]);
+    expect(patches).toEqual([
+      { addonServiceIds: ["svc-1"], expectedVersion: TEMPLATE_V1 },
+    ]);
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("a stale category save: the panel in the bar, no toast, the typed name kept", async () => {
+    const user = userEvent.setup();
+    const { puts, patches, colleagueSavesCategory } = enforcingServer();
+    await renderGuarded();
+
+    colleagueSavesCategory({ isActive: false });
+    await user.type(nameInput(), " нові");
+    await user.click(await screen.findByLabelText("Гарантія"));
+    await submit();
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(addonsSection()).not.toContainElement(
+      screen.getByText(c.staleWriteTitle),
+    );
+    expect(puts).toHaveLength(1);
+    // The chain stopped at the category: the template was not sent.
+    expect(patches).toHaveLength(0);
+    expect(nameInput()).toHaveValue("Чохли нові");
+    expect(
+      screen.getByRole("button", { name: dict.common.save }),
+    ).toBeDisabled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("«Перечитати» drops the draft and shows the colleague's version", async () => {
+    const user = userEvent.setup();
+    const { colleagueSavesCategory } = enforcingServer();
+    await renderGuarded();
+
+    colleagueSavesCategory({ isActive: false });
+    await user.type(nameInput(), " нові");
+    await submit();
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(nameInput()).toHaveValue("Чохли"));
+    expect(activeSwitch()).not.toBeChecked();
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the draft against the fresh version, with the colleague's untouched switch", async () => {
+    const user = userEvent.setup();
+    const { puts, colleagueSavesCategory } = enforcingServer();
+    await renderGuarded();
+
+    colleagueSavesCategory({ isActive: false });
+    await user.type(nameInput(), " нові");
+    await submit();
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(nameInput()).toHaveValue("Чохли нові");
+    await waitFor(() => expect(activeSwitch()).not.toBeChecked());
+
+    await submit();
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/categories"));
+    expect(puts[1]).toMatchObject({
+      name: "Чохли нові",
+      isActive: false,
+      expectedUpdatedAt: FRESH_AT,
+    });
+  });
+
+  it("a stale template: the panel only in the picker, the category saved, the page stays", async () => {
+    const user = userEvent.setup();
+    const { puts, patches, colleagueSavesTemplate } = enforcingServer();
+    await renderGuarded();
+
+    colleagueSavesTemplate(["svc-1"]);
+    await user.type(nameInput(), " нові");
+    await user.click(await screen.findByLabelText("Гарантія"));
+    await submit();
+
+    const title = await screen.findByText(c.staleWriteTitle);
+    expect(addonsSection()).toContainElement(title);
+    expect(screen.getAllByText(c.staleWriteTitle)).toHaveLength(1);
+    expect(puts).toHaveLength(1);
+    expect(patches).toHaveLength(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+    // The category's own fields saved: the bar's «Зберегти» is not held.
+    expect(
+      screen.getByRole("button", { name: dict.common.save }),
+    ).not.toBeDisabled();
+  });
+
+  it("asks before the menu drops a draft — the fields or the template — and lets a clean card go", async () => {
+    const user = userEvent.setup();
+    enforcingServer();
+    await renderGuarded();
+
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
+
+    await user.click(await screen.findByLabelText("Гарантія"));
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: c.unsavedLeaveStay }));
+    await waitFor(() =>
+      expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument(),
+    );
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });
 

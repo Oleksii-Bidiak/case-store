@@ -9,11 +9,14 @@ import {
   BrandForm,
   brandFormValuesToDto,
   placeBrandSaveError,
+  type BrandFormLock,
   type BrandFormSetError,
   type BrandFormInput,
   type BrandFormValues,
+  type BrandSaveLock,
 } from "@/features/brand-form";
 import {
+  fetchFreshBrand,
   getBrandControllerAdminFindAllQueryKey,
   getBrandControllerFindByIdQueryKey,
   useBrandControllerFindById,
@@ -74,12 +77,34 @@ export function EditBrandView({ brandId }: EditBrandViewProps) {
 
   const brand = data?.data;
 
+  // TASK-2537: the version the form is judged against, and the way back to
+  // the server's one when a colleague saved first.
+  const lock: BrandFormLock | undefined = brand
+    ? {
+        current: brand.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshBrand(queryClient, brandId);
+          return {
+            version: fresh.updatedAt,
+            values: mapBrandToFormValues(fresh),
+          };
+        },
+      }
+    : undefined;
+
   const handleSubmit = (
     values: BrandFormValues,
     setError: BrandFormSetError,
+    save: BrandSaveLock,
   ) => {
     update.mutate(
-      { id: brandId, data: brandFormValuesToDto(values) },
+      {
+        id: brandId,
+        data: {
+          ...brandFormValuesToDto(values),
+          expectedUpdatedAt: save.expectedUpdatedAt,
+        },
+      },
       {
         onSuccess: () => {
           void queryClient.invalidateQueries({
@@ -92,6 +117,9 @@ export function EditBrandView({ brandId }: EditBrandViewProps) {
           router.push("/brands");
         },
         onError: (error) => {
+          // A colleague saved first: the panel in the bar, not a toast —
+          // checked before the slug-taken 409, which shares the status.
+          if (save.onSaveError(error)) return;
           // TASK-1984 Rule 6b: under the field when it is about one; the
           // server's own words otherwise.
           if (placeBrandSaveError(error, setError)) return;
@@ -138,6 +166,7 @@ export function EditBrandView({ brandId }: EditBrandViewProps) {
         <BrandForm
           id={brandId}
           defaultValues={mapBrandToFormValues(brand)}
+          lock={lock}
           onSubmit={handleSubmit}
           isPending={update.isPending}
           submitLabel={dict.common.save}

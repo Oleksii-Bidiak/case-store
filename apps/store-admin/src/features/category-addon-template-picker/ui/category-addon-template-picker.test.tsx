@@ -11,6 +11,10 @@ import { CategoryAddonTemplatePicker } from "./category-addon-template-picker";
 import { useCategoryAddonTemplate } from "../model/use-category-addon-template";
 
 const d = dict.categories.addonTemplate;
+const c = dict.canon;
+
+/** The own template's version the GET serves unless a test says otherwise. */
+const V1 = "1".repeat(64);
 
 const services = [
   {
@@ -50,7 +54,9 @@ function arrange(options: {
       HttpResponse.json({ data: services }),
     ),
     http.get("*/api/addon-services/templates/category/:categoryId", () =>
-      HttpResponse.json({ data: { addonServiceIds: ownIds } }),
+      HttpResponse.json({
+        data: { addonServiceIds: ownIds, templateVersion: V1 },
+      }),
     ),
     http.get(
       "*/api/addon-services/templates/category/:categoryId/resolved",
@@ -170,13 +176,18 @@ describe("CategoryAddonTemplatePicker (TASK-174)", () => {
 
   it("PATCHes the full replacement set when the form saves, and is clean after", async () => {
     arrange({ ownIds: ["svc-warranty"], source: "own" });
-    let body: { addonServiceIds?: string[] } | null = null;
+    let body: { addonServiceIds: string[] } | null = null;
     server.use(
       http.patch(
         "*/api/addon-services/templates/category/:categoryId",
         async ({ request }) => {
-          body = (await request.json()) as { addonServiceIds?: string[] };
-          return HttpResponse.json({ data: { addonServiceIds: [] } });
+          body = (await request.json()) as { addonServiceIds: string[] };
+          return HttpResponse.json({
+            data: {
+              addonServiceIds: body.addonServiceIds,
+              templateVersion: "2".repeat(64),
+            },
+          });
         },
       ),
     );
@@ -193,21 +204,25 @@ describe("CategoryAddonTemplatePicker (TASK-174)", () => {
     await waitFor(() =>
       expect(body).toEqual({
         addonServiceIds: ["svc-warranty", "svc-insurance"],
+        expectedVersion: V1,
       }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(true));
     expect(screen.getByTestId("dirty")).toHaveTextContent("false");
+    expect(screen.getByLabelText("Страхування")).toBeChecked();
   });
 
   it("saving with nothing checked clears the own template (empty array is a real payload)", async () => {
     arrange({ ownIds: ["svc-warranty"], source: "own" });
-    let body: { addonServiceIds?: string[] } | null = null;
+    let body: { addonServiceIds: string[] } | null = null;
     server.use(
       http.patch(
         "*/api/addon-services/templates/category/:categoryId",
         async ({ request }) => {
-          body = (await request.json()) as { addonServiceIds?: string[] };
-          return HttpResponse.json({ data: { addonServiceIds: [] } });
+          body = (await request.json()) as { addonServiceIds: string[] };
+          return HttpResponse.json({
+            data: { addonServiceIds: [], templateVersion: "2".repeat(64) },
+          });
         },
       ),
     );
@@ -223,7 +238,9 @@ describe("CategoryAddonTemplatePicker (TASK-174)", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "save-all" }));
 
-    await waitFor(() => expect(body).toEqual({ addonServiceIds: [] }));
+    await waitFor(() =>
+      expect(body).toEqual({ addonServiceIds: [], expectedVersion: V1 }),
+    );
   });
 
   it("a failed save REJECTS (so the form can stop and say so) and stays dirty", async () => {
@@ -242,5 +259,143 @@ describe("CategoryAddonTemplatePicker (TASK-174)", () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(false));
     expect(screen.getByTestId("dirty")).toHaveTextContent("true");
+  });
+});
+
+describe("CategoryAddonTemplatePicker — a colleague saved first (TASK-2537)", () => {
+  /**
+   * A server that ENFORCES the template's token: a PATCH whose
+   * `expectedVersion` is not the current one is a 409 STALE_WRITE, a good one
+   * moves the version and echoes it. `colleague` saves from another tab.
+   */
+  function enforcingServer(ownIds: string[]) {
+    const state = { ids: ownIds, version: 1 };
+    const bodies: { addonServiceIds: string[]; expectedVersion: string }[] = [];
+    const ver = () => String(state.version).repeat(64).slice(0, 64);
+    arrange({ ownIds, source: "own" });
+    server.use(
+      http.get("*/api/addon-services/templates/category/:categoryId", () =>
+        HttpResponse.json({
+          data: { addonServiceIds: state.ids, templateVersion: ver() },
+        }),
+      ),
+      http.patch(
+        "*/api/addon-services/templates/category/:categoryId",
+        async ({ request }) => {
+          const body = (await request.json()) as (typeof bodies)[number];
+          bodies.push(body);
+          if (body.expectedVersion !== ver()) {
+            return HttpResponse.json(
+              { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          state.ids = body.addonServiceIds;
+          state.version += 1;
+          return HttpResponse.json({
+            data: { addonServiceIds: state.ids, templateVersion: ver() },
+          });
+        },
+      ),
+    );
+    return {
+      bodies,
+      ver,
+      colleague: (ids: string[]) => {
+        state.ids = ids;
+        state.version += 1;
+      },
+    };
+  }
+
+  const warranty = () => screen.getByLabelText("Гарантія");
+  const insurance = () => screen.getByLabelText("Страхування");
+
+  it("two saves in a row from one load: the second sends the echoed version, never a 409", async () => {
+    const user = userEvent.setup();
+    const { bodies } = enforcingServer([]);
+    const onSaved = jest.fn();
+    renderWithProviders(<Harness onSaved={onSaved} />);
+
+    await user.click(await screen.findByLabelText("Гарантія"));
+    await user.click(screen.getByRole("button", { name: "save-all" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(true));
+
+    await user.click(insurance());
+    await user.click(screen.getByRole("button", { name: "save-all" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+
+    expect(onSaved).toHaveBeenLastCalledWith(true);
+    expect(bodies[1]).toMatchObject({ expectedVersion: "2".repeat(64) });
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("a stale save opens the panel IN the section and keeps the ticks", async () => {
+    const user = userEvent.setup();
+    const { colleague } = enforcingServer(["svc-warranty"]);
+    const onSaved = jest.fn();
+    renderWithProviders(<Harness onSaved={onSaved} />);
+    await waitFor(() => expect(warranty()).toBeChecked());
+
+    colleague([]);
+    await user.click(insurance());
+    await user.click(screen.getByRole("button", { name: "save-all" }));
+
+    const section = screen.getByRole("region", {
+      name: dict.categoryForm.sectionAddons,
+    });
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(section).toContainElement(screen.getByText(c.staleWriteTitle));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(false));
+    expect(insurance()).toBeChecked();
+    expect(warranty()).toBeChecked();
+  });
+
+  it("«Перечитати» drops the draft and shows the colleague's set", async () => {
+    const user = userEvent.setup();
+    const { colleague } = enforcingServer(["svc-warranty"]);
+    renderWithProviders(<Harness />);
+    await waitFor(() => expect(warranty()).toBeChecked());
+
+    colleague([]);
+    await user.click(insurance());
+    await user.click(screen.getByRole("button", { name: "save-all" }));
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(warranty()).not.toBeChecked());
+    expect(insurance()).not.toBeChecked();
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+    expect(screen.getByTestId("dirty")).toHaveTextContent("false");
+  });
+
+  it("«Залишити мої зміни» keeps the operator's tick, follows the colleague's untouched one, and saves against the fresh version", async () => {
+    const user = userEvent.setup();
+    const { bodies, colleague } = enforcingServer(["svc-warranty"]);
+    const onSaved = jest.fn();
+    renderWithProviders(<Harness onSaved={onSaved} />);
+    await waitFor(() => expect(warranty()).toBeChecked());
+
+    // The colleague took «Гарантія» off; this operator ticked «Страхування».
+    colleague([]);
+    await user.click(insurance());
+    await user.click(screen.getByRole("button", { name: "save-all" }));
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(insurance()).toBeChecked();
+    await waitFor(() => expect(warranty()).not.toBeChecked());
+
+    await user.click(screen.getByRole("button", { name: "save-all" }));
+    await waitFor(() => expect(onSaved).toHaveBeenLastCalledWith(true));
+    expect(bodies[1]).toEqual({
+      addonServiceIds: ["svc-insurance"],
+      expectedVersion: "2".repeat(64),
+    });
   });
 });

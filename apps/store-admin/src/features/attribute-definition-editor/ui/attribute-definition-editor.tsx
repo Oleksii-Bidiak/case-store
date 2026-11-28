@@ -17,9 +17,11 @@ import {
   type SortableTreeRowRenderProps,
 } from "@/shared/ui";
 import { countLabel } from "@/shared/lib/plural";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 import {
   AttributeDefinitionEntityType,
+  fetchFreshAttributeDefinition,
   useAttributeDefinitionControllerFindByCategory,
   useAttributeDefinitionControllerCreate,
   useAttributeDefinitionControllerUpdate,
@@ -29,10 +31,16 @@ import {
   getAttributeDefinitionControllerFindEffectiveQueryKey,
   getAttributeDefinitionControllerFacetCeilingQueryKey,
   type AttributeDefinitionEntity,
+  type AttributeDefinitionListResponse,
 } from "@/entities/attribute-definition";
-import { AttributeDefinitionForm } from "./attribute-definition-form";
+import {
+  AttributeDefinitionForm,
+  type AttributeDefinitionFormLock,
+  type AttributeDefinitionSaveLock,
+} from "./attribute-definition-form";
 import { FacetCeilingNotice, FacetCountInline } from "./facet-ceiling-notice";
 import {
+  definitionToFormValues,
   formValuesToDto,
   type AttributeDefinitionFormValues,
 } from "../model/attribute-definition-schema";
@@ -83,6 +91,12 @@ interface AttributeDefinitionEditorProps {
  * Order: drag a row by ⠿ (pointer), or «Вгору / Вниз» in the row's «⋯» — the
  * keyboard and touch path, and the WCAG 2.5.7 non-dragging alternative. Both
  * send the same `orderedIds` to the reorder endpoint.
+ *
+ * TASK-2537 / TASK-2538: an edit carries the definition's `updatedAt` the
+ * draft started from; a colleague's save in between is a 409 and the panel in
+ * the dialog. The dialog edits the LIVE row of the list (`editingLive`), so
+ * the version fetched for the panel reaches the form's untouched fields.
+ * Esc, the overlay, ✕ and «Скасувати» ask before dropping a draft.
  */
 export function AttributeDefinitionEditor({
   categoryId,
@@ -93,6 +107,11 @@ export function AttributeDefinitionEditor({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<AttributeDefinitionEntity | null>(
     null,
+  );
+  const [formDirty, setFormDirty] = useState(false);
+  const guardedOpenChange = useDirtyDialogGuard(
+    dialogOpen && formDirty,
+    setDialogOpen,
   );
   /** A dropped order, shown while its PATCH is in flight and the list refetches. */
   const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
@@ -113,6 +132,27 @@ export function AttributeDefinitionEditor({
       ? ordered
       : serverDefinitions;
   }, [pendingOrder, serverDefinitions]);
+
+  // The row being edited as the list holds it NOW (the snapshot if it left).
+  const editingLive = editing
+    ? (serverDefinitions.find((def) => def.id === editing.id) ?? editing)
+    : null;
+  const editLock: AttributeDefinitionFormLock | undefined = editingLive
+    ? {
+        current: editingLive.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshAttributeDefinition(
+            queryClient,
+            categoryId,
+            editingLive.id,
+          );
+          return {
+            version: fresh.updatedAt,
+            values: definitionToFormValues(fresh),
+          };
+        },
+      }
+    : undefined;
 
   const createMutation = useAttributeDefinitionControllerCreate();
   const updateMutation = useAttributeDefinitionControllerUpdate();
@@ -148,18 +188,42 @@ export function AttributeDefinitionEditor({
     setDialogOpen(true);
   };
 
-  const handleSubmit = (values: AttributeDefinitionFormValues) => {
+  const handleSubmit = (
+    values: AttributeDefinitionFormValues,
+    save: AttributeDefinitionSaveLock,
+  ) => {
     const data = formValuesToDto(values);
     if (editing) {
       updateMutation.mutate(
-        { id: editing.id, data },
         {
-          onSuccess: () => {
+          id: editing.id,
+          data: { ...data, expectedUpdatedAt: save.expectedUpdatedAt },
+        },
+        {
+          onSuccess: (response) => {
+            // The version just written into the list now, so reopening this
+            // row before the refetch lands does not start from the old one.
+            queryClient.setQueryData<AttributeDefinitionListResponse>(
+              getAttributeDefinitionControllerFindByCategoryQueryKey(
+                categoryId,
+              ),
+              (list) =>
+                list && {
+                  ...list,
+                  data: list.data.map((def) =>
+                    def.id === response.data.id ? response.data : def,
+                  ),
+                },
+            );
             void invalidate();
             toast.success(d.toastUpdated);
             setDialogOpen(false);
           },
-          onError: () => toast.error(d.toastError),
+          onError: (error) => {
+            // A colleague saved first: the panel in the dialog, not a toast.
+            if (save.onSaveError(error)) return;
+            toast.error(d.toastError);
+          },
         },
       );
     } else {
@@ -345,7 +409,7 @@ export function AttributeDefinitionEditor({
         </ul>
       )}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={guardedOpenChange}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editing ? d.editTitle : d.createTitle}</DialogTitle>
@@ -353,19 +417,12 @@ export function AttributeDefinitionEditor({
           <AttributeDefinitionForm
             key={editing?.id ?? "create"}
             defaultValues={
-              editing
-                ? {
-                    key: editing.key,
-                    label: editing.label,
-                    type: editing.type,
-                    unit: editing.unit ?? "",
-                    options: (editing.options ?? []).join("\n"),
-                    isFilterable: editing.isFilterable,
-                  }
-                : undefined
+              editingLive ? definitionToFormValues(editingLive) : undefined
             }
+            lock={editLock}
             onSubmit={handleSubmit}
-            onCancel={() => setDialogOpen(false)}
+            onDirtyChange={setFormDirty}
+            onCancel={() => guardedOpenChange(false)}
             isPending={createMutation.isPending || updateMutation.isPending}
             submitLabel={editing ? d.submitUpdate : d.submitCreate}
           />

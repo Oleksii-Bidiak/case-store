@@ -126,6 +126,25 @@ export function formValuesToDto(
 }
 
 /** Baseline empty values for the create form. */
+/** A saved definition onto the form's values. */
+export function definitionToFormValues(definition: {
+  key: string;
+  label: string;
+  type: AttributeDefinitionFormValues["type"];
+  unit?: string | null;
+  options?: string[] | null;
+  isFilterable: boolean;
+}): AttributeDefinitionFormValues {
+  return {
+    key: definition.key,
+    label: definition.label,
+    type: definition.type,
+    unit: definition.unit ?? "",
+    options: (definition.options ?? []).join("\n"),
+    isFilterable: definition.isFilterable,
+  };
+}
+
 export const EMPTY_ATTRIBUTE_DEFINITION: AttributeDefinitionFormValues = {
   key: "",
   label: "",

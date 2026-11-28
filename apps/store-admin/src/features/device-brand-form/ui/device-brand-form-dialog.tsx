@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/shared/ui/toast";
 import {
+  fetchFreshDeviceBrand,
   getAdminDeviceControllerFindBrandByIdQueryKey,
   getAdminDeviceControllerFindBrandsQueryKey,
   useAdminDeviceControllerCreateBrand,
@@ -19,6 +21,7 @@ import {
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
 import { refusalMessage } from "@/shared/lib/refusal-message";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import {
   deviceBrandValuesToDto,
   placeDeviceBrandSaveError,
@@ -26,7 +29,9 @@ import {
 } from "../model/device-brand-schema";
 import {
   DeviceBrandForm,
+  type DeviceBrandFormLock,
   type DeviceBrandFormSetError,
+  type DeviceBrandSaveLock,
 } from "./device-brand-form";
 
 const d = dict.devices;
@@ -48,6 +53,12 @@ interface DeviceBrandFormDialogProps {
  * or updates, refreshes the grid and closes; a refusal stays open with a toast.
  * The old `/devices/brands/new` and `/devices/brands/:id/edit` deep links open
  * this dialog over the list.
+ *
+ * TASK-2537 / TASK-2538: an edit carries the brand's `updatedAt` the draft
+ * started from; a colleague's save in between is a 409 and the panel above
+ * the buttons. Esc, the overlay, ✕ and «Скасувати» ask before dropping a
+ * draft. The `brand` prop is the grid's row; the version fetched for the
+ * panel is held here (`fetched`) until the grid catches up.
  */
 export function DeviceBrandFormDialog({
   open,
@@ -58,6 +69,29 @@ export function DeviceBrandFormDialog({
   const queryClient = useQueryClient();
   const create = useAdminDeviceControllerCreateBrand();
   const update = useAdminDeviceControllerUpdateBrand();
+
+  const [fetched, setFetched] = useState<DeviceBrandEntity | null>(null);
+  const source =
+    brand && fetched?.id === brand.id && fetched.updatedAt > brand.updatedAt
+      ? fetched
+      : brand;
+
+  const [isDirty, setIsDirty] = useState(false);
+  const guardedOpenChange = useDirtyDialogGuard(open && isDirty, onOpenChange);
+
+  const lock: DeviceBrandFormLock | undefined = brand
+    ? {
+        current: source?.updatedAt ?? brand.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshDeviceBrand(queryClient, brand.id);
+          setFetched(fresh);
+          void queryClient.invalidateQueries({
+            queryKey: getAdminDeviceControllerFindBrandsQueryKey(),
+          });
+          return { version: fresh.updatedAt, values: brandValues(fresh) };
+        },
+      }
+    : undefined;
 
   const invalidate = () => {
     void queryClient.invalidateQueries({
@@ -73,10 +107,14 @@ export function DeviceBrandFormDialog({
   const handleSubmit = (
     values: DeviceBrandFormValues,
     setError: DeviceBrandFormSetError,
+    save: DeviceBrandSaveLock,
   ) => {
     // TASK-1984 Rule 6b: under the field when it is about one; a refusal no
     // field takes in the server's own words; the dialog stays open.
     const onError = (fallback: string) => (error: unknown) => {
+      // A colleague saved first: the panel — checked before the slug-taken
+      // 409, which shares the status.
+      if (save.onSaveError(error)) return;
       if (placeDeviceBrandSaveError(error, setError)) return;
       toast.error(refusalMessage(error) ?? fallback);
     };
@@ -84,10 +122,16 @@ export function DeviceBrandFormDialog({
       update.mutate(
         {
           id: brand.id,
-          data: deviceBrandValuesToDto(values, { isUpdate: true }),
+          data: {
+            ...deviceBrandValuesToDto(values, { isUpdate: true }),
+            expectedUpdatedAt: save.expectedUpdatedAt,
+          },
         },
         {
-          onSuccess: () => {
+          onSuccess: (response) => {
+            // The grid's row is this dialog's next `brand`: the version just
+            // written goes in now, so a quick reopen starts from it.
+            setFetched(response.data);
             invalidate();
             toast.success(d.toastBrandUpdated);
             onOpenChange(false);
@@ -111,7 +155,7 @@ export function DeviceBrandFormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={guardedOpenChange}>
       <DialogContent className="sm:max-w-120">
         <DialogHeader>
           <DialogTitle>
@@ -125,19 +169,13 @@ export function DeviceBrandFormDialog({
         <DeviceBrandForm
           key={brand?.id ?? "new"}
           id={brand?.id}
-          defaultValues={
-            brand
-              ? {
-                  name: brand.name,
-                  slug: brand.slug,
-                  isActive: brand.isActive,
-                }
-              : undefined
-          }
+          defaultValues={source ? brandValues(source) : undefined}
+          lock={lock}
           onSubmit={handleSubmit}
+          onDirtyChange={setIsDirty}
           isPending={create.isPending || update.isPending}
           submitLabel={brand ? f.submit : f.createSubmit}
-          onCancel={() => onOpenChange(false)}
+          onCancel={() => guardedOpenChange(false)}
           readOnly={readOnly}
           footer={
             brand ? (
@@ -158,4 +196,9 @@ export function DeviceBrandFormDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** A device brand onto the form's input shape. */
+function brandValues(brand: DeviceBrandEntity) {
+  return { name: brand.name, slug: brand.slug, isActive: brand.isActive };
 }

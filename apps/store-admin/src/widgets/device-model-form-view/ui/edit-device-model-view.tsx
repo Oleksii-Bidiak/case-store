@@ -9,11 +9,14 @@ import {
   DeviceModelForm,
   deviceModelValuesToDto,
   placeDeviceModelSaveError,
+  type DeviceModelFormLock,
   type DeviceModelFormSetError,
   type DeviceModelFormInput,
   type DeviceModelFormValues,
+  type DeviceModelSaveLock,
 } from "@/features/device-model-form";
 import {
+  fetchFreshDeviceModel,
   getAdminDeviceControllerFindModelsQueryKey,
   getAdminDeviceControllerFindModelByIdQueryKey,
   useAdminDeviceControllerFindModelById,
@@ -44,8 +47,9 @@ interface EditDeviceModelViewProps {
  * «Товари» filtered by the device, for a session with `products:read`) and
  * «Сторінок на сайті». Without `devices:write` the same page is view-only.
  *
- * «Змінено» is not drawn: the model entity carries no `updatedAt` (TASK-1082
- * API tail). A missing model (404) redirects back to the list.
+ * TASK-2537: the save carries the model's `updatedAt` the operator started
+ * editing from; a colleague's save in between is a 409 and the panel in the
+ * bar. A missing model (404) redirects back to the list.
  */
 export function EditDeviceModelView({ modelId }: EditDeviceModelViewProps) {
   const router = useRouter();
@@ -73,12 +77,34 @@ export function EditDeviceModelView({ modelId }: EditDeviceModelViewProps) {
 
   const model = data?.data;
 
+  // TASK-2537: the version the form is judged against, and the way back to
+  // the server's one when a colleague saved first.
+  const lock: DeviceModelFormLock | undefined = model
+    ? {
+        current: model.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshDeviceModel(queryClient, modelId);
+          return {
+            version: fresh.updatedAt,
+            values: mapModelToFormValues(fresh),
+          };
+        },
+      }
+    : undefined;
+
   const handleSubmit = (
     values: DeviceModelFormValues,
     setError: DeviceModelFormSetError,
+    save: DeviceModelSaveLock,
   ) => {
     update.mutate(
-      { id: modelId, data: deviceModelValuesToDto(values, { isUpdate: true }) },
+      {
+        id: modelId,
+        data: {
+          ...deviceModelValuesToDto(values, { isUpdate: true }),
+          expectedUpdatedAt: save.expectedUpdatedAt,
+        },
+      },
       {
         onSuccess: () => {
           void queryClient.invalidateQueries({
@@ -93,6 +119,9 @@ export function EditDeviceModelView({ modelId }: EditDeviceModelViewProps) {
         // TASK-1984 Rule 6b: under the field when it is about one; a refusal
         // no field takes in the server's own words.
         onError: (error) => {
+          // A colleague saved first: the panel in the bar, not a toast —
+          // checked before the slug-taken 409, which shares the status.
+          if (save.onSaveError(error)) return;
           if (placeDeviceModelSaveError(error, setError)) return;
           toast.error(refusalMessage(error) ?? d.toastModelUpdateFailed);
         },
@@ -144,6 +173,7 @@ export function EditDeviceModelView({ modelId }: EditDeviceModelViewProps) {
         <DeviceModelForm
           id={modelId}
           defaultValues={mapModelToFormValues(model)}
+          lock={lock}
           onSubmit={handleSubmit}
           isPending={update.isPending}
           readOnly={!canWrite}

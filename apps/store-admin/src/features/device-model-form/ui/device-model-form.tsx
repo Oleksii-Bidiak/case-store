@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   type FormEvent,
   type ReactNode,
 } from "react";
@@ -21,6 +22,10 @@ import {
 } from "@/entities/device";
 import { useSeoSettingsControllerGetSettings } from "@/entities/seo-settings";
 import { slugify } from "@/shared/lib";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import {
   resolveEffectiveTitleTemplate,
   resolvePreviewSiteName,
@@ -72,14 +77,44 @@ const TITLE_COMFORT = 60;
 const DESCRIPTION_COMFORT = 160;
 const LEAD_COMFORT = 1000;
 
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface DeviceModelFormLock {
+  /** The model's `updatedAt` as loaded. */
+  current: string;
+  /** The model past the cache, mapped to form values. */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<DeviceModelFormInput>>>;
+}
+
+/** What the page's save needs from the lock (TASK-2537). */
+export interface DeviceModelSaveLock {
+  /** Send as `expectedUpdatedAt`. Empty in create mode. */
+  expectedUpdatedAt: string;
+  /** Call FIRST in `onError`: `true` — a stale 409, the panel handles it. */
+  onSaveError: (error: unknown) => boolean;
+}
+
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new device model has no saved version"));
+
 interface DeviceModelFormProps {
+  /**
+   * Entity id (edit mode). forms.md Rule 2a: the form follows the model
+   * through `values` + `keepDirtyValues`; a DIFFERENT id re-seeds it whole.
+   */
   id?: string;
   defaultValues?: Partial<DeviceModelFormInput>;
+  /**
+   * Edit mode (TASK-2537): a colleague's save in between is a 409 and the
+   * panel in the bar.
+   */
+  lock?: DeviceModelFormLock;
   /** `setError` puts a server refusal under its field (TASK-1984) — hand it
    *  to `placeDeviceModelSaveError`. */
   onSubmit: (
     values: DeviceModelFormValues,
     setError: DeviceModelFormSetError,
+    save: DeviceModelSaveLock,
   ) => void;
   isPending: boolean;
   /** The sticky bar's primary button: «Зберегти» / «Створити модель». */
@@ -151,6 +186,7 @@ const errorId = (field: FieldName) => `device-model-${field}-error`;
 export function DeviceModelForm({
   id,
   defaultValues,
+  lock,
   onSubmit,
   isPending,
   submitLabel = f.submit,
@@ -159,6 +195,7 @@ export function DeviceModelForm({
   aside,
   barActions,
 }: DeviceModelFormProps) {
+  const seed: DeviceModelFormInput = { ...EMPTY_VALUES, ...defaultValues };
   const {
     register,
     control,
@@ -168,14 +205,20 @@ export function DeviceModelForm({
     formState: { errors, dirtyFields, submitCount },
   } = useForm<DeviceModelFormInput, unknown, DeviceModelFormValues>({
     resolver: zodResolver(deviceModelSchema),
-    defaultValues: EMPTY_VALUES,
+    // forms.md Rule 2a in edit mode: follow the model, keep the edits — so
+    // «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. Create mode seeds once.
+    ...(id ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
   });
 
-  // forms.md Rule 2b: re-seed only when navigating to a different entity.
+  // A DIFFERENT model (the route moved on) starts from its own values —
+  // `keepDirtyValues` must not carry the previous one's draft over.
+  const seededId = useRef(id);
   useEffect(() => {
-    if (id && defaultValues) {
-      reset({ ...EMPTY_VALUES, ...defaultValues });
-    }
+    if (seededId.current === id) return;
+    seededId.current = id;
+    reset(seed, { keepDirtyValues: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -220,9 +263,24 @@ export function DeviceModelForm({
     section.fields.some((field) => dirtyFields[field]),
   ).map((section) => section.label);
 
+  // TASK-2537: the token is the version the operator started editing; a
+  // colleague's save in between is a 409 and the panel in the bar.
+  const stale = useStaleWriteGuard<Partial<DeviceModelFormInput>>({
+    isDirty: !readOnly && dirtySections.length > 0,
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset({ ...EMPTY_VALUES, ...fresh.values }, { keepDirtyValues: false }),
+  });
+
   const onFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     if (event.target !== event.currentTarget) return;
-    void handleSubmit((values) => onSubmit(values, setError))(event);
+    void handleSubmit((values) =>
+      onSubmit(values, setError, {
+        expectedUpdatedAt: stale.token,
+        onSaveError: stale.onSaveError,
+      }),
+    )(event);
   };
 
   const fieldA11y = (field: FieldName, ...hintIds: (string | undefined)[]) => {
@@ -544,10 +602,17 @@ export function DeviceModelForm({
         <FormActionsBar
           variant="sticky"
           dirtySections={dirtySections}
-          onDiscard={id ? () => reset() : undefined}
+          // The form-level `keepDirtyValues` would otherwise keep the edits.
+          onDiscard={
+            id ? () => reset(undefined, { keepDirtyValues: false }) : undefined
+          }
           saveLabel={isPending ? dict.common.saving : submitLabel}
           formId={FORM_ID}
           isSaving={isPending}
+          // TASK-2538: leaving a dirty model asks — the menu, and the create
+          // page's «Скасувати», a plain link the click guard catches.
+          guardUnsaved
+          conflict={stale.panel}
         >
           {barActions}
         </FormActionsBar>

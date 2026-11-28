@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
 import {
   Controller,
   useForm,
@@ -9,6 +9,10 @@ import {
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { slugify } from "@/shared/lib";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import {
   FieldError,
   FormActionsBar,
@@ -39,17 +43,49 @@ const FORM_ID = "brand-form";
 
 export type BrandFormSetError = UseFormSetError<BrandFormInput>;
 
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface BrandFormLock {
+  /** The brand's `updatedAt` as loaded. */
+  current: string;
+  /** The brand past the cache, mapped to form values. */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<BrandFormInput>>>;
+}
+
+/** What the page's save needs from the lock (TASK-2537). */
+export interface BrandSaveLock {
+  /** Send as `expectedUpdatedAt`. Empty in create mode. */
+  expectedUpdatedAt: string;
+  /** Call FIRST in `onError`: `true` — a stale 409, the panel handles it. */
+  onSaveError: (error: unknown) => boolean;
+}
+
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new brand has no saved version"));
+
 interface BrandFormProps {
-  /** Entity id (edit mode). Drives the forms.md Rule 2b reset: the form
-   *  re-seeds from `defaultValues` only when navigating to a different brand,
-   *  never on a background refetch. Omitted in create mode. */
+  /**
+   * Entity id (edit mode). forms.md Rule 2a: the form follows the brand
+   * through `values` + `keepDirtyValues` — a refetch refreshes the fields the
+   * operator has not touched and keeps the ones they have. A DIFFERENT id
+   * re-seeds it whole. Omitted in create mode.
+   */
   id?: string;
   defaultValues?: Partial<BrandFormInput>;
+  /**
+   * Edit mode (TASK-2537): a colleague's save in between is a 409 and the
+   * panel in the bar.
+   */
+  lock?: BrandFormLock;
   /**
    * The page's save. `setError` is how a server refusal lands under its field
    * (TASK-1984, Rule 6b) — hand it to `placeBrandSaveError`.
    */
-  onSubmit: (values: BrandFormValues, setError: BrandFormSetError) => void;
+  onSubmit: (
+    values: BrandFormValues,
+    setError: BrandFormSetError,
+    save: BrandSaveLock,
+  ) => void;
   isPending: boolean;
   /** The sticky bar's primary button: «Зберегти» / «Створити бренд». */
   submitLabel?: string;
@@ -115,12 +151,14 @@ export function BrandForm({ readOnly = false, ...props }: BrandFormProps) {
 function EditableBrandForm({
   id,
   defaultValues,
+  lock,
   onSubmit,
   isPending,
   submitLabel = f.submit,
   aside,
   barActions,
 }: Omit<BrandFormProps, "readOnly">) {
+  const seed: BrandFormInput = { ...EMPTY_VALUES, ...defaultValues };
   const {
     register,
     control,
@@ -131,15 +169,20 @@ function EditableBrandForm({
     formState: { errors, dirtyFields, submitCount },
   } = useForm<BrandFormInput, unknown, BrandFormValues>({
     resolver: zodResolver(brandSchema),
-    defaultValues: EMPTY_VALUES,
+    // forms.md Rule 2a in edit mode: follow the brand, keep the edits — so
+    // «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. Create mode seeds once.
+    ...(id ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
   });
 
-  // forms.md Rule 2b: re-seed only when navigating to a different entity (`id`
-  // changes), NOT on every render or background refetch.
+  // A DIFFERENT brand (the route moved on) starts from its own values —
+  // `keepDirtyValues` must not carry the previous one's draft over.
+  const seededId = useRef(id);
   useEffect(() => {
-    if (id && defaultValues) {
-      reset({ ...EMPTY_VALUES, ...defaultValues });
-    }
+    if (seededId.current === id) return;
+    seededId.current = id;
+    reset(seed, { keepDirtyValues: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -170,10 +213,25 @@ function EditableBrandForm({
     section.fields.some((field) => dirtyFields[field]),
   ).map((section) => section.label);
 
+  // TASK-2537: the token is the version the operator started editing; a
+  // colleague's save in between is a 409 and the panel in the bar.
+  const stale = useStaleWriteGuard<Partial<BrandFormInput>>({
+    isDirty: dirtySections.length > 0,
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset({ ...EMPTY_VALUES, ...fresh.values }, { keepDirtyValues: false }),
+  });
+
   const onFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     // A submit bubbling through a portal (the media picker's dialog) is not ours.
     if (event.target !== event.currentTarget) return;
-    void handleSubmit((values) => onSubmit(values, setError))(event);
+    void handleSubmit((values) =>
+      onSubmit(values, setError, {
+        expectedUpdatedAt: stale.token,
+        onSaveError: stale.onSaveError,
+      }),
+    )(event);
   };
 
   const fieldA11y = (field: FieldName, hintId?: string) => {
@@ -317,10 +375,17 @@ function EditableBrandForm({
       <FormActionsBar
         variant="sticky"
         dirtySections={dirtySections}
-        onDiscard={id ? () => reset() : undefined}
+        // The form-level `keepDirtyValues` would otherwise keep the edits.
+        onDiscard={
+          id ? () => reset(undefined, { keepDirtyValues: false }) : undefined
+        }
         saveLabel={isPending ? dict.common.saving : submitLabel}
         formId={FORM_ID}
         isSaving={isPending}
+        // TASK-2538: leaving a dirty brand asks — the menu, and the create
+        // page's «Скасувати», a plain link the click guard catches.
+        guardUnsaved
+        conflict={stale.panel}
       >
         {barActions}
       </FormActionsBar>

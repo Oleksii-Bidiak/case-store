@@ -124,13 +124,22 @@ export type AddonServiceFormInput = z.input<typeof addonServiceSchema>;
 export type AddonServiceFormValues = z.output<typeof addonServiceSchema>;
 
 /**
+ * The update payload without its lock token: the dialog adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type AddonServiceUpdateFields = Omit<
+  UpdateAddonServiceDto,
+  "expectedUpdatedAt"
+>;
+
+/**
  * Map parsed form values to a create/update payload. A blank description is
  * dropped so the backend treats it as "not provided" rather than an empty
  * string. Create and update share the same additive shape.
  */
 export function addonServiceFormValuesToDto(
   values: AddonServiceFormValues,
-): CreateAddonServiceDto & UpdateAddonServiceDto {
+): CreateAddonServiceDto & AddonServiceUpdateFields {
   const description = values.description?.trim();
 
   return {

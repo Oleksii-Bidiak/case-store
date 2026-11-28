@@ -33,6 +33,9 @@ export {
 
 export { categoryNamesById } from "./lib/category-names";
 
+// TASK-2537: the category past the cache, for a save refused as stale.
+export { fetchFreshCategory } from "./lib/fetch-fresh-category";
+
 // TASK-1956: the assignable icon keys and their admin labels.
 export {
   CATEGORY_ICON_KEYS,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import { Label } from "@/shared/ui";
+import { Label, StaleWritePanel } from "@/shared/ui";
 import { formatCurrency } from "@/shared/lib/format";
 import { dict } from "@/shared/config";
 import type { CategoryAddonTemplateApi } from "../model/use-category-addon-template";
@@ -33,14 +33,26 @@ interface CategoryAddonTemplatePickerProps {
  * It no longer has a button of its own: one «Зберегти» saves the whole form,
  * this section included, and the sticky bar names it among the unsaved
  * sections — so it cannot silently ride along, nor be silently forgotten.
+ *
+ * TASK-2537: a colleague's template save in between is a 409, and its panel
+ * shows HERE — over the ticks it is about — not in the page's bar, which
+ * speaks for the category's own fields.
  */
 export function CategoryAddonTemplatePicker({
   template,
   id,
 }: CategoryAddonTemplatePickerProps) {
   const headingId = useId();
-  const { services, selected, toggle, isLoading, isError, source, sourceName } =
-    template;
+  const {
+    services,
+    selected,
+    toggle,
+    isLoading,
+    isError,
+    source,
+    sourceName,
+    conflict,
+  } = template;
 
   return (
     <section
@@ -54,6 +66,8 @@ export function CategoryAddonTemplatePicker({
         </h3>
         <p className="text-xs text-muted-foreground">{d.hint}</p>
       </div>
+
+      {conflict ? <StaleWritePanel {...conflict} /> : null}
 
       {/* Inheritance affordance — only meaningful once the resolve call lands. */}
       {source === "inherited" && sourceName && (
