@@ -149,7 +149,7 @@ export class FaqService {
     let items;
     let total;
     try {
-      ({ items, total } = await this.repository.reorderAll(dto.orderedIds));
+      ({ items, total } = await this.repository.reorderAll(dto.orderedIds, dto.expectedIds));
     } catch (error) {
       throw reorderErrorToHttp(error);
     }

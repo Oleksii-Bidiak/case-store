@@ -220,7 +220,7 @@ describe('DeviceRepository', () => {
           { id: a, name: 'Apple', _count: { models: 7 } },
         ]);
 
-      const result = await repo.reorderBrands([b, a]);
+      const result = await repo.reorderBrands([b, a], [a, b]);
 
       expect(result).toEqual({
         brands: [
@@ -242,7 +242,9 @@ describe('DeviceRepository', () => {
     it('rejects a duplicate id (DUPLICATE_ID) and writes nothing', async () => {
       deviceBrandDelegate.findMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
-      await expect(repo.reorderBrands([a, a])).rejects.toBeInstanceOf(ReorderDuplicateIdError);
+      await expect(repo.reorderBrands([a, a], [a, b])).rejects.toBeInstanceOf(
+        ReorderDuplicateIdError,
+      );
 
       expect(deviceBrandDelegate.updateMany).not.toHaveBeenCalled();
     });

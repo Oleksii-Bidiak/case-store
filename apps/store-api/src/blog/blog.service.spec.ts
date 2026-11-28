@@ -926,9 +926,12 @@ describe('BlogService', () => {
     it('returns the refreshed list and purges the blog collection tag', async () => {
       repositoryMock.reorderCategories.mockResolvedValue([catRow(b, 0), catRow(a, 1)]);
 
-      const result = await service.reorderCategories({ orderedIds: [b, a] }, 'admin-1');
+      const result = await service.reorderCategories(
+        { orderedIds: [b, a], expectedIds: [b, a] },
+        'admin-1',
+      );
 
-      expect(repositoryMock.reorderCategories).toHaveBeenCalledWith([b, a]);
+      expect(repositoryMock.reorderCategories).toHaveBeenCalledWith([b, a], [b, a]);
       expect(result.items).toHaveLength(2);
       expect(result.items[0]).toBeInstanceOf(BlogCategoryEntity);
       expect(result.items[0].id).toBe(b);
@@ -944,7 +947,7 @@ describe('BlogService', () => {
       repositoryMock.reorderCategories.mockRejectedValue(new ReorderNotFoundError());
 
       await expect(
-        service.reorderCategories({ orderedIds: [a] }, 'admin-1'),
+        service.reorderCategories({ orderedIds: [a], expectedIds: [a] }, 'admin-1'),
       ).rejects.toBeInstanceOf(NotFoundException);
 
       expect(revalidationMock.revalidate).not.toHaveBeenCalled();

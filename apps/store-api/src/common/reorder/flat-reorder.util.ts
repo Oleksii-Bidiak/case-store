@@ -59,7 +59,8 @@ export interface ReorderTransactionClient {
  * silently overwrites the first tab's saved order. When given, it is compared right after
  * check 1: a snapshot that is not exactly `expectedIds`, in that order, is STALE — so a row
  * removed since the load is a 409 the client reloads from, not a NOT_FOUND. Without it the
- * three checks above are the whole contract (every list but the home blocks, for now).
+ * three checks above are the whole contract — no list on {@link reorderBucket} relies on that
+ * since TASK-2606 (it requires the loaded order).
  */
 export function assertFlatReorder(
   snapshotIds: readonly string[],
@@ -109,11 +110,12 @@ export interface ReorderBucketParams<T> {
   /** The COMPLETE, FINAL ordering of the bucket. The array index becomes `sortOrder`. */
   orderedIds: readonly string[];
   /**
-   * The order the client loaded (TASK-2547) — see {@link assertFlatReorder}. When given, the
+   * The order the client loaded (TASK-2547; REQUIRED since TASK-2606, so a new list cannot
+   * forget it) — see {@link assertFlatReorder}. The
    * `snapshot` MUST be read in the same order the list endpoint returns, or every request
    * would be stale.
    */
-  expectedIds?: readonly string[];
+  expectedIds: readonly string[];
   /** Extra WHERE guard on every write, so a foreign id can never be stolen into this bucket. */
   scope?: Record<string, unknown>;
   /**

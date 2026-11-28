@@ -244,7 +244,11 @@ describe('Flat reorder endpoints (e2e)', () => {
   // ─── PATCH /api/admin/banners/reorder ───────────────────────────────────────
 
   describe('PATCH /api/admin/banners/reorder', () => {
-    const body = { placement: BannerPlacement.HERO_SLIDE, orderedIds: [idB, idA] };
+    const body = {
+      placement: BannerPlacement.HERO_SLIDE,
+      orderedIds: [idB, idA],
+      expectedIds: [idA, idB],
+    };
 
     it('returns 401 without an auth token', async () => {
       await request(app.getHttpServer()).patch('/api/admin/banners/reorder').send(body).expect(401);
@@ -268,7 +272,11 @@ describe('Flat reorder endpoints (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/banners/reorder')
         .set('Authorization', `Bearer ${token}`)
-        .send({ placement: BannerPlacement.HERO_SLIDE, orderedIds: ['not-a-uuid'] })
+        .send({
+          placement: BannerPlacement.HERO_SLIDE,
+          orderedIds: ['not-a-uuid'],
+          expectedIds: [idA],
+        })
         .expect(400);
 
       expect(bannerRepositoryMock.reorderPlacement).not.toHaveBeenCalled();
@@ -280,7 +288,7 @@ describe('Flat reorder endpoints (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/banners/reorder')
         .set('Authorization', `Bearer ${token}`)
-        .send({ placement: 'NOWHERE', orderedIds: [idA] })
+        .send({ placement: 'NOWHERE', orderedIds: [idA], expectedIds: [idA] })
         .expect(400);
 
       expect(bannerRepositoryMock.reorderPlacement).not.toHaveBeenCalled();
@@ -321,6 +329,7 @@ describe('Flat reorder endpoints (e2e)', () => {
       expect(bannerRepositoryMock.reorderPlacement).toHaveBeenCalledWith(
         BannerPlacement.HERO_SLIDE,
         [idB, idA],
+        [idA, idB],
       );
     });
 
@@ -341,7 +350,7 @@ describe('Flat reorder endpoints (e2e)', () => {
   // ─── PATCH /api/admin/blog/categories/reorder ───────────────────────────────
 
   describe('PATCH /api/admin/blog/categories/reorder', () => {
-    const body = { orderedIds: [idB, idA] };
+    const body = { orderedIds: [idB, idA], expectedIds: [idA, idB] };
 
     it('returns 401 without an auth token', async () => {
       await request(app.getHttpServer())
@@ -368,7 +377,7 @@ describe('Flat reorder endpoints (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/blog/categories/reorder')
         .set('Authorization', `Bearer ${token}`)
-        .send({ orderedIds: ['not-a-uuid'] })
+        .send({ orderedIds: ['not-a-uuid'], expectedIds: [idA] })
         .expect(400);
 
       expect(blogRepositoryMock.reorderCategories).not.toHaveBeenCalled();
@@ -402,7 +411,7 @@ describe('Flat reorder endpoints (e2e)', () => {
 
       expect(response.body.data).toHaveLength(1);
       expect(response.body.data[0]).toMatchObject({ id: idA, slug: 'guides', sortOrder: 0 });
-      expect(blogRepositoryMock.reorderCategories).toHaveBeenCalledWith([idB, idA]);
+      expect(blogRepositoryMock.reorderCategories).toHaveBeenCalledWith([idB, idA], [idA, idB]);
     });
 
     it('surfaces REORDER_NOT_FOUND as a 404 with the stable code', async () => {
@@ -422,7 +431,7 @@ describe('Flat reorder endpoints (e2e)', () => {
   // ─── PATCH /api/admin/devices/brands/reorder ────────────────────────────────
 
   describe('PATCH /api/admin/devices/brands/reorder', () => {
-    const body = { orderedIds: [idB, idA] };
+    const body = { orderedIds: [idB, idA], expectedIds: [idA, idB] };
 
     it('returns 401 without an auth token', async () => {
       await request(app.getHttpServer())
@@ -449,7 +458,7 @@ describe('Flat reorder endpoints (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/devices/brands/reorder')
         .set('Authorization', `Bearer ${token}`)
-        .send({ orderedIds: ['not-a-uuid'] })
+        .send({ orderedIds: ['not-a-uuid'], expectedIds: [idA] })
         .expect(400);
 
       expect(deviceRepositoryMock.reorderBrands).not.toHaveBeenCalled();
@@ -483,7 +492,7 @@ describe('Flat reorder endpoints (e2e)', () => {
 
       expect(response.body.data).toHaveLength(1);
       expect(response.body.data[0]).toMatchObject({ id: idA, name: 'Apple', modelCount: 7 });
-      expect(deviceRepositoryMock.reorderBrands).toHaveBeenCalledWith([idB, idA]);
+      expect(deviceRepositoryMock.reorderBrands).toHaveBeenCalledWith([idB, idA], [idA, idB]);
     });
 
     it('surfaces REORDER_DUPLICATE_ID as a 400 with the stable code', async () => {
@@ -497,6 +506,28 @@ describe('Flat reorder endpoints (e2e)', () => {
         .expect(400);
 
       expect(response.body).toMatchObject({ error: 'REORDER_DUPLICATE_ID', statusCode: 400 });
+    });
+  });
+
+  // TASK-2606: without the order the tab loaded the server cannot tell a second tab's
+  // permutation from a fresh drag — so the body is refused before any repository call.
+  describe.each([
+    ['/api/admin/banners/reorder', { placement: BannerPlacement.HERO_SLIDE }],
+    ['/api/admin/blog/categories/reorder', {}],
+    ['/api/admin/devices/brands/reorder', {}],
+  ])('PATCH %s without expectedIds', (route, extra) => {
+    it('returns 400 and reorders nothing', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      await request(app.getHttpServer())
+        .patch(route)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ...extra, orderedIds: [idB, idA] })
+        .expect(400);
+
+      expect(bannerRepositoryMock.reorderPlacement).not.toHaveBeenCalled();
+      expect(blogRepositoryMock.reorderCategories).not.toHaveBeenCalled();
+      expect(deviceRepositoryMock.reorderBrands).not.toHaveBeenCalled();
     });
   });
 });

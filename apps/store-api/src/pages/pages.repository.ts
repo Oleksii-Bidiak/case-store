@@ -27,6 +27,16 @@ const LOCK_RESOURCE = 'pages';
 /** Static pages are ONE global list — a single bucket, hence the `null` bucket key. */
 const PAGES_LOCK_KEY = lockKey(LOCK_RESOURCE, null);
 
+/**
+ * The admin list's order — and the reorder snapshot's (TASK-2606: `expectedIds` is compared
+ * against the snapshot IN ORDER, so the two must agree exactly). `id` breaks a full tie.
+ */
+const ADMIN_LIST_ORDER: Prisma.PageOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { createdAt: 'asc' },
+  { id: 'asc' },
+];
+
 /** Any client the reads accept: the injected singleton or an interactive-transaction client. */
 type PageDbClient = PrismaService | ReorderTx;
 
@@ -273,10 +283,7 @@ export class PageRepository implements PublishablePort {
         ],
       }),
     };
-    const orderBy: Prisma.PageOrderByWithRelationInput[] = [
-      { sortOrder: 'asc' },
-      { createdAt: 'asc' },
-    ];
+    const orderBy = ADMIN_LIST_ORDER;
 
     if (page === undefined && limit === undefined) {
       const pages = await client.page.findMany({ where, orderBy });
@@ -306,14 +313,22 @@ export class PageRepository implements PublishablePort {
    * ONE row made the privacy policy, the terms and the returns policy all announce they had
    * been rewritten today, and there is no history column to recover the real dates from.
    *
+   * `expectedIds` (TASK-2606) is the order the tab loaded; the snapshot is read in the admin
+   * list's order so the two compare.
+   *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorderAll(orderedIds: readonly string[]): Promise<PaginatedPagesResult> {
+  reorderAll(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<PaginatedPagesResult> {
     return reorderBucket<PaginatedPagesResult>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.page.findMany({ select: { id: true, sortOrder: true } }),
+      expectedIds,
+      snapshot: (tx) =>
+        tx.page.findMany({ select: { id: true, sortOrder: true }, orderBy: ADMIN_LIST_ORDER }),
       table: 'page',
       result: (tx) => this.findAllAdmin({}, tx),
     });

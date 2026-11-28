@@ -170,7 +170,7 @@ describe('Attribute-definition reorder (e2e)', () => {
     categoryRepositoryMock.findById.mockResolvedValue({ id: categoryId, name: 'Чохли' });
   });
 
-  const body = { orderedIds: [idB, idA] };
+  const body = { orderedIds: [idB, idA], expectedIds: [idA, idB] };
 
   it('returns 401 without an auth token', async () => {
     await request(app.getHttpServer()).patch(url).send(body).expect(401);
@@ -194,7 +194,7 @@ describe('Attribute-definition reorder (e2e)', () => {
     await request(app.getHttpServer())
       .patch(url)
       .set('Authorization', `Bearer ${token}`)
-      .send({ orderedIds: ['not-a-uuid'] })
+      .send({ orderedIds: ['not-a-uuid'], expectedIds: [idA] })
       .expect(400);
 
     expect(attributeDefinitionRepositoryMock.reorder).not.toHaveBeenCalled();
@@ -212,7 +212,11 @@ describe('Attribute-definition reorder (e2e)', () => {
 
     expect(response.body.data).toHaveLength(1);
     expect(response.body.data[0]).toMatchObject({ id: idA, key: 'material', sortOrder: 0 });
-    expect(attributeDefinitionRepositoryMock.reorder).toHaveBeenCalledWith(categoryId, [idB, idA]);
+    expect(attributeDefinitionRepositoryMock.reorder).toHaveBeenCalledWith(
+      categoryId,
+      [idB, idA],
+      [idA, idB],
+    );
     // The refreshed list comes out of the reorder transaction — no second read.
     expect(attributeDefinitionRepositoryMock.findByCategoryId).not.toHaveBeenCalled();
   });
@@ -240,7 +244,7 @@ describe('Attribute-definition reorder (e2e)', () => {
     const response = await request(app.getHttpServer())
       .patch(url)
       .set('Authorization', `Bearer ${token}`)
-      .send({ orderedIds: [idA] })
+      .send({ orderedIds: [idA], expectedIds: [idA, idB] })
       .expect(409);
 
     expect(response.body).toMatchObject({ error: 'REORDER_STALE', statusCode: 409 });
@@ -253,7 +257,7 @@ describe('Attribute-definition reorder (e2e)', () => {
     const response = await request(app.getHttpServer())
       .patch(url)
       .set('Authorization', `Bearer ${token}`)
-      .send({ orderedIds: [idA, idA] })
+      .send({ orderedIds: [idA, idA], expectedIds: [idA, idB] })
       .expect(400);
 
     expect(response.body).toMatchObject({ error: 'REORDER_DUPLICATE_ID', statusCode: 400 });

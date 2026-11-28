@@ -4809,7 +4809,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -4818,7 +4818,7 @@
             "description": "REORDER_NOT_FOUND — an unknown device brand id"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -5523,7 +5523,7 @@
             }
           },
           "400": {
-            "description": "Validation error or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`) or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -5532,7 +5532,7 @@
             "description": "Category not found, or REORDER_NOT_FOUND — an id is not in this category"
           },
           "409": {
-            "description": "REORDER_STALE — another admin added a template to this category first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -9848,7 +9848,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -9857,7 +9857,7 @@
             "description": "REORDER_NOT_FOUND — an id is not in this list"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -10408,7 +10408,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -10417,7 +10417,7 @@
             "description": "REORDER_NOT_FOUND — an unknown category id"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -11103,7 +11103,7 @@
             }
           },
           "400": {
-            "description": "Validation error, an unknown placement, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), an unknown placement, or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -11112,7 +11112,7 @@
             "description": "REORDER_NOT_FOUND — an id is not in this bucket"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed this placement first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -11517,7 +11517,7 @@
             }
           },
           "400": {
-            "description": "Validation error or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`) or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -11526,7 +11526,7 @@
             "description": "REORDER_NOT_FOUND — an id is not a carousel"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -12702,7 +12702,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -12711,7 +12711,7 @@
             "description": "REORDER_NOT_FOUND — an id is not in this list"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -16213,7 +16213,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "401": {
             "description": "Unauthorized — authentication required"
@@ -16225,7 +16225,7 @@
             "description": "REORDER_NOT_FOUND — an id is not a pickup point"
           },
           "409": {
-            "description": "REORDER_STALE — the list changed since it was read"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -23100,10 +23100,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreateDeviceBrandDto": {
@@ -23533,10 +23541,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "UpdateAttributeDefinitionDto": {
@@ -27695,10 +27711,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreatePageDto": {
@@ -28359,10 +28383,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreateBlogCategoryDto": {
@@ -28842,6 +28874,13 @@
               "type": "string"
             }
           },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "placement": {
             "type": "string",
             "description": "The placement bucket whose complete ordering `orderedIds` describes",
@@ -28856,6 +28895,7 @@
         },
         "required": [
           "orderedIds",
+          "expectedIds",
           "placement"
         ]
       },
@@ -29350,10 +29390,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreateCarouselDto": {
@@ -29813,7 +29861,7 @@
             }
           },
           "expectedIds": {
-            "description": "The page order this tab loaded, before the drag (every block id, in order). If the saved order differs — another tab reordered, added or removed a block — the request is refused with 409 REORDER_STALE and nothing changes.",
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
             "type": "array",
             "items": {
               "type": "string"
@@ -30464,10 +30512,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreateFaqItemDto": {
@@ -35316,10 +35372,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreatePickupPointDto": {

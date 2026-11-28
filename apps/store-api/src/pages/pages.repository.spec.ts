@@ -347,7 +347,7 @@ describe('PageRepository', () => {
           { ...mockPage, sortOrder: 1 },
         ]);
 
-      const result = await repository.reorderAll([b, a]);
+      const result = await repository.reorderAll([b, a], [a, b]);
 
       expect(result.total).toBe(2);
       // The lock, then ONE raw sort-order write (TASK-2667) — never `updateMany`, which
@@ -365,7 +365,7 @@ describe('PageRepository', () => {
     it('rejects a PARTIAL ordering (a row appeared underneath the client) as stale', async () => {
       prismaMock.page.findMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
-      await expect(repository.reorderAll([a])).rejects.toBeInstanceOf(ReorderStaleError);
+      await expect(repository.reorderAll([a], [a, b])).rejects.toBeInstanceOf(ReorderStaleError);
       expect(prismaMock.page.updateMany).not.toHaveBeenCalled();
     });
 
@@ -391,11 +391,13 @@ describe('PageRepository', () => {
         .mockResolvedValueOnce([mockPage, mockPage, mockPage]);
 
       // Only the last two swap; `a` stays first.
-      await repository.reorderAll([a, c, b]);
+      await repository.reorderAll([a, c, b], [a, b, c]);
 
       // The snapshot MUST carry the current slots — without them nothing can be skipped.
       expect(prismaMock.page.findMany).toHaveBeenNthCalledWith(1, {
         select: { id: true, sortOrder: true },
+        // …in the admin list's order, which `expectedIds` is compared against (TASK-2606).
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       });
       // `a` is not in the statement at all.
       expect(txMock.$executeRaw).toHaveBeenLastCalledWith(

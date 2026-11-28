@@ -78,7 +78,7 @@ describe('FaqRepository', () => {
       expect(result).toEqual({ items: [mockFaq], total: 1 });
       expect(prismaMock.faqItem.findMany).toHaveBeenCalledWith({
         where: {},
-        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       });
     });
 
@@ -117,7 +117,7 @@ describe('FaqRepository', () => {
           take: 10,
           // A paginated page must slice the operator's own sortOrder sequence, not
           // some other ordering the storefront would never honour.
-          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         }),
       );
     });
@@ -212,7 +212,7 @@ describe('FaqRepository', () => {
           { ...mockFaq, sortOrder: 1 },
         ]);
 
-      const result = await repository.reorderAll([b, a]);
+      const result = await repository.reorderAll([b, a], [a, b]);
 
       expect(result.total).toBe(2);
       // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
@@ -228,7 +228,7 @@ describe('FaqRepository', () => {
     it('rejects a PARTIAL ordering (a row appeared underneath the client) as stale', async () => {
       prismaMock.faqItem.findMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
-      await expect(repository.reorderAll([a])).rejects.toBeInstanceOf(ReorderStaleError);
+      await expect(repository.reorderAll([a], [a, b])).rejects.toBeInstanceOf(ReorderStaleError);
       expect(prismaMock.faqItem.updateMany).not.toHaveBeenCalled();
     });
   });

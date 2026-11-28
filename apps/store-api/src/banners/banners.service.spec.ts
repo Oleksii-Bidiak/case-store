@@ -742,7 +742,7 @@ describe('BannerService', () => {
       });
 
       const result = await service.reorderPlacement(
-        { placement: BannerPlacement.HERO_SLIDE, orderedIds: [b, a] },
+        { placement: BannerPlacement.HERO_SLIDE, orderedIds: [b, a], expectedIds: [b, a] },
         'admin-1',
       );
 
@@ -752,6 +752,7 @@ describe('BannerService', () => {
       expect(result.meta).toEqual({ total: 2, page: 1, limit: 2, totalPages: 1 });
       expect(bannerRepositoryMock.reorderPlacement).toHaveBeenCalledWith(
         BannerPlacement.HERO_SLIDE,
+        [b, a],
         [b, a],
       );
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({ tags: ['banners'], paths: ['/'] });
@@ -770,7 +771,7 @@ describe('BannerService', () => {
       });
 
       await service.reorderPlacement(
-        { placement: BannerPlacement.HERO_SLIDE, orderedIds: [b] },
+        { placement: BannerPlacement.HERO_SLIDE, orderedIds: [b], expectedIds: [b] },
         'admin-1',
       );
 
@@ -781,7 +782,10 @@ describe('BannerService', () => {
       bannerRepositoryMock.reorderPlacement.mockRejectedValue(new ReorderStaleError());
 
       await expect(
-        service.reorderPlacement({ placement: BannerPlacement.HERO_SLIDE, orderedIds: [a] }, 'x'),
+        service.reorderPlacement(
+          { placement: BannerPlacement.HERO_SLIDE, orderedIds: [a], expectedIds: [a] },
+          'x',
+        ),
       ).rejects.toBeInstanceOf(ConflictException);
 
       expect(revalidationMock.revalidate).not.toHaveBeenCalled();

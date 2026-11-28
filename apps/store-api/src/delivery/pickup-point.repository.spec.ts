@@ -88,7 +88,7 @@ describe('PickupPointRepository (TASK-643)', () => {
       await expect(repository.findActive()).resolves.toEqual([point]);
       expect(prismaMock.pickupPoint.findMany).toHaveBeenCalledWith({
         where: { isActive: true },
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         select: PICKUP_POINT_SELECT,
       });
     });
@@ -134,7 +134,7 @@ describe('PickupPointRepository (TASK-643)', () => {
       const result = await repository.listAll();
 
       expect(prismaMock.pickupPoint.findMany).toHaveBeenCalledWith({
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         select: ADMIN_PICKUP_POINT_SELECT,
       });
       // The domain object carries a flat `ordersCount`, never Prisma's `_count`.
@@ -290,7 +290,7 @@ describe('PickupPointRepository (TASK-643)', () => {
           adminRow({ id: a, sortOrder: 1 }),
         ]);
 
-      const result = await repository.reorderAll([b, a]);
+      const result = await repository.reorderAll([b, a], [a, b]);
 
       // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
       expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
@@ -310,14 +310,14 @@ describe('PickupPointRepository (TASK-643)', () => {
         { id: b, sortOrder: 1 },
       ]);
 
-      await expect(repository.reorderAll([a])).rejects.toBeInstanceOf(ReorderStaleError);
+      await expect(repository.reorderAll([a], [a, b])).rejects.toBeInstanceOf(ReorderStaleError);
       expect(prismaMock.pickupPoint.updateMany).not.toHaveBeenCalled();
     });
 
     it('rejects an id that is not a pickup point', async () => {
       prismaMock.pickupPoint.findMany.mockResolvedValueOnce([{ id: a, sortOrder: 0 }]);
 
-      await expect(repository.reorderAll([b])).rejects.toBeInstanceOf(ReorderNotFoundError);
+      await expect(repository.reorderAll([b], [a])).rejects.toBeInstanceOf(ReorderNotFoundError);
     });
   });
 });

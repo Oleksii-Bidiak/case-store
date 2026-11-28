@@ -636,7 +636,7 @@ describe('Pages (e2e)', () => {
   // ─── PATCH /api/admin/pages/reorder (TASK-428) ────────────────────────────────
 
   describe('PATCH /api/admin/pages/reorder', () => {
-    const body = { orderedIds: [idB, idA] };
+    const body = { orderedIds: [idB, idA], expectedIds: [idA, idB] };
 
     it('returns 401 without an auth token', async () => {
       await request(app.getHttpServer()).patch('/api/admin/pages/reorder').send(body).expect(401);
@@ -660,7 +660,7 @@ describe('Pages (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/pages/reorder')
         .set('Authorization', `Bearer ${token}`)
-        .send({ orderedIds: ['not-a-uuid'] })
+        .send({ orderedIds: ['not-a-uuid'], expectedIds: [idA] })
         .expect(400);
 
       expect(pageRepositoryMock.reorderAll).not.toHaveBeenCalled();
@@ -695,7 +695,7 @@ describe('Pages (e2e)', () => {
 
       expect(response.body.data[0]).toMatchObject({ slug: 'privacy-policy' });
       expect(response.body.meta).toEqual({ total: 1, page: 1, limit: 1, totalPages: 1 });
-      expect(pageRepositoryMock.reorderAll).toHaveBeenCalledWith([idB, idA]);
+      expect(pageRepositoryMock.reorderAll).toHaveBeenCalledWith([idB, idA], [idA, idB]);
     });
 
     // The stable codes are the contract the admin panel keys its UA announcements off.

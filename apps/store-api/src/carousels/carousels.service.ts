@@ -300,7 +300,10 @@ export class CarouselService {
     let carousels;
     let total;
     try {
-      ({ carousels, total } = await this.carouselRepository.reorder(dto.orderedIds));
+      ({ carousels, total } = await this.carouselRepository.reorder(
+        dto.orderedIds,
+        dto.expectedIds,
+      ));
     } catch (error) {
       throw reorderErrorToHttp(error);
     }

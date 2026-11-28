@@ -187,9 +187,12 @@ describe('FaqService', () => {
     it('returns the refreshed COMPLETE list with meta, and revalidates the faq tag', async () => {
       repositoryMock.reorderAll.mockResolvedValue({ items: [mockFaq], total: 1 });
 
-      const result = await service.reorder({ orderedIds: ['faq-uuid-1'] });
+      const result = await service.reorder({
+        orderedIds: ['faq-uuid-1'],
+        expectedIds: ['faq-uuid-1'],
+      });
 
-      expect(repositoryMock.reorderAll).toHaveBeenCalledWith(['faq-uuid-1']);
+      expect(repositoryMock.reorderAll).toHaveBeenCalledWith(['faq-uuid-1'], ['faq-uuid-1']);
       expect(result.items[0]).toBeInstanceOf(FaqItemEntity);
       // The unpaginated shape: one page holding everything (the panel writes this
       // response straight into the list query's cache).
@@ -200,7 +203,9 @@ describe('FaqService', () => {
     it('maps REORDER_STALE onto 409 with the stable code on the wire', async () => {
       repositoryMock.reorderAll.mockRejectedValue(new ReorderStaleError());
 
-      await expect(service.reorder({ orderedIds: ['faq-uuid-1'] })).rejects.toMatchObject({
+      await expect(
+        service.reorder({ orderedIds: ['faq-uuid-1'], expectedIds: ['faq-uuid-1'] }),
+      ).rejects.toMatchObject({
         status: 409,
         response: { error: 'REORDER_STALE' },
       });
@@ -210,7 +215,9 @@ describe('FaqService', () => {
     it('maps REORDER_NOT_FOUND onto 404 with the stable code on the wire', async () => {
       repositoryMock.reorderAll.mockRejectedValue(new ReorderNotFoundError());
 
-      await expect(service.reorder({ orderedIds: ['ghost'] })).rejects.toMatchObject({
+      await expect(
+        service.reorder({ orderedIds: ['ghost'], expectedIds: ['ghost'] }),
+      ).rejects.toMatchObject({
         status: 404,
         response: { error: 'REORDER_NOT_FOUND' },
       });

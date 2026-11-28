@@ -591,9 +591,15 @@ describe('PageService', () => {
     it('returns the refreshed COMPLETE list with meta and revalidates the /legal hub', async () => {
       pageRepositoryMock.reorderAll.mockResolvedValue({ pages: [mockPage, draftPage], total: 2 });
 
-      const result = await service.reorder({ orderedIds: ['page-uuid-1', 'page-uuid-2'] });
+      const result = await service.reorder({
+        orderedIds: ['page-uuid-1', 'page-uuid-2'],
+        expectedIds: ['page-uuid-1', 'page-uuid-2'],
+      });
 
-      expect(pageRepositoryMock.reorderAll).toHaveBeenCalledWith(['page-uuid-1', 'page-uuid-2']);
+      expect(pageRepositoryMock.reorderAll).toHaveBeenCalledWith(
+        ['page-uuid-1', 'page-uuid-2'],
+        ['page-uuid-1', 'page-uuid-2'],
+      );
       expect(result.items[0]).toBeInstanceOf(PageEntity);
       // The unpaginated shape: one page holding everything (the panel writes this
       // response straight into the list query's cache).
@@ -611,7 +617,9 @@ describe('PageService', () => {
     it('maps REORDER_STALE onto 409 with the stable code on the wire', async () => {
       pageRepositoryMock.reorderAll.mockRejectedValue(new ReorderStaleError());
 
-      await expect(service.reorder({ orderedIds: ['page-uuid-1'] })).rejects.toMatchObject({
+      await expect(
+        service.reorder({ orderedIds: ['page-uuid-1'], expectedIds: ['page-uuid-1'] }),
+      ).rejects.toMatchObject({
         status: 409,
         response: { error: 'REORDER_STALE' },
       });
@@ -621,7 +629,9 @@ describe('PageService', () => {
     it('maps REORDER_NOT_FOUND onto 404 with the stable code on the wire', async () => {
       pageRepositoryMock.reorderAll.mockRejectedValue(new ReorderNotFoundError());
 
-      await expect(service.reorder({ orderedIds: ['ghost'] })).rejects.toMatchObject({
+      await expect(
+        service.reorder({ orderedIds: ['ghost'], expectedIds: ['ghost'] }),
+      ).rejects.toMatchObject({
         status: 404,
         response: { error: 'REORDER_NOT_FOUND' },
       });

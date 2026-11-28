@@ -75,11 +75,16 @@ const LOCK_RESOURCE = 'pickup-points';
 /** The shop's points are ONE list — a single bucket, hence the `null` bucket key. */
 const PICKUP_POINTS_LOCK_KEY = lockKey(LOCK_RESOURCE, null);
 
-/** Display order everywhere: the owner's order, then name, then age, so ties list stably. */
+/**
+ * Display order everywhere: the owner's order, then name, then age, so ties list stably —
+ * and `id` last, because the reorder snapshot is read in this order and compared with the
+ * order the admin tab loaded (`expectedIds`, TASK-2606): a full tie must still be stable.
+ */
 const LIST_ORDER: Prisma.PickupPointOrderByWithRelationInput[] = [
   { sortOrder: 'asc' },
   { name: 'asc' },
   { createdAt: 'asc' },
+  { id: 'asc' },
 ];
 
 /** Any client the reads accept: the injected singleton or an interactive-transaction client. */
@@ -214,12 +219,18 @@ export class PickupPointRepository {
    * The snapshot selects `sortOrder` alongside `id`, so points nobody moved are
    * not rewritten (and their `updatedAt` is not re-stamped) — TASK-429.
    */
-  reorderAll(orderedIds: readonly string[]): Promise<AdminPickupPoint[]> {
+  reorderAll(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<AdminPickupPoint[]> {
     return reorderBucket<AdminPickupPoint[]>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.pickupPoint.findMany({ select: { id: true, sortOrder: true } }),
+      // TASK-2606: the order the tab loaded, compared against the snapshot read in it.
+      expectedIds,
+      snapshot: (tx) =>
+        tx.pickupPoint.findMany({ select: { id: true, sortOrder: true }, orderBy: LIST_ORDER }),
       table: 'pickupPoint',
       result: (tx) => this.listAll(tx),
     });

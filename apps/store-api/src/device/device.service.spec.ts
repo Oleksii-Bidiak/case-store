@@ -447,9 +447,12 @@ describe('DeviceService', () => {
         total: 2,
       });
 
-      const result = await service.reorderBrands({ orderedIds: [b, a] }, 'admin-1');
+      const result = await service.reorderBrands(
+        { orderedIds: [b, a], expectedIds: [b, a] },
+        'admin-1',
+      );
 
-      expect(deviceRepositoryMock.reorderBrands).toHaveBeenCalledWith([b, a]);
+      expect(deviceRepositoryMock.reorderBrands).toHaveBeenCalledWith([b, a], [b, a]);
       expect(result.items).toHaveLength(2);
       expect(result.items[0]).toMatchObject({ id: b, modelCount: 4 });
       // Shape parity with the admin list — the panel writes this straight into its cache.
@@ -463,9 +466,9 @@ describe('DeviceService', () => {
     it('maps a duplicate id onto a 400 carrying the stable code', async () => {
       deviceRepositoryMock.reorderBrands.mockRejectedValue(new ReorderDuplicateIdError());
 
-      await expect(service.reorderBrands({ orderedIds: [a, a] }, 'admin-1')).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      await expect(
+        service.reorderBrands({ orderedIds: [a, a], expectedIds: [a, a] }, 'admin-1'),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 });

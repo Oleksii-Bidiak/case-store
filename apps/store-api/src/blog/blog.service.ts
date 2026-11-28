@@ -547,7 +547,7 @@ export class BlogService {
   ): Promise<Paginated<BlogCategoryEntity>> {
     let categories;
     try {
-      categories = await this.blogRepository.reorderCategories(dto.orderedIds);
+      categories = await this.blogRepository.reorderCategories(dto.orderedIds, dto.expectedIds);
     } catch (error) {
       throw reorderErrorToHttp(error);
     }

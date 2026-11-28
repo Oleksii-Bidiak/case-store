@@ -24,6 +24,17 @@ const LOCK_RESOURCE = 'blog-categories';
 const BUCKET_LOCK_KEY = lockKey(LOCK_RESOURCE, null);
 
 /**
+ * The category list's order everywhere — public, admin and the reorder snapshot (TASK-2606:
+ * `expectedIds` is compared against the snapshot IN ORDER, so they must agree exactly).
+ * `id` breaks a full tie.
+ */
+const CATEGORY_ORDER: Prisma.BlogCategoryOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { name: 'asc' },
+  { id: 'asc' },
+];
+
+/**
  * Listing clause for the PUBLIC post list (TASK-436) — the mirror of
  * `publicKindWhere()` in `pages.repository.ts`.
  *
@@ -527,9 +538,7 @@ export class BlogRepository {
    * un-searchable; the admin list has its own method below.
    */
   findAllCategories(client: PrismaService | ReorderTx = this.prisma): Promise<BlogCategory[]> {
-    return client.blogCategory.findMany({
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    });
+    return client.blogCategory.findMany({ orderBy: CATEGORY_ORDER });
   }
 
   /**
@@ -546,10 +555,7 @@ export class BlogRepository {
     const where: Prisma.BlogCategoryWhereInput = {
       ...(params.search && { name: { contains: params.search, mode: 'insensitive' } }),
     };
-    const orderBy: Prisma.BlogCategoryOrderByWithRelationInput[] = [
-      { sortOrder: 'asc' },
-      { name: 'asc' },
-    ];
+    const orderBy = CATEGORY_ORDER;
 
     if (params.page === undefined && params.limit === undefined) {
       const categories = await this.prisma.blogCategory.findMany({ where, orderBy });
@@ -574,12 +580,21 @@ export class BlogRepository {
    *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorderCategories(orderedIds: readonly string[]): Promise<BlogCategory[]> {
+  reorderCategories(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<BlogCategory[]> {
     return reorderBucket<BlogCategory[]>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.blogCategory.findMany({ select: { id: true } }),
+      // TASK-2606: the order the tab loaded, compared against the snapshot read in it.
+      expectedIds,
+      snapshot: (tx) =>
+        tx.blogCategory.findMany({
+          select: { id: true, sortOrder: true },
+          orderBy: CATEGORY_ORDER,
+        }),
       table: 'blogCategory',
       result: (tx) => this.findAllCategories(tx),
     });

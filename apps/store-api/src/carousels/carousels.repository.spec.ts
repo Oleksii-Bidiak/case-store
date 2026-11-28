@@ -123,7 +123,9 @@ describe('CarouselRepository', () => {
       await repository.findAllAdmin();
 
       expect(prismaMock.carousel.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] }),
+        expect.objectContaining({
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        }),
       );
     });
 
@@ -273,13 +275,15 @@ describe('CarouselRepository', () => {
           { ...mockCarousel, sortOrder: 1 },
         ]);
 
-      const result = await repository.reorder([b, a]);
+      const result = await repository.reorder([b, a], [a, b]);
 
       expect(result.total).toBe(2);
       // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
       expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
       expect(prismaMock.carousel.findMany).toHaveBeenNthCalledWith(1, {
         select: { id: true, sortOrder: true },
+        // …in the admin list's order, which `expectedIds` is compared against (TASK-2606).
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       });
       expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
         buildSortOrderUpdate('carousel', [
@@ -292,7 +296,7 @@ describe('CarouselRepository', () => {
     it('rejects a PARTIAL ordering (a row appeared underneath the client) as stale', async () => {
       prismaMock.carousel.findMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
-      await expect(repository.reorder([a])).rejects.toBeInstanceOf(ReorderStaleError);
+      await expect(repository.reorder([a], [a, b])).rejects.toBeInstanceOf(ReorderStaleError);
       expect(prismaMock.carousel.updateMany).not.toHaveBeenCalled();
     });
   });

@@ -146,13 +146,15 @@ export class AdminBannerController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Validation error, an unknown placement, or REORDER_DUPLICATE_ID',
+    description:
+      'Validation error (e.g. no `expectedIds`), an unknown placement, or REORDER_DUPLICATE_ID',
   })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   @ApiResponse({ status: 404, description: 'REORDER_NOT_FOUND — an id is not in this bucket' })
   @ApiResponse({
     status: 409,
-    description: 'REORDER_STALE — another admin changed this placement first',
+    description:
+      'REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry',
   })
   async reorder(
     @Body() dto: ReorderBannersDto,

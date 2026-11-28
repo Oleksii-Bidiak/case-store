@@ -399,7 +399,7 @@ export class AttributeDefinitionService {
 
     let defs;
     try {
-      defs = await this.repository.reorder(categoryId, dto.orderedIds);
+      defs = await this.repository.reorder(categoryId, dto.orderedIds, dto.expectedIds);
     } catch (error) {
       throw reorderErrorToHttp(error);
     }

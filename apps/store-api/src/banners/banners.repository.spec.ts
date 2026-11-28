@@ -179,7 +179,7 @@ describe('BannerRepository', () => {
 
       expect(prismaMock.banner.findMany).toHaveBeenCalledWith({
         where: {},
-        orderBy: [{ placement: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ placement: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       });
     });
   });
@@ -282,7 +282,7 @@ describe('BannerRepository', () => {
         .mockResolvedValueOnce([{ id: a }, { id: b }])
         .mockResolvedValueOnce([mockBanner]);
 
-      const result = await repository.reorderPlacement(BannerPlacement.HERO_SLIDE, [b, a]);
+      const result = await repository.reorderPlacement(BannerPlacement.HERO_SLIDE, [b, a], [a, b]);
 
       expect(result).toEqual({ banners: [mockBanner], total: 1 });
       // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
@@ -303,7 +303,7 @@ describe('BannerRepository', () => {
       // The refreshed list is the FULL admin list (all placements), read in-transaction.
       expect(prismaMock.banner.findMany).toHaveBeenLastCalledWith({
         where: {},
-        orderBy: [{ placement: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ placement: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       });
     });
 
@@ -311,7 +311,7 @@ describe('BannerRepository', () => {
       prismaMock.banner.findMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
       await expect(
-        repository.reorderPlacement(BannerPlacement.HERO_SLIDE, [a]),
+        repository.reorderPlacement(BannerPlacement.HERO_SLIDE, [a], [a, b]),
       ).rejects.toBeInstanceOf(ReorderStaleError);
 
       expect(prismaMock.banner.updateMany).not.toHaveBeenCalled();

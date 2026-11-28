@@ -17,6 +17,16 @@ const DEFAULT_ADMIN_PAGE_SIZE = 20;
 const LOCK_RESOURCE = 'carousels';
 
 /**
+ * The admin list's order — and the reorder snapshot's (TASK-2606: `expectedIds` is compared
+ * against the snapshot IN ORDER, so the two must agree exactly). `id` breaks a full tie.
+ */
+const ADMIN_LIST_ORDER: Prisma.CarouselOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { createdAt: 'asc' },
+  { id: 'asc' },
+];
+
+/**
  * Carousels are ONE global list since TASK-660. Where a carousel shows on the homepage
  * belongs to the homepage block pointing at it, not to the carousel, so the per-placement
  * buckets of TASK-428 are gone and the admin order is a single sequence under one lock.
@@ -170,10 +180,7 @@ export class CarouselRepository implements PublishablePort {
       ...(params.status !== undefined && { status: params.status }),
       ...(params.search && { title: { contains: params.search, mode: 'insensitive' } }),
     };
-    const orderBy: Prisma.CarouselOrderByWithRelationInput[] = [
-      { sortOrder: 'asc' },
-      { createdAt: 'asc' },
-    ];
+    const orderBy = ADMIN_LIST_ORDER;
 
     if (params.page === undefined && params.limit === undefined) {
       const carousels = await client.carousel.findMany({ where, orderBy });
@@ -197,12 +204,18 @@ export class CarouselRepository implements PublishablePort {
    *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorder(orderedIds: readonly string[]): Promise<PaginatedCarouselsResult> {
+  reorder(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<PaginatedCarouselsResult> {
     return reorderBucket<PaginatedCarouselsResult>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.carousel.findMany({ select: { id: true, sortOrder: true } }),
+      // TASK-2606: the order the tab loaded, compared against the snapshot read in it.
+      expectedIds,
+      snapshot: (tx) =>
+        tx.carousel.findMany({ select: { id: true, sortOrder: true }, orderBy: ADMIN_LIST_ORDER }),
       table: 'carousel',
       result: (tx) => this.findAllAdmin({}, tx),
     });

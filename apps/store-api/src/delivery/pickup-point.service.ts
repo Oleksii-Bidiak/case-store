@@ -63,7 +63,7 @@ export class PickupPointService {
    */
   async reorder(dto: ReorderPickupPointsDto): Promise<AdminPickupPoint[]> {
     try {
-      return await this.repository.reorderAll(dto.orderedIds);
+      return await this.repository.reorderAll(dto.orderedIds, dto.expectedIds);
     } catch (error) {
       throw reorderErrorToHttp(error);
     }

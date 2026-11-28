@@ -465,7 +465,7 @@ describe('BlogRepository', () => {
       expect(result).toEqual({ categories: [{ id: 'cat-1' }], total: 1 });
       expect(blogCategoryDelegate.findMany).toHaveBeenCalledWith({
         where: {},
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
       });
       expect(blogCategoryDelegate.count).not.toHaveBeenCalled();
     });
@@ -503,7 +503,7 @@ describe('BlogRepository', () => {
         .mockResolvedValueOnce([{ id: a }, { id: b }])
         .mockResolvedValueOnce([{ id: b }, { id: a }]);
 
-      const result = await repository.reorderCategories([b, a]);
+      const result = await repository.reorderCategories([b, a], [a, b]);
 
       expect(result).toEqual([{ id: b }, { id: a }]);
       // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
@@ -519,7 +519,7 @@ describe('BlogRepository', () => {
     it('rejects an unknown id (NOT_FOUND) and writes nothing', async () => {
       blogCategoryDelegate.findMany.mockResolvedValueOnce([{ id: a }]);
 
-      await expect(repository.reorderCategories([a, b])).rejects.toBeInstanceOf(
+      await expect(repository.reorderCategories([a, b], [a])).rejects.toBeInstanceOf(
         ReorderNotFoundError,
       );
 

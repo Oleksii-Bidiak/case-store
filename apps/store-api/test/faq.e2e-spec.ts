@@ -367,7 +367,7 @@ describe('FAQ (e2e)', () => {
   // ─── PATCH /api/admin/faq/reorder (TASK-428) ──────────────────────────────────
 
   describe('PATCH /api/admin/faq/reorder', () => {
-    const body = { orderedIds: [idB, idA] };
+    const body = { orderedIds: [idB, idA], expectedIds: [idA, idB] };
 
     it('returns 401 without an auth token', async () => {
       await request(app.getHttpServer()).patch('/api/admin/faq/reorder').send(body).expect(401);
@@ -391,7 +391,7 @@ describe('FAQ (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/faq/reorder')
         .set('Authorization', `Bearer ${token}`)
-        .send({ orderedIds: ['not-a-uuid'] })
+        .send({ orderedIds: ['not-a-uuid'], expectedIds: [idA] })
         .expect(400);
 
       expect(faqRepositoryMock.reorderAll).not.toHaveBeenCalled();
@@ -426,7 +426,7 @@ describe('FAQ (e2e)', () => {
 
       expect(response.body.data[0]).toMatchObject({ id: 'faq-e2e-1' });
       expect(response.body.meta).toEqual({ total: 1, page: 1, limit: 1, totalPages: 1 });
-      expect(faqRepositoryMock.reorderAll).toHaveBeenCalledWith([idB, idA]);
+      expect(faqRepositoryMock.reorderAll).toHaveBeenCalledWith([idB, idA], [idA, idB]);
     });
 
     // The stable codes are the contract the admin panel keys its UA announcements off.
@@ -463,7 +463,7 @@ describe('FAQ (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/admin/faq/reorder')
         .set('Authorization', `Bearer ${token}`)
-        .send({ orderedIds: [idA, idA] })
+        .send({ orderedIds: [idA, idA], expectedIds: [idA, idB] })
         .expect(400);
 
       expect(response.body.error).toBe('REORDER_DUPLICATE_ID');

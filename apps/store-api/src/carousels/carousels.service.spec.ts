@@ -752,6 +752,7 @@ describe('CarouselService', () => {
   describe('reorder', () => {
     const payload = {
       orderedIds: ['carousel-uuid-2', 'carousel-uuid-1'],
+      expectedIds: ['carousel-uuid-1', 'carousel-uuid-2'],
     };
 
     it('returns the refreshed list with meta', async () => {
@@ -762,7 +763,10 @@ describe('CarouselService', () => {
 
       const result = await service.reorder(payload);
 
-      expect(carouselRepositoryMock.reorder).toHaveBeenCalledWith(payload.orderedIds);
+      expect(carouselRepositoryMock.reorder).toHaveBeenCalledWith(
+        payload.orderedIds,
+        payload.expectedIds,
+      );
       expect(result.items[0]).toBeInstanceOf(CarouselEntity);
       // The unpaginated shape: one page holding everything (the panel writes this
       // response straight into the list query's cache).

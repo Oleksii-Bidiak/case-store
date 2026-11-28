@@ -392,7 +392,7 @@ describe('Carousels (e2e)', () => {
   // ─── PATCH /api/admin/carousels/reorder (TASK-428, one list since TASK-660) ─
 
   describe('PATCH /api/admin/carousels/reorder', () => {
-    const body = { orderedIds: [railId, tabsId] };
+    const body = { orderedIds: [railId, tabsId], expectedIds: [tabsId, railId] };
 
     it('returns 401 without an auth token', async () => {
       await request(app.getHttpServer())
@@ -419,7 +419,7 @@ describe('Carousels (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/carousels/reorder')
         .set('Authorization', `Bearer ${token}`)
-        .send({ placement: 'HOME_RAILS', orderedIds: [railId] })
+        .send({ placement: 'HOME_RAILS', orderedIds: [railId], expectedIds: [railId] })
         .expect(400);
 
       expect(carouselRepositoryMock.reorder).not.toHaveBeenCalled();
@@ -431,7 +431,7 @@ describe('Carousels (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/carousels/reorder')
         .set('Authorization', `Bearer ${token}`)
-        .send({ orderedIds: ['not-a-uuid'] })
+        .send({ orderedIds: ['not-a-uuid'], expectedIds: [railId] })
         .expect(400);
 
       expect(carouselRepositoryMock.reorder).not.toHaveBeenCalled();
@@ -472,7 +472,10 @@ describe('Carousels (e2e)', () => {
 
       expect(response.body.data).toHaveLength(2);
       expect(response.body.meta).toEqual({ total: 2, page: 1, limit: 2, totalPages: 1 });
-      expect(carouselRepositoryMock.reorder).toHaveBeenCalledWith([railId, tabsId]);
+      expect(carouselRepositoryMock.reorder).toHaveBeenCalledWith(
+        [railId, tabsId],
+        [tabsId, railId],
+      );
     });
 
     // The stable codes are the contract the admin panel keys its UA announcements off —

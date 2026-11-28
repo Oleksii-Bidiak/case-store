@@ -557,7 +557,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       const res = await request(app.getHttpServer())
         .patch('/api/admin/pickup-points/reorder')
         .set('Authorization', admin())
-        .send({ orderedIds: [ID_B, ID_A] })
+        .send({ orderedIds: [ID_B, ID_A], expectedIds: [ID_A, ID_B] })
         .expect(200);
 
       expect(
@@ -573,7 +573,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       const res = await request(app.getHttpServer())
         .patch('/api/admin/pickup-points/reorder')
         .set('Authorization', admin())
-        .send({ orderedIds: [ID_A] })
+        .send({ orderedIds: [ID_A], expectedIds: [ID_A, ID_B] })
         .expect(409);
 
       expect(res.body.error).toBe('REORDER_STALE');
@@ -583,7 +583,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       const res = await request(app.getHttpServer())
         .patch('/api/admin/pickup-points/reorder')
         .set('Authorization', admin())
-        .send({ orderedIds: [ID_A, UNKNOWN] })
+        .send({ orderedIds: [ID_A, UNKNOWN], expectedIds: [ID_A, ID_B] })
         .expect(404);
 
       expect(res.body.error).toBe('REORDER_NOT_FOUND');
@@ -593,7 +593,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       const res = await request(app.getHttpServer())
         .patch('/api/admin/pickup-points/reorder')
         .set('Authorization', admin())
-        .send({ orderedIds: [ID_A, ID_A] })
+        .send({ orderedIds: [ID_A, ID_A], expectedIds: [ID_A, ID_B] })
         .expect(400);
 
       expect(res.body.error).toBe('REORDER_DUPLICATE_ID');

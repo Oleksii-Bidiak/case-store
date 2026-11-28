@@ -332,7 +332,7 @@ export class PageService {
     let pages;
     let total;
     try {
-      ({ pages, total } = await this.pageRepository.reorderAll(dto.orderedIds));
+      ({ pages, total } = await this.pageRepository.reorderAll(dto.orderedIds, dto.expectedIds));
     } catch (error) {
       throw reorderErrorToHttp(error);
     }

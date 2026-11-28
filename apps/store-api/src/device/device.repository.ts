@@ -17,6 +17,16 @@ const LOCK_RESOURCE = 'device-brands';
 /** Device brands are ONE global list — a single, null-keyed bucket. */
 const BUCKET_LOCK_KEY = lockKey(LOCK_RESOURCE, null);
 
+/**
+ * The admin brand list's order — and the reorder snapshot's (TASK-2606: `expectedIds` is
+ * compared against the snapshot IN ORDER, so the two must agree exactly). `id` breaks a tie.
+ */
+const ADMIN_BRAND_ORDER: Prisma.DeviceBrandOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { name: 'asc' },
+  { id: 'asc' },
+];
+
 /** Page size used when the admin asks for a page but names no `limit` (TASK-357). */
 const DEFAULT_ADMIN_PAGE_SIZE = 20;
 
@@ -239,7 +249,7 @@ export class DeviceRepository {
     };
     const query = {
       where,
-      orderBy: [{ sortOrder: 'asc' as const }, { name: 'asc' as const }],
+      orderBy: ADMIN_BRAND_ORDER,
       include: { _count: { select: { models: true } } },
     };
 
@@ -272,12 +282,21 @@ export class DeviceRepository {
    *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorderBrands(orderedIds: readonly string[]): Promise<PaginatedDeviceBrandsResult> {
+  reorderBrands(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<PaginatedDeviceBrandsResult> {
     return reorderBucket<PaginatedDeviceBrandsResult>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.deviceBrand.findMany({ select: { id: true } }),
+      // TASK-2606: the order the tab loaded, compared against the snapshot read in it.
+      expectedIds,
+      snapshot: (tx) =>
+        tx.deviceBrand.findMany({
+          select: { id: true, sortOrder: true },
+          orderBy: ADMIN_BRAND_ORDER,
+        }),
       table: 'deviceBrand',
       result: (tx) => this.findBrandsWithCount({}, tx),
     });

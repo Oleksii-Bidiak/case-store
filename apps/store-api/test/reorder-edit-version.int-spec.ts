@@ -235,24 +235,11 @@ describe('a reorder never moves an edit form’s version token (integration)', (
     const version = iso(a.updatedAt);
 
     const { orderedIds, expectedIds } = swap([a.id, b.id], a.id, b.id);
-    await reorderAttributes(category.id, orderedIds, expectedIds);
+    await attributes.reorder(category.id, orderedIds, expectedIds);
 
     const saved = await expectSaved(attributes.update(a.id, { label: 'Склад' }, version));
     expect(saved.label).toBe('Склад');
   });
-
-  /**
-   * The attribute repository is called directly (its service needs the facet cache and
-   * config); the extra argument is the seen order TASK-2606 makes it take.
-   */
-  function reorderAttributes(categoryId: string, orderedIds: string[], expectedIds: string[]) {
-    const reorder = attributes.reorder.bind(attributes) as (
-      categoryId: string,
-      orderedIds: readonly string[],
-      expectedIds: readonly string[],
-    ) => Promise<unknown>;
-    return reorder(categoryId, orderedIds, expectedIds);
-  }
 
   // ─── Home blocks: reorder, and the insert that shifts the page ───────────────
 

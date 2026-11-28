@@ -99,14 +99,18 @@ describe('PickupPointService (TASK-645)', () => {
     it('returns the refreshed list', async () => {
       repositoryMock.reorderAll.mockResolvedValue([point]);
 
-      await expect(service.reorder({ orderedIds: [point.id] })).resolves.toEqual([point]);
-      expect(repositoryMock.reorderAll).toHaveBeenCalledWith([point.id]);
+      await expect(
+        service.reorder({ orderedIds: [point.id], expectedIds: [point.id] }),
+      ).resolves.toEqual([point]);
+      expect(repositoryMock.reorderAll).toHaveBeenCalledWith([point.id], [point.id]);
     });
 
     it('maps the domain reorder errors onto HTTP (stale → 409)', async () => {
       repositoryMock.reorderAll.mockRejectedValue(new ReorderStaleError('changed'));
 
-      await expect(service.reorder({ orderedIds: [] })).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.reorder({ orderedIds: [], expectedIds: [] })).rejects.toBeInstanceOf(
+        ConflictException,
+      );
     });
   });
 });

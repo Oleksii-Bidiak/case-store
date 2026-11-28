@@ -15,6 +15,17 @@ const LOCK_RESOURCE = 'banners';
 /** The 404 a guarded edit answers for a banner deleted while its form was open. */
 const bannerNotFound = (): Error => new NotFoundException('Banner not found');
 
+/**
+ * The order of the banners WITHIN a placement, in the admin list and in the reorder
+ * snapshot alike (TASK-2606: `expectedIds` is compared against the snapshot IN ORDER, so
+ * the two must agree exactly). `id` breaks a full tie.
+ */
+const BUCKET_ORDER: Prisma.BannerOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { createdAt: 'asc' },
+  { id: 'asc' },
+];
+
 /** Page size used when the admin asks for a page but names no `limit` (TASK-357). */
 const DEFAULT_ADMIN_PAGE_SIZE = 20;
 
@@ -164,8 +175,7 @@ export class BannerRepository implements PublishablePort {
     };
     const orderBy: Prisma.BannerOrderByWithRelationInput[] = [
       { placement: 'asc' },
-      { sortOrder: 'asc' },
-      { createdAt: 'asc' },
+      ...BUCKET_ORDER,
     ];
 
     if (params.page === undefined && params.limit === undefined) {
@@ -198,13 +208,21 @@ export class BannerRepository implements PublishablePort {
   reorderPlacement(
     placement: BannerPlacement,
     orderedIds: readonly string[],
+    expectedIds: readonly string[],
   ): Promise<PaginatedBannersResult> {
     return reorderBucket<PaginatedBannersResult>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: placement,
       orderedIds,
+      // TASK-2606: the placement's order as the tab loaded it, read back in that order.
+      expectedIds,
       scope: { placement },
-      snapshot: (tx) => tx.banner.findMany({ where: { placement }, select: { id: true } }),
+      snapshot: (tx) =>
+        tx.banner.findMany({
+          where: { placement },
+          select: { id: true, sortOrder: true },
+          orderBy: BUCKET_ORDER,
+        }),
       table: 'banner',
       result: (tx) => this.findAllAdmin({}, tx),
     });

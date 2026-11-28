@@ -298,6 +298,7 @@ export class BannerService {
       ({ banners, total } = await this.bannerRepository.reorderPlacement(
         dto.placement,
         dto.orderedIds,
+        dto.expectedIds,
       ));
     } catch (error) {
       throw reorderErrorToHttp(error);

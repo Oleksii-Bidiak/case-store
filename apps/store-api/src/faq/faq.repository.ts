@@ -17,6 +17,16 @@ const LOCK_RESOURCE = 'faq';
 /** FAQ items are ONE global list — a single bucket, hence the `null` bucket key. */
 const FAQ_LOCK_KEY = lockKey(LOCK_RESOURCE, null);
 
+/**
+ * The admin list's order — and the reorder snapshot's (TASK-2606: `expectedIds` is compared
+ * against the snapshot IN ORDER, so the two must agree exactly). `id` breaks a full tie.
+ */
+const ADMIN_LIST_ORDER: Prisma.FaqItemOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { createdAt: 'asc' },
+  { id: 'asc' },
+];
+
 /** Any client the reads accept: the injected singleton or an interactive-transaction client. */
 type FaqDbClient = PrismaService | ReorderTx;
 
@@ -97,10 +107,7 @@ export class FaqRepository {
     const where: Prisma.FaqItemWhereInput = {
       ...(params.search && { question: { contains: params.search, mode: 'insensitive' } }),
     };
-    const orderBy: Prisma.FaqItemOrderByWithRelationInput[] = [
-      { sortOrder: 'asc' },
-      { createdAt: 'asc' },
-    ];
+    const orderBy = ADMIN_LIST_ORDER;
 
     if (params.page === undefined && params.limit === undefined) {
       const items = await client.faqItem.findMany({ where, orderBy });
@@ -122,14 +129,22 @@ export class FaqRepository {
    * Rewrite the complete ordering of the FAQ list and return the refreshed admin list,
    * read inside the same transaction (TASK-428).
    *
+   * `expectedIds` (TASK-2606) is the order the tab loaded; the snapshot is read in the admin
+   * list's order so the two compare.
+   *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorderAll(orderedIds: readonly string[]): Promise<PaginatedFaqItemsResult> {
+  reorderAll(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<PaginatedFaqItemsResult> {
     return reorderBucket<PaginatedFaqItemsResult>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.faqItem.findMany({ select: { id: true } }),
+      expectedIds,
+      snapshot: (tx) =>
+        tx.faqItem.findMany({ select: { id: true, sortOrder: true }, orderBy: ADMIN_LIST_ORDER }),
       table: 'faqItem',
       result: (tx) => this.findAllAdmin({}, tx),
     });

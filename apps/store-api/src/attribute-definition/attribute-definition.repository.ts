@@ -23,6 +23,17 @@ import {
 const LOCK_RESOURCE = 'attribute-definitions';
 
 /**
+ * A category's own templates in the admin editor's order — and the reorder snapshot's
+ * (TASK-2606: `expectedIds` is compared against the snapshot IN ORDER, so the two must agree
+ * exactly). `id` breaks a full tie.
+ */
+const OWN_ORDER: Prisma.AttributeDefinitionOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { label: 'asc' },
+  { id: 'asc' },
+];
+
+/**
  * A definition's sibling bucket is its OWNING CATEGORY: `sortOrder` is only ever compared
  * within one category's own template list (inheritance merges ancestors' definitions at READ
  * time, in `findEffectiveForCategory`, and re-sorts the merged set — it never makes two
@@ -98,7 +109,7 @@ export class AttributeDefinitionRepository {
   ): Promise<AttributeDefinition[]> {
     return client.attributeDefinition.findMany({
       where: { categoryId },
-      orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+      orderBy: OWN_ORDER,
     });
   }
 
@@ -256,14 +267,24 @@ export class AttributeDefinitionRepository {
    *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorder(categoryId: string, orderedIds: readonly string[]): Promise<AttributeDefinition[]> {
+  reorder(
+    categoryId: string,
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<AttributeDefinition[]> {
     return reorderBucket<AttributeDefinition[]>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: categoryId,
       orderedIds,
+      // TASK-2606: the order the editor loaded, compared against the snapshot read in it.
+      expectedIds,
       scope: { categoryId },
       snapshot: (tx) =>
-        tx.attributeDefinition.findMany({ where: { categoryId }, select: { id: true } }),
+        tx.attributeDefinition.findMany({
+          where: { categoryId },
+          select: { id: true, sortOrder: true },
+          orderBy: OWN_ORDER,
+        }),
       table: 'attributeDefinition',
       result: (tx) => this.findByCategoryId(categoryId, tx),
     });

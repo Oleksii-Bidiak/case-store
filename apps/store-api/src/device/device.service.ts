@@ -145,7 +145,10 @@ export class DeviceService {
     let brands;
     let total;
     try {
-      ({ brands, total } = await this.deviceRepository.reorderBrands(dto.orderedIds));
+      ({ brands, total } = await this.deviceRepository.reorderBrands(
+        dto.orderedIds,
+        dto.expectedIds,
+      ));
     } catch (error) {
       throw reorderErrorToHttp(error);
     }

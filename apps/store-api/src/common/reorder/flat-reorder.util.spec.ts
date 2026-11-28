@@ -133,6 +133,8 @@ describe('reorderBucket', () => {
     resource: 'banners',
     bucket: 'HERO_SLIDE',
     orderedIds,
+    // The tab loaded exactly the snapshot, unless a test says otherwise (TASK-2606).
+    expectedIds: snapshotIds,
     scope: { placement: 'HERO_SLIDE' },
     snapshot: jest.fn().mockResolvedValue(snapshotIds.map((id) => ({ id }))),
     table: 'banner' as const,
@@ -238,6 +240,16 @@ describe('reorderBucket', () => {
     await expect(reorderBucket(prisma as any, params([A, C], [A, B]))).rejects.toBeInstanceOf(
       ReorderNotFoundError,
     );
+
+    expect(sortWrites()).toEqual([]);
+  });
+
+  // TASK-2606: the loaded order reaches the check — a second tab that only permuted the
+  // same rows is STALE, and nothing is written.
+  it('throws STALE and writes NOTHING when the bucket is no longer in the order the tab loaded', async () => {
+    const p = { ...params([C, A, B], [B, A, C]), expectedIds: [A, B, C] };
+
+    await expect(reorderBucket(prisma as any, p)).rejects.toBeInstanceOf(ReorderStaleError);
 
     expect(sortWrites()).toEqual([]);
   });
