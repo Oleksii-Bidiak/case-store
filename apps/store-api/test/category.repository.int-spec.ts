@@ -8,6 +8,10 @@ import { CategoryRepository } from '../src/category/category.repository';
 import { PrismaService } from '../src/prisma';
 import { SlugRedirectRepository } from '../src/slug-redirect';
 
+/** The `updatedAt` an edit form would have loaded (TASK-2537 guard on `update`). */
+const loadedAt = async (prisma: PrismaService, id: string): Promise<string> =>
+  (await prisma.category.findUniqueOrThrow({ where: { id } })).updatedAt.toISOString();
+
 /**
  * Integration tests for the recursive traversal helpers (`findSubtreeIds` /
  * `findAncestorIds` from TASK-236, and `findDescendantIds` — the cycle-detection
@@ -385,10 +389,10 @@ describe('CategoryRepository branch visibility (integration, TASK-1032)', () => 
   });
 
   it('the PUT path (update with isActive) cascades too, and reactivation restores', async () => {
-    await repo.update(rootV, { isActive: false });
+    await repo.update(rootV, { isActive: false }, undefined, await loadedAt(prisma, rootV));
     expect(await flags([midV, leafV])).toEqual({ [midV]: false, [leafV]: false });
 
-    await repo.update(rootV, { isActive: true });
+    await repo.update(rootV, { isActive: true }, undefined, await loadedAt(prisma, rootV));
     expect(await flags([midV, leafV])).toEqual({ [midV]: true, [leafV]: true });
   });
 
@@ -401,10 +405,10 @@ describe('CategoryRepository branch visibility (integration, TASK-1032)', () => 
   });
 
   it('reparenting under an inactive parent hides the moved branch; moving it out shows it', async () => {
-    await repo.update(midV, { parentId: offV });
+    await repo.update(midV, { parentId: offV }, undefined, await loadedAt(prisma, midV));
     expect(await flags([midV, leafV])).toEqual({ [midV]: false, [leafV]: false });
 
-    await repo.update(midV, { parentId: rootV });
+    await repo.update(midV, { parentId: rootV }, undefined, await loadedAt(prisma, midV));
     expect(await flags([midV, leafV])).toEqual({ [midV]: true, [leafV]: true });
   });
 
@@ -446,7 +450,12 @@ describe('CategoryRepository branch visibility (integration, TASK-1032)', () => 
     });
     expect(categories.find((row) => row.category.id === iconed.id)?.category.icon).toBe('cases');
 
-    const { category } = await repo.update(iconed.id, { icon: null });
+    const { category } = await repo.update(
+      iconed.id,
+      { icon: null },
+      undefined,
+      await loadedAt(prisma, iconed.id),
+    );
     expect(category.icon).toBeNull();
   });
 

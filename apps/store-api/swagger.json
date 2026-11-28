@@ -1387,10 +1387,13 @@
             }
           },
           "400": {
-            "description": "Unknown add-on service id"
+            "description": "Unknown add-on service id, or a missing or malformed expectedVersion"
           },
           "404": {
             "description": "Category not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the template’s `templateVersion`: a colleague changed the category’s own add-on template since the page loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -2145,13 +2148,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Category not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the category’s `updatedAt`: a colleague saved, toggled or moved it since the form loaded; nothing was written, reload and retry (TASK-2537). Also SLUG_CONFLICT when the slug is already taken"
           }
         },
         "security": [
@@ -18558,10 +18564,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "templateVersion": {
+            "type": "string",
+            "description": "The version of the own template (sha256 over its service ids, TASK-2537). Send it back as `expectedVersion` to `PATCH /addon-services/templates/category/:categoryId`; if the template changed since, that write is refused with 409 STALE_WRITE. Independent of the category’s `updatedAt`: saving the category form does not move it, and saving the template does not move the category’s.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "addonServiceIds"
+          "addonServiceIds",
+          "templateVersion"
         ]
       },
       "CategoryTemplateIdsResponse": {
@@ -18778,10 +18791,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "addonServiceIds"
+          "addonServiceIds",
+          "expectedVersion"
         ]
       },
       "SetProductDeltaDto": {
@@ -19908,8 +19928,17 @@
                 "$ref": "#/components/schemas/CategoryIcon"
               }
             ]
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SlugRedirectLookupEntity": {
         "type": "object",

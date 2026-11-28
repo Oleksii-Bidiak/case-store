@@ -132,6 +132,10 @@ describe('Category deletion (integration, TASK-652/653)', () => {
       (await categories.countDeletionImpact(id)).branchVersion,
     );
 
+  /** The `updatedAt` an edit form would have loaded (TASK-2537 guard on `update`). */
+  const loadedAt = async (id: string): Promise<string> =>
+    (await prisma.category.findUniqueOrThrow({ where: { id } })).updatedAt.toISOString();
+
   const productState = async (ids: string[]) =>
     prisma.product.findMany({
       where: { id: { in: ids } },
@@ -426,9 +430,9 @@ describe('Category deletion (integration, TASK-652/653)', () => {
         categories.applyTreeMoves([{ parentId: anchor, orderedIds: [target, sibling, branch] }]),
       ).rejects.toBeInstanceOf(CategoryNotFoundError);
       // …nor become anyone's parent…
-      await expect(categories.update(sibling, { parentId: branch })).rejects.toBeInstanceOf(
-        CategoryNotFoundError,
-      );
+      await expect(
+        categories.update(sibling, { parentId: branch }, undefined, await loadedAt(sibling)),
+      ).rejects.toBeInstanceOf(CategoryNotFoundError);
       // …nor receive a new child (the create re-checks the parent under its lock).
       await expect(
         categories.create({ name: 'del orphan', slug: slug('orphan'), parentId: middle }),
@@ -849,7 +853,12 @@ describe('Category deletion (integration, TASK-652/653)', () => {
       const pShown = await makeProduct('p-moved-in-branch', shown);
 
       const preview = await categories.countDeletionImpact(shown);
-      await categories.update(movedTarget, { parentId: shown });
+      await categories.update(
+        movedTarget,
+        { parentId: shown },
+        undefined,
+        await loadedAt(movedTarget),
+      );
 
       await expect(
         categories.deleteSubtreeWithMove(

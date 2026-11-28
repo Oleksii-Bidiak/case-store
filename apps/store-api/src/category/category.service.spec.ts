@@ -157,6 +157,9 @@ const revalidationMock = {
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
+/** TASK-2537: every admin save echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 describe('CategoryService', () => {
   let service: CategoryService;
 
@@ -618,7 +621,7 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      await service.update('cat-uuid-1', { isActive: false }, 'admin-1');
+      await service.update('cat-uuid-1', { isActive: false }, LOADED_AT, 'admin-1');
 
       expect(cacheMock.delByPrefix).toHaveBeenCalledWith(PRODUCT_CACHE_PREFIX);
       expect(subtreeIndexerMock.reindexSubtrees).toHaveBeenCalledWith(['cat-uuid-1']);
@@ -640,7 +643,7 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      await service.update('cat-uuid-3', { isActive: true }, 'admin-1');
+      await service.update('cat-uuid-3', { isActive: true }, LOADED_AT, 'admin-1');
 
       expect(cacheMock.delByPrefix).toHaveBeenCalledWith(PRODUCT_CACHE_PREFIX);
       expect(subtreeIndexerMock.reindexSubtrees).toHaveBeenCalledWith(['cat-uuid-3']);
@@ -655,7 +658,7 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      await service.update('cat-uuid-1', { name: 'Renamed', isActive: true }, 'admin-1');
+      await service.update('cat-uuid-1', { name: 'Renamed', isActive: true }, LOADED_AT, 'admin-1');
 
       expect(cacheMock.delByPrefix).not.toHaveBeenCalled();
       expect(subtreeIndexerMock.reindexSubtrees).not.toHaveBeenCalled();
@@ -675,7 +678,7 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      await service.update('cat-uuid-1', { isActive: false }, 'admin-1');
+      await service.update('cat-uuid-1', { isActive: false }, LOADED_AT, 'admin-1');
 
       expect(cacheMock.delByPrefix).toHaveBeenCalledWith(PRODUCT_CACHE_PREFIX);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(CATALOGUE_REVALIDATE_TARGET);
@@ -690,7 +693,7 @@ describe('CategoryService', () => {
       });
 
       await expect(
-        service.update('cat-uuid-1', { isActive: false }, 'admin-1'),
+        service.update('cat-uuid-1', { isActive: false }, LOADED_AT, 'admin-1'),
       ).resolves.toBeInstanceOf(CategoryEntity);
     });
 
@@ -706,7 +709,7 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      const result = await service.update('cat-uuid-1', updateInput);
+      const result = await service.update('cat-uuid-1', updateInput, LOADED_AT);
 
       expect(result).toBeInstanceOf(CategoryEntity);
       expect(result.name).toBe('Updated Category Name');
@@ -715,6 +718,7 @@ describe('CategoryService', () => {
         'cat-uuid-1',
         updateInput,
         undefined,
+        LOADED_AT,
       );
     });
 
@@ -726,12 +730,13 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      await service.update('cat-uuid-1', { slug: 'new-slug' });
+      await service.update('cat-uuid-1', { slug: 'new-slug' }, LOADED_AT);
 
       expect(categoryRepositoryMock.update).toHaveBeenCalledWith(
         'cat-uuid-1',
         expect.objectContaining({ slug: 'new-slug' }),
         { oldSlug: 'phone-cases', newSlug: 'new-slug' },
+        LOADED_AT,
       );
     });
 
@@ -743,12 +748,13 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      await service.update('cat-uuid-3', { slug: 'new-slug' });
+      await service.update('cat-uuid-3', { slug: 'new-slug' }, LOADED_AT);
 
       expect(categoryRepositoryMock.update).toHaveBeenCalledWith(
         'cat-uuid-3',
         expect.objectContaining({ slug: 'new-slug' }),
         undefined,
+        LOADED_AT,
       );
     });
 
@@ -760,19 +766,20 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      await service.update('cat-uuid-1', { slug: 'new-slug', isActive: false });
+      await service.update('cat-uuid-1', { slug: 'new-slug', isActive: false }, LOADED_AT);
 
       expect(categoryRepositoryMock.update).toHaveBeenCalledWith(
         'cat-uuid-1',
         expect.objectContaining({ slug: 'new-slug', isActive: false }),
         { oldSlug: 'phone-cases', newSlug: 'new-slug' },
+        LOADED_AT,
       );
     });
 
     it('should throw NotFoundException when category is not found', async () => {
       categoryRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.update('nonexistent-id', updateInput)).rejects.toThrow(
+      await expect(service.update('nonexistent-id', updateInput, LOADED_AT)).rejects.toThrow(
         NotFoundException,
       );
       expect(categoryRepositoryMock.update).not.toHaveBeenCalled();
@@ -789,7 +796,9 @@ describe('CategoryService', () => {
         slug: 'taken-slug',
       });
 
-      await expect(service.update('cat-uuid-1', updateWithSlug)).rejects.toThrow(ConflictException);
+      await expect(service.update('cat-uuid-1', updateWithSlug, LOADED_AT)).rejects.toThrow(
+        ConflictException,
+      );
       expect(categoryRepositoryMock.update).not.toHaveBeenCalled();
     });
 
@@ -804,7 +813,7 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      const result = await service.update('cat-uuid-1', updateWithSameSlug);
+      const result = await service.update('cat-uuid-1', updateWithSameSlug, LOADED_AT);
 
       expect(result).toBeInstanceOf(CategoryEntity);
       expect(categoryRepositoryMock.update).toHaveBeenCalled();
@@ -819,7 +828,7 @@ describe('CategoryService', () => {
         parentId: 'nonexistent-parent-id',
       };
 
-      await expect(service.update('cat-uuid-1', updateWithParent)).rejects.toThrow(
+      await expect(service.update('cat-uuid-1', updateWithParent, LOADED_AT)).rejects.toThrow(
         NotFoundException,
       );
       expect(categoryRepositoryMock.update).not.toHaveBeenCalled();
@@ -835,7 +844,7 @@ describe('CategoryService', () => {
         parentId: 'cat-uuid-2', // child of cat-uuid-1
       };
 
-      await expect(service.update('cat-uuid-1', updateWithCycle)).rejects.toThrow(
+      await expect(service.update('cat-uuid-1', updateWithCycle, LOADED_AT)).rejects.toThrow(
         BadRequestException,
       );
       expect(categoryRepositoryMock.update).not.toHaveBeenCalled();
@@ -851,7 +860,7 @@ describe('CategoryService', () => {
 
       const updateClearParent: UpdateCategoryInput = { parentId: null };
 
-      const result = await service.update('cat-uuid-2', updateClearParent);
+      const result = await service.update('cat-uuid-2', updateClearParent, LOADED_AT);
 
       expect(result).toBeInstanceOf(CategoryEntity);
       expect(result.parentId).toBeNull();
@@ -861,6 +870,7 @@ describe('CategoryService', () => {
         'cat-uuid-2',
         { parentId: null },
         undefined,
+        LOADED_AT,
       );
     });
   });
@@ -871,10 +881,12 @@ describe('CategoryService', () => {
     it('rejects a self-parent with a coded 400 and never reaches the repository', async () => {
       categoryRepositoryMock.findById.mockResolvedValue(mockCategory);
 
-      await expect(service.update('cat-uuid-1', { parentId: 'cat-uuid-1' })).rejects.toThrow(
-        BadRequestException,
-      );
-      await expect(service.update('cat-uuid-1', { parentId: 'cat-uuid-1' })).rejects.toMatchObject({
+      await expect(
+        service.update('cat-uuid-1', { parentId: 'cat-uuid-1' }, LOADED_AT),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.update('cat-uuid-1', { parentId: 'cat-uuid-1' }, LOADED_AT),
+      ).rejects.toMatchObject({
         response: { error: 'CATEGORY_SELF_PARENT' },
       });
       expect(categoryRepositoryMock.update).not.toHaveBeenCalled();
@@ -889,7 +901,9 @@ describe('CategoryService', () => {
       categoryRepositoryMock.findDescendantIds.mockResolvedValue([]);
       categoryRepositoryMock.update.mockRejectedValue(new CategoryMaxDepthError());
 
-      await expect(service.update('cat-uuid-2', { parentId: 'cat-uuid-1' })).rejects.toMatchObject({
+      await expect(
+        service.update('cat-uuid-2', { parentId: 'cat-uuid-1' }, LOADED_AT),
+      ).rejects.toMatchObject({
         status: 400,
         response: { error: 'CATEGORY_MAX_DEPTH' },
       });
@@ -904,7 +918,9 @@ describe('CategoryService', () => {
       categoryRepositoryMock.findDescendantIds.mockResolvedValue([]);
       categoryRepositoryMock.update.mockRejectedValue(new CategoryCycleError());
 
-      await expect(service.update('cat-uuid-2', { parentId: 'cat-uuid-1' })).rejects.toMatchObject({
+      await expect(
+        service.update('cat-uuid-2', { parentId: 'cat-uuid-1' }, LOADED_AT),
+      ).rejects.toMatchObject({
         status: 400,
         response: { error: 'CATEGORY_CYCLE' },
       });
@@ -920,7 +936,7 @@ describe('CategoryService', () => {
         reparented: true,
       });
 
-      await service.update('cat-uuid-2', { parentId: 'cat-uuid-3' });
+      await service.update('cat-uuid-2', { parentId: 'cat-uuid-3' }, LOADED_AT);
 
       // Two namespaces, one per write: the WHOLE product namespace — the lists carry
       // the subtree rollup, and since the cascade (TASK-1032) a move into a hidden
@@ -947,7 +963,7 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      await service.update('cat-uuid-1', { name: 'Renamed' });
+      await service.update('cat-uuid-1', { name: 'Renamed' }, LOADED_AT);
 
       expect(cacheMock.delByPrefix).not.toHaveBeenCalled();
       expect(subtreeIndexerMock.reindexSubtrees).not.toHaveBeenCalled();
@@ -968,7 +984,7 @@ describe('CategoryService', () => {
         reparented: true, // …but under the lock the node DID move (back) — a real reparent
       });
 
-      await service.update('cat-uuid-2', { parentId: 'cat-uuid-1' });
+      await service.update('cat-uuid-2', { parentId: 'cat-uuid-1' }, LOADED_AT);
 
       expect(cacheMock.delByPrefix).toHaveBeenCalledWith(PRODUCT_CACHE_PREFIX);
       expect(subtreeIndexerMock.reindexSubtrees).toHaveBeenCalledWith(['cat-uuid-2']);
@@ -986,7 +1002,7 @@ describe('CategoryService', () => {
         reparented: false,
       });
 
-      await service.update('cat-uuid-2', { parentId: 'cat-uuid-3' });
+      await service.update('cat-uuid-2', { parentId: 'cat-uuid-3' }, LOADED_AT);
 
       expect(cacheMock.delByPrefix).not.toHaveBeenCalled();
       expect(subtreeIndexerMock.reindexSubtrees).not.toHaveBeenCalled();
@@ -1004,7 +1020,7 @@ describe('CategoryService', () => {
       subtreeIndexerMock.reindexSubtrees.mockRejectedValue(new Error('meili down'));
 
       await expect(
-        service.update('cat-uuid-2', { parentId: 'cat-uuid-3' }),
+        service.update('cat-uuid-2', { parentId: 'cat-uuid-3' }, LOADED_AT),
       ).resolves.toBeInstanceOf(CategoryEntity);
     });
   });

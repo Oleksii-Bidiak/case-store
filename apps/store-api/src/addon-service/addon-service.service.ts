@@ -25,6 +25,8 @@ import {
 import { CategoryRepository } from '../category';
 import { ProductRepository } from '../product';
 import { toTwoDecimals } from './money.util';
+import type { CategoryTemplateIds } from './addon-service.types';
+import { categoryTemplateVersionOf } from './category-template-version';
 import type { Paginated } from '../common/pagination';
 
 /**
@@ -204,27 +206,34 @@ export class AddonServiceService {
    * The services a category declares in its OWN template (no inheritance) — the
    * current value of the admin multi-select.
    */
-  async findCategoryTemplate(categoryId: string): Promise<{ addonServiceIds: string[] }> {
+  async findCategoryTemplate(categoryId: string): Promise<CategoryTemplateIds> {
     const category = await this.categoryRepository.findById(categoryId);
     if (!category) throw new NotFoundException('Category not found');
 
     const rows = await this.addonServiceRepository.findCategoryTemplateRows(categoryId);
-    return { addonServiceIds: rows.map((row) => row.addonServiceId) };
+    const addonServiceIds = rows.map((row) => row.addonServiceId);
+    return { addonServiceIds, templateVersion: categoryTemplateVersionOf(addonServiceIds) };
   }
 
   /**
    * Full-replace a category's own template. An empty list is valid and means
    * "clear the own template, fall back to inheritance" — it is NOT a no-op.
+   * `dto.expectedVersion` is the `templateVersion` the page loaded: a template changed
+   * since is refused with 409 STALE_WRITE (TASK-2537). The echo carries the next one.
    */
   async setCategoryTemplate(
     categoryId: string,
     dto: SetCategoryTemplateDto,
-  ): Promise<{ addonServiceIds: string[] }> {
+  ): Promise<CategoryTemplateIds> {
     const category = await this.categoryRepository.findById(categoryId);
     if (!category) throw new NotFoundException('Category not found');
 
     await this.assertServicesExist(dto.addonServiceIds);
-    await this.addonServiceRepository.replaceCategoryTemplate(categoryId, dto.addonServiceIds);
+    await this.addonServiceRepository.replaceCategoryTemplate(
+      categoryId,
+      dto.addonServiceIds,
+      dto.expectedVersion,
+    );
 
     return this.findCategoryTemplate(categoryId);
   }

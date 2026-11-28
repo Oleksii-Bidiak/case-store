@@ -1,14 +1,16 @@
-import { plainToInstance } from 'class-transformer';
+import { ClassConstructor, plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateCategoryDto } from './create-category.dto';
 import { UpdateCategoryDto } from './update-category.dto';
+
+const LOADED_AT = '2026-11-28T10:15:30.123Z';
 
 /**
  * TASK-1984 (forms Rule 5): the category DTOs refuse what the admin form refuses —
  * a blank name and an image link that is not an absolute http(s) URL.
  */
 async function failed(
-  dto: typeof CreateCategoryDto | typeof UpdateCategoryDto,
+  dto: ClassConstructor<object>,
   payload: Record<string, unknown>,
 ): Promise<Record<string, string[]>> {
   const errors = await validate(plainToInstance(dto, payload));
@@ -28,7 +30,9 @@ describe('Category DTOs — TASK-1984', () => {
         'https://cdn.example.com/a.jpg',
         'http://localhost:3001/uploads/a.jpg',
       ]) {
-        expect(await failed(dto, { name: 'Cases', image })).toEqual({});
+        expect(await failed(dto, { name: 'Cases', image, expectedUpdatedAt: LOADED_AT })).toEqual(
+          {},
+        );
       }
     },
   );
@@ -41,4 +45,31 @@ describe('Category DTOs — TASK-1984', () => {
       }
     },
   );
+});
+
+/**
+ * TASK-2537: the edit save carries the `updatedAt` its form loaded, and it is REQUIRED —
+ * an optional token would let any client that forgets it overwrite silently. A missing
+ * or malformed one is a 400 naming the field, before the service is reached.
+ */
+describe('UpdateCategoryDto — the stale-write token is required (TASK-2537)', () => {
+  it('refuses a save without expectedUpdatedAt', async () => {
+    expect(Object.keys(await failed(UpdateCategoryDto, { name: 'Cases' }))).toEqual([
+      'expectedUpdatedAt',
+    ]);
+  });
+
+  it('refuses a malformed expectedUpdatedAt', async () => {
+    expect(
+      Object.keys(
+        await failed(UpdateCategoryDto, { name: 'Cases', expectedUpdatedAt: 'yesterday' }),
+      ),
+    ).toEqual(['expectedUpdatedAt']);
+  });
+
+  it('accepts the updatedAt the read handed out', async () => {
+    expect(
+      await failed(UpdateCategoryDto, { name: 'Cases', expectedUpdatedAt: LOADED_AT }),
+    ).toEqual({});
+  });
 });

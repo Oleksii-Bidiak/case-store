@@ -116,21 +116,26 @@ describe('AddonService controllers (TASK-174)', () => {
     });
 
     it('delegates the category-template read/replace routes', async () => {
-      addonServiceService.findCategoryTemplate.mockResolvedValue({ addonServiceIds: ['svc-a'] });
-      addonServiceService.setCategoryTemplate.mockResolvedValue({ addonServiceIds: [] });
+      // TASK-2537: the own template travels with its version, both ways.
+      const loaded = { addonServiceIds: ['svc-a'], templateVersion: 'a'.repeat(64) };
+      const saved = { addonServiceIds: [], templateVersion: 'b'.repeat(64) };
+      addonServiceService.findCategoryTemplate.mockResolvedValue(loaded);
+      addonServiceService.setCategoryTemplate.mockResolvedValue(saved);
       addonServiceService.resolveTemplateForCategory.mockResolvedValue({ source: 'none' });
 
-      expect(await adminController.getCategoryTemplate('cat-1')).toEqual({
-        data: { addonServiceIds: ['svc-a'] },
-      });
-      expect(await adminController.setCategoryTemplate('cat-1', { addonServiceIds: [] })).toEqual({
-        data: { addonServiceIds: [] },
-      });
+      expect(await adminController.getCategoryTemplate('cat-1')).toEqual({ data: loaded });
+      expect(
+        await adminController.setCategoryTemplate('cat-1', {
+          addonServiceIds: [],
+          expectedVersion: loaded.templateVersion,
+        }),
+      ).toEqual({ data: saved });
       expect(await adminController.resolveCategoryTemplate('cat-1')).toEqual({
         data: { source: 'none' },
       });
       expect(addonServiceService.setCategoryTemplate).toHaveBeenCalledWith('cat-1', {
         addonServiceIds: [],
+        expectedVersion: loaded.templateVersion,
       });
     });
 

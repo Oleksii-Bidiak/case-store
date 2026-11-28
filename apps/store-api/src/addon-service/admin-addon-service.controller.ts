@@ -74,6 +74,18 @@ class CategoryTemplateIds {
     description: "Ids of the services in the category's OWN template",
   })
   addonServiceIds!: string[];
+
+  @ApiProperty({
+    description:
+      'The version of the own template (sha256 over its service ids, TASK-2537). Send it back ' +
+      'as `expectedVersion` to `PATCH /addon-services/templates/category/:categoryId`; if the ' +
+      'template changed since, that write is refused with 409 STALE_WRITE. Independent of the ' +
+      'category’s `updatedAt`: saving the category form does not move it, and saving the ' +
+      'template does not move the category’s.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+  })
+  templateVersion!: string;
 }
 
 class CategoryTemplateIdsResponse {
@@ -284,8 +296,18 @@ export class AdminAddonServiceController {
   })
   @ApiParam({ name: 'categoryId', description: 'Category UUID' })
   @ApiResponse({ status: 200, description: 'Template replaced', type: CategoryTemplateIdsResponse })
-  @ApiResponse({ status: 400, description: 'Unknown add-on service id' })
+  @ApiResponse({
+    status: 400,
+    description: 'Unknown add-on service id, or a missing or malformed expectedVersion',
+  })
   @ApiResponse({ status: 404, description: 'Category not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedVersion is no longer the template’s `templateVersion`: a ' +
+      'colleague changed the category’s own add-on template since the page loaded; nothing ' +
+      'was written, reload and retry (TASK-2537)',
+  })
   async setCategoryTemplate(
     @Param('categoryId') categoryId: string,
     @Body() dto: SetCategoryTemplateDto,

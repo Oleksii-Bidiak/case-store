@@ -27,6 +27,7 @@ const txMock = {
   category: {
     update: jest.fn(),
     findUnique: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
     findFirst: jest.fn(),
     findMany: jest.fn(),
     updateMany: jest.fn(),
@@ -69,26 +70,66 @@ describe('CategoryRepository — subtree/ancestor traversal (TASK-236)', () => {
     repo = module.get(CategoryRepository);
   });
 
-  describe('update (slug rename, TASK-285-H)', () => {
-    it('never opens a transaction nor records a redirect when slugRename is absent', async () => {
-      update.mockResolvedValue({ id: 'cat-1' });
+  describe('update (slug rename TASK-285-H, stale-write guard TASK-2537)', () => {
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
+    /** The guarded write's WHERE: the live row, at the version the form loaded. */
+    const guardedWhere = { id: 'cat-1', deletedAt: null, updatedAt: new Date(LOADED_AT) };
 
-      const result = await repo.update('cat-1', { name: 'Renamed' });
+    it('writes through the version guard and records no redirect when slugRename is absent', async () => {
+      txMock.category.updateMany.mockResolvedValue({ count: 1 });
+      txMock.category.findUniqueOrThrow.mockResolvedValue({ id: 'cat-1' });
 
-      expect(result.reparented).toBe(false);
-      expect(update).toHaveBeenCalledTimes(1);
-      expect($transaction).not.toHaveBeenCalled();
+      const result = await repo.update('cat-1', { name: 'Renamed' }, undefined, LOADED_AT);
+
+      expect(result).toEqual({ category: { id: 'cat-1' }, reparented: false });
+      expect(txMock.category.updateMany).toHaveBeenCalledWith({
+        where: guardedWhere,
+        data: { name: 'Renamed' },
+      });
+      // A rename touches no visibility: no tree lock, no recompute.
+      expect(txMock.$executeRaw).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
       expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
     });
 
-    // Plan 158 §3.10.4: the whole-tree lock is for an ACTUAL parent change. A full-object
-    // PUT re-sending the unchanged current parent must stay on the lock-free fast path —
-    // and must never write `parentId` back outside the locks.
-    it('takes the fast path (no transaction) when parentId is present but unchanged', async () => {
-      findFirst.mockResolvedValue({ parentId: 'parent-1' });
-      update.mockResolvedValue({ id: 'cat-1', parentId: 'parent-1' });
+    it('refuses a stale form with 409 STALE_WRITE and writes nothing else', async () => {
+      txMock.category.updateMany.mockResolvedValue({ count: 0 });
+      txMock.category.findFirst.mockResolvedValue({ updatedAt: new Date() }); // moved on
 
-      const result = await repo.update('cat-1', { name: 'Renamed', parentId: 'parent-1' });
+      await expect(
+        repo.update(
+          'cat-1',
+          { slug: 'new-slug' },
+          { oldSlug: 'old-slug', newSlug: 'new-slug' },
+          LOADED_AT,
+        ),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
+      expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
+    });
+
+    it('answers CategoryNotFoundError (404) when the row is gone rather than moved on', async () => {
+      txMock.category.updateMany.mockResolvedValue({ count: 0 });
+      txMock.category.findFirst.mockResolvedValue(null);
+
+      await expect(
+        repo.update('cat-1', { name: 'Late' }, undefined, LOADED_AT),
+      ).rejects.toBeInstanceOf(CategoryNotFoundError);
+    });
+
+    // Plan 158 §3.10.4: the whole-tree lock is for an ACTUAL parent change. A full-object
+    // PUT re-sending the unchanged current parent must stay off the tree lock — and must
+    // never write `parentId` back outside the locks.
+    it('takes no tree lock when parentId is present but unchanged', async () => {
+      findFirst.mockResolvedValue({ parentId: 'parent-1' });
+      txMock.category.updateMany.mockResolvedValue({ count: 1 });
+      txMock.category.findUniqueOrThrow.mockResolvedValue({ id: 'cat-1', parentId: 'parent-1' });
+
+      const result = await repo.update(
+        'cat-1',
+        { name: 'Renamed', parentId: 'parent-1' },
+        undefined,
+        LOADED_AT,
+      );
 
       // The unlocked parent hint reads live rows only (TASK-653).
       expect(findFirst).toHaveBeenCalledWith({
@@ -96,9 +137,9 @@ describe('CategoryRepository — subtree/ancestor traversal (TASK-236)', () => {
         select: { parentId: true },
       });
       expect(result.reparented).toBe(false);
-      expect($transaction).not.toHaveBeenCalled();
-      expect(update).toHaveBeenCalledWith({
-        where: { id: 'cat-1' },
+      expect(txMock.$executeRaw).not.toHaveBeenCalled();
+      expect(txMock.category.updateMany).toHaveBeenCalledWith({
+        where: guardedWhere,
         data: { name: 'Renamed' }, // parentId dropped — it is not changing
       });
     });
@@ -107,9 +148,9 @@ describe('CategoryRepository — subtree/ancestor traversal (TASK-236)', () => {
       findFirst.mockResolvedValue({ parentId: 'parent-1' });
       txMock.category.findFirst.mockResolvedValue(null); // prepareReparent's in-tx re-read
 
-      await expect(repo.update('cat-1', { parentId: 'parent-2' })).rejects.toBeInstanceOf(
-        CategoryNotFoundError,
-      );
+      await expect(
+        repo.update('cat-1', { parentId: 'parent-2' }, undefined, LOADED_AT),
+      ).rejects.toBeInstanceOf(CategoryNotFoundError);
       // Authoritative, under the tree lock: a deleted node cannot be moved (TASK-653).
       expect(txMock.category.findFirst).toHaveBeenCalledWith({
         where: { id: 'cat-1', deletedAt: null },
@@ -124,23 +165,23 @@ describe('CategoryRepository — subtree/ancestor traversal (TASK-236)', () => {
 
     it('runs the category update + recordRename inside one transaction when slugRename is given', async () => {
       const renamed = { id: 'cat-1', slug: 'new-slug' };
-      txMock.category.update.mockResolvedValue(renamed);
+      txMock.category.updateMany.mockResolvedValue({ count: 1 });
+      txMock.category.findUniqueOrThrow.mockResolvedValue(renamed);
 
       const result = await repo.update(
         'cat-1',
         { slug: 'new-slug' },
         { oldSlug: 'old-slug', newSlug: 'new-slug' },
+        LOADED_AT,
       );
 
       expect(result.category).toBe(renamed);
       expect(result.reparented).toBe(false);
       expect($transaction).toHaveBeenCalledTimes(1);
-      expect(txMock.category.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'cat-1' },
-          data: expect.objectContaining({ slug: 'new-slug' }),
-        }),
-      );
+      expect(txMock.category.updateMany).toHaveBeenCalledWith({
+        where: guardedWhere,
+        data: expect.objectContaining({ slug: 'new-slug' }),
+      });
       expect(slugRedirectRepositoryMock.recordRename).toHaveBeenCalledWith(
         txMock,
         SlugRedirectEntity.CATEGORY,

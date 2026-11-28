@@ -11,6 +11,10 @@ import { ProductRepository } from '../product';
 import { SetProductDeltaDto, AddonServiceListQueryDto } from './dto';
 import { RevalidationNotifier } from '../publishing';
 import { ADDON_SERVICES_TAG } from './addon-service.service';
+import { categoryTemplateVersionOf } from './category-template-version';
+
+/** TASK-2537: the template version the category page loaded. */
+const LOADED_VERSION = categoryTemplateVersionOf(['svc-old']);
 
 const service = {
   id: 'svc-a',
@@ -137,10 +141,19 @@ describe('AddonServiceService (TASK-174)', () => {
 
       const result = await addonServiceService.setCategoryTemplate('cat-1', {
         addonServiceIds: ['svc-a'],
+        expectedVersion: LOADED_VERSION,
       });
 
-      expect(repository.replaceCategoryTemplate).toHaveBeenCalledWith('cat-1', ['svc-a']);
-      expect(result).toEqual({ addonServiceIds: ['svc-a'] });
+      expect(repository.replaceCategoryTemplate).toHaveBeenCalledWith(
+        'cat-1',
+        ['svc-a'],
+        LOADED_VERSION,
+      );
+      // TASK-2537: the echo carries the version of what is stored now.
+      expect(result).toEqual({
+        addonServiceIds: ['svc-a'],
+        templateVersion: categoryTemplateVersionOf(['svc-a']),
+      });
     });
 
     it('accepts an EMPTY list — clearing the own template is a valid operation', async () => {
@@ -149,10 +162,14 @@ describe('AddonServiceService (TASK-174)', () => {
 
       const result = await addonServiceService.setCategoryTemplate('cat-1', {
         addonServiceIds: [],
+        expectedVersion: LOADED_VERSION,
       });
 
-      expect(repository.replaceCategoryTemplate).toHaveBeenCalledWith('cat-1', []);
-      expect(result).toEqual({ addonServiceIds: [] });
+      expect(repository.replaceCategoryTemplate).toHaveBeenCalledWith('cat-1', [], LOADED_VERSION);
+      expect(result).toEqual({
+        addonServiceIds: [],
+        templateVersion: categoryTemplateVersionOf([]),
+      });
     });
 
     it('rejects an unknown service id BEFORE writing anything (validate-before-write)', async () => {
@@ -160,7 +177,10 @@ describe('AddonServiceService (TASK-174)', () => {
       repository.findById.mockResolvedValue(null);
 
       await expect(
-        addonServiceService.setCategoryTemplate('cat-1', { addonServiceIds: ['ghost'] }),
+        addonServiceService.setCategoryTemplate('cat-1', {
+          addonServiceIds: ['ghost'],
+          expectedVersion: LOADED_VERSION,
+        }),
       ).rejects.toThrow(BadRequestException);
       expect(repository.replaceCategoryTemplate).not.toHaveBeenCalled();
     });
@@ -169,7 +189,10 @@ describe('AddonServiceService (TASK-174)', () => {
       categoryRepository.findById.mockResolvedValue(null);
 
       await expect(
-        addonServiceService.setCategoryTemplate('ghost', { addonServiceIds: [] }),
+        addonServiceService.setCategoryTemplate('ghost', {
+          addonServiceIds: [],
+          expectedVersion: LOADED_VERSION,
+        }),
       ).rejects.toThrow(NotFoundException);
     });
 

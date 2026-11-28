@@ -394,15 +394,27 @@ export class AdminCategoryController {
   @ApiOperation({ summary: 'Update a category (admin)' })
   @ApiParam({ name: 'id', description: 'Category UUID' })
   @ApiResponse({ status: 200, description: 'Category updated', type: CategoryResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Category not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the category’s `updatedAt`: a ' +
+      'colleague saved, toggled or moved it since the form loaded; nothing was written, ' +
+      'reload and retry (TASK-2537). Also SLUG_CONFLICT when the slug is already taken',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateCategoryDto,
     @CurrentUser('id') adminUserId: string,
   ): Promise<CategoryResponseEnvelope> {
-    const category = await this.categoryService.update(id, dto, adminUserId);
+    const { expectedUpdatedAt, ...input } = dto;
+    const category = await this.categoryService.update(id, input, expectedUpdatedAt, adminUserId);
 
     return { data: category };
   }

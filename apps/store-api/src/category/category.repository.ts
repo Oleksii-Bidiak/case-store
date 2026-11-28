@@ -25,6 +25,7 @@ import {
   CategoryTreeStaleError,
 } from './category.errors';
 import { acquireAdvisoryLocks, applySortOrderWrites, lockKey } from '../common/reorder';
+import { guardedUpdate } from '../common/concurrency';
 import { CATEGORY_LOCK_RESOURCE, CATEGORY_TREE_LOCK_KEY } from './category-locks';
 
 /**
@@ -1131,9 +1132,15 @@ export class CategoryRepository {
    * When `slugRename` is present (a publicly-visible category's slug is
    * changing — gated by the service on the PRE-write `isActive`, plan 147
    * §Design Decision 3), the update and the slug-redirect chain-collapse
-   * write commit in ONE transaction. When absent, the behavior is the
-   * pre-TASK-285 single-statement update (no transaction on the hot,
-   * no-rename path).
+   * write commit in ONE transaction.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the admin edit form loaded: the
+   * row write goes through {@link guardedUpdate}, so of two tabs saving one category the
+   * later one is refused with 409 STALE_WRITE — and a category deleted meanwhile with
+   * 404 — and nothing (not the reparent, the redirect or the visibility recompute) is
+   * written. It is the first ROW write of the transaction; only the advisory locks come
+   * before it (the tree lock, and on a reparent the bucket locks), keeping the order
+   * every tree writer takes: tree key first, then category rows.
    *
    * Returns {@link CategoryUpdateResult} — the `reparented` flag is the AUTHORITATIVE
    * (in-transaction, tree-locked) answer to "did this write actually move the node?", and
@@ -1142,7 +1149,8 @@ export class CategoryRepository {
   async update(
     id: string,
     data: UpdateCategoryInput,
-    slugRename?: SlugRenameInput,
+    slugRename: SlugRenameInput | undefined,
+    expectedUpdatedAt: string,
   ): Promise<CategoryUpdateResult> {
     // PRESENCE of `parentId` is not a parent CHANGE: a full-object PUT re-sends the
     // unchanged current parent on every rename, and taking the whole-tree lock for that
@@ -1169,11 +1177,6 @@ export class CategoryRepository {
     // with the toggle, under the tree lock every visibility writer holds.
     const touchesStatus = data.isActive !== undefined;
 
-    if (!slugRename && !mayChangeParent && !touchesStatus) {
-      const category = await this.prisma.category.update({ where: { id }, data: writeData });
-      return { category, reparented: false };
-    }
-
     return this.prisma.$transaction(async (tx) => {
       if (touchesStatus) {
         // Tree lock FIRST — the global order; `prepareReparent` re-taking it below is a
@@ -1187,10 +1190,16 @@ export class CategoryRepository {
       // relies on (plan 158 §3.10.4).
       const reparent = mayChangeParent ? await this.prepareReparent(tx, id, data.parentId!) : null;
 
-      const category = await tx.category.update({
-        where: { id },
-        data: reparent ? { ...writeData, sortOrder: reparent.sortOrder } : writeData,
-      });
+      // TASK-2537: the version check lives in the UPDATE's own WHERE, so a stale form
+      // matches no row and throws before the reparent's sibling rewrites, the visibility
+      // recompute or the redirect — the transaction rolls back with nothing written.
+      await guardedUpdate(
+        tx.category,
+        { where: { id, deletedAt: null }, expectedUpdatedAt },
+        reparent ? { ...writeData, sortOrder: reparent.sortOrder } : writeData,
+        { notFound: () => new CategoryNotFoundError(`Category "${id}" not found`) },
+      );
+      const category = await tx.category.findUniqueOrThrow({ where: { id } });
 
       if (reparent) {
         await this.writeRows(tx, reparent.sourceRewrites);
