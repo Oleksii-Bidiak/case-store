@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { SiteContactRepository, UpsertSiteContactInput } from './site-contact.repository';
+import { SiteContactRepository } from './site-contact.repository';
+import type { UpdateSiteContactDto } from './dto';
 import { SiteContactSettingsEntity } from './entities';
 import { RevalidationNotifier } from '../publishing';
 
@@ -19,26 +20,24 @@ export class SiteContactService {
   ) {}
 
   /**
-   * Read the contact settings.
-   * Returns an entity with all null fields when the singleton row is unseeded —
-   * the public endpoint never 404s.
+   * Read the contact settings. An unseeded singleton is created on this read with all
+   * contacts null (TASK-2537), so the endpoint never 404s and the `updatedAt` it returns
+   * is always a real version for the admin form to echo back.
    */
   async getSettings(): Promise<SiteContactSettingsEntity> {
-    const row = await this.repository.findSettings();
-
-    return row ? SiteContactSettingsEntity.fromPrisma(row) : SiteContactSettingsEntity.empty();
+    return SiteContactSettingsEntity.fromPrisma(await this.repository.findSettings());
   }
 
   /**
-   * Upsert the contact settings with the provided fields (admin-only), then ask
-   * the storefront to revalidate the `site-contact` cache tag so ISR pages pick
-   * up the change immediately (the footer contact block and the homepage
-   * Organization `sameAs` JSON-LD) instead of waiting for the 1h ISR window.
-   * No business-logic guards are needed: all fields are optional and a singleton
-   * cannot conflict on uniqueness.
+   * Save the contact settings (admin-only) — refused with 409 STALE_WRITE when the row
+   * changed since the form loaded `expectedUpdatedAt` (TASK-2537) — then ask the
+   * storefront to revalidate the `site-contact` cache tag so ISR pages pick up the change
+   * immediately (the footer contact block and the homepage Organization `sameAs` JSON-LD)
+   * instead of waiting for the 1h ISR window.
    */
-  async updateSettings(input: UpsertSiteContactInput): Promise<SiteContactSettingsEntity> {
-    const row = await this.repository.upsertSettings(input);
+  async updateSettings(dto: UpdateSiteContactDto): Promise<SiteContactSettingsEntity> {
+    const { expectedUpdatedAt, ...input } = dto;
+    const row = await this.repository.updateSettings(input, new Date(expectedUpdatedAt));
 
     await this.revalidation.revalidate({ tags: [SITE_CONTACT_TAG] });
 

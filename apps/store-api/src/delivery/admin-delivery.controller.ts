@@ -41,7 +41,9 @@ export class AdminDeliveryController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Current delivery settings; all-null when never configured',
+    description:
+      'Current delivery settings; the schema defaults when never configured. `updatedAt` ' +
+      'is the version to send back as expectedUpdatedAt (TASK-2537).',
     type: DeliverySettingResponse,
   })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
@@ -61,7 +63,16 @@ export class AdminDeliveryController {
     description: 'Delivery settings updated',
     type: DeliverySettingResponse,
   })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input data (including a missing expectedUpdatedAt)',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; ' +
+      'reload and retry, TASK-2537)',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async updateSettings(@Body() dto: UpdateDeliverySettingDto): Promise<DeliverySettingResponse> {

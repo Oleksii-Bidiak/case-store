@@ -12229,13 +12229,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data (including a missing expectedUpdatedAt)"
           },
           "401": {
             "description": "Unauthorized — authentication required"
           },
           "403": {
             "description": "Forbidden — admin access required"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -12297,13 +12300,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data (including a missing expectedUpdatedAt)"
           },
           "401": {
             "description": "Unauthorized — authentication required"
           },
           "403": {
             "description": "Forbidden — admin access required"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first, or a logo route moved it; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -12375,7 +12381,7 @@
         },
         "responses": {
           "201": {
-            "description": "Logo uploaded",
+            "description": "Logo uploaded. Moves the settings' updatedAt — the SEO form must take the returned one as its expectedUpdatedAt (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12425,7 +12431,7 @@
         },
         "responses": {
           "200": {
-            "description": "Logo set",
+            "description": "Logo set. Moves the settings' updatedAt — the SEO form must take the returned one as its expectedUpdatedAt (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12462,7 +12468,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Logo removed",
+            "description": "Logo removed. Moves the settings' updatedAt — the SEO form must take the returned one as its expectedUpdatedAt (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15967,7 +15973,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Current delivery settings; all-null when never configured",
+            "description": "Current delivery settings; the schema defaults when never configured. `updatedAt` is the version to send back as expectedUpdatedAt (TASK-2537).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16018,13 +16024,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data (including a missing expectedUpdatedAt)"
           },
           "401": {
             "description": "Unauthorized — authentication required"
           },
           "403": {
             "description": "Forbidden — admin access required"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -29568,7 +29577,7 @@
           "updatedAt": {
             "format": "date-time",
             "type": "string",
-            "description": "Last update timestamp",
+            "description": "Last update timestamp — the version the admin form sends back as `expectedUpdatedAt` (TASK-2537). Always a real write time: an unseeded row is created on read.",
             "example": "2026-01-01T00:00:00.000Z"
           }
         },
@@ -29621,8 +29630,17 @@
             "type": "string",
             "description": "Instagram profile link",
             "example": "https://instagram.com/example"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SeoSettingsEntity": {
         "type": "object",
@@ -29711,7 +29729,7 @@
           "updatedAt": {
             "format": "date-time",
             "type": "string",
-            "description": "Last update timestamp",
+            "description": "Last update timestamp — the version the admin SEO form sends back as `expectedUpdatedAt` (TASK-2537). The logo routes move it too and answer with the new one. Always a real write time: an unseeded row is created on read.",
             "example": "2026-01-01T00:00:00.000Z"
           }
         },
@@ -29859,8 +29877,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SetLogoFromLibraryDto": {
         "type": "object",
@@ -34629,9 +34656,8 @@
           },
           "updatedAt": {
             "type": "string",
-            "description": "When the settings were last changed. Null when never written.",
-            "format": "date-time",
-            "nullable": true
+            "description": "When the settings were last changed — the version the admin form sends back as `expectedUpdatedAt` (TASK-2537). Always a real write time: an unwritten row is created on read with the schema defaults.",
+            "format": "date-time"
           }
         },
         "required": [
@@ -34726,8 +34752,17 @@
             "nullable": true,
             "minimum": 0,
             "maximum": 100000
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "AdminPickupPointDto": {
         "type": "object",

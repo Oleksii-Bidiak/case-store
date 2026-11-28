@@ -119,7 +119,13 @@ export class SeoSettingsEntity {
   @ApiProperty({ description: 'Creation timestamp', example: '2026-01-01T00:00:00.000Z' })
   createdAt!: Date;
 
-  @ApiProperty({ description: 'Last update timestamp', example: '2026-01-01T00:00:00.000Z' })
+  @ApiProperty({
+    description:
+      'Last update timestamp — the version the admin SEO form sends back as ' +
+      '`expectedUpdatedAt` (TASK-2537). The logo routes move it too and answer with the ' +
+      'new one. Always a real write time: an unseeded row is created on read.',
+    example: '2026-01-01T00:00:00.000Z',
+  })
   updatedAt!: Date;
 
   /**
@@ -141,30 +147,6 @@ export class SeoSettingsEntity {
     entity.additionalSameAsLinks = row.additionalSameAsLinks;
     entity.createdAt = row.createdAt;
     entity.updatedAt = row.updatedAt;
-    return entity;
-  }
-
-  /**
-   * Build an empty entity (zero-config defaults) for the case where the
-   * singleton row has not been seeded yet. The public GET endpoint never 404s.
-   */
-  static empty(): SeoSettingsEntity {
-    const entity = new SeoSettingsEntity();
-    const now = new Date(0);
-    entity.id = SINGLETON_ID;
-    entity.siteName = null;
-    entity.defaultMetaTitle = null;
-    entity.defaultMetaDescription = null;
-    entity.titleTemplate = null;
-    entity.defaultOgImage = null;
-    entity.logoUrl = null;
-    entity.googleSiteVerification = null;
-    entity.bingSiteVerification = null;
-    entity.noindexSite = false;
-    entity.llmsTxtSummary = null;
-    entity.additionalSameAsLinks = [];
-    entity.createdAt = now;
-    entity.updatedAt = now;
     return entity;
   }
 }

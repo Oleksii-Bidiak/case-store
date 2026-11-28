@@ -52,7 +52,7 @@ describe('SeoSettings logo (e2e)', () => {
 
   const seoSettingsRepositoryMock = {
     findSettings: jest.fn(),
-    upsertSettings: jest.fn(),
+    setLogoUrl: jest.fn(),
     getContentSeoCounts: jest.fn(),
   };
 
@@ -219,7 +219,7 @@ describe('SeoSettings logo (e2e)', () => {
         .set('Authorization', `Bearer ${token}`)
         .expect(403);
 
-      expect(seoSettingsRepositoryMock.upsertSettings).not.toHaveBeenCalled();
+      expect(seoSettingsRepositoryMock.setLogoUrl).not.toHaveBeenCalled();
     });
   });
 
@@ -230,7 +230,7 @@ describe('SeoSettings logo (e2e)', () => {
       const token = generateAccessToken('admin-e2e-1', 'ADMIN');
       const logoUrl = 'http://localhost:3001/uploads/branding/abc.svg';
       seoSettingsRepositoryMock.findSettings.mockResolvedValue(settingsRow);
-      seoSettingsRepositoryMock.upsertSettings.mockResolvedValue({ ...settingsRow, logoUrl });
+      seoSettingsRepositoryMock.setLogoUrl.mockResolvedValue({ ...settingsRow, logoUrl });
       storageMock.save.mockResolvedValue('branding/abc.svg');
 
       const response = await request(app.getHttpServer())
@@ -252,7 +252,7 @@ describe('SeoSettings logo (e2e)', () => {
     it('strips script/onload from a hostile SVG before it is written to disk', async () => {
       const token = generateAccessToken('admin-e2e-1', 'ADMIN');
       seoSettingsRepositoryMock.findSettings.mockResolvedValue(settingsRow);
-      seoSettingsRepositoryMock.upsertSettings.mockResolvedValue({
+      seoSettingsRepositoryMock.setLogoUrl.mockResolvedValue({
         ...settingsRow,
         logoUrl: 'http://localhost:3001/uploads/branding/abc.svg',
       });
@@ -292,7 +292,7 @@ describe('SeoSettings logo (e2e)', () => {
     it('accepts a PNG and stores the sharp-re-encoded WebP', async () => {
       const token = generateAccessToken('admin-e2e-1', 'ADMIN');
       seoSettingsRepositoryMock.findSettings.mockResolvedValue(settingsRow);
-      seoSettingsRepositoryMock.upsertSettings.mockResolvedValue({
+      seoSettingsRepositoryMock.setLogoUrl.mockResolvedValue({
         ...settingsRow,
         logoUrl: 'http://localhost:3001/uploads/branding/abc.webp',
       });
@@ -376,7 +376,7 @@ describe('SeoSettings logo (e2e)', () => {
         ...settingsRow,
         logoUrl: 'http://localhost:3001/uploads/branding/old.svg',
       });
-      seoSettingsRepositoryMock.upsertSettings.mockResolvedValue({ ...settingsRow, logoUrl: null });
+      seoSettingsRepositoryMock.setLogoUrl.mockResolvedValue({ ...settingsRow, logoUrl: null });
 
       const response = await request(app.getHttpServer())
         .delete('/api/admin/seo-settings/logo')
@@ -384,7 +384,7 @@ describe('SeoSettings logo (e2e)', () => {
         .expect(200);
 
       expect(response.body.data.logoUrl).toBeNull();
-      expect(seoSettingsRepositoryMock.upsertSettings).toHaveBeenCalledWith({ logoUrl: null });
+      expect(seoSettingsRepositoryMock.setLogoUrl).toHaveBeenCalledWith(null);
       expect(storageMock.delete).toHaveBeenCalledWith('branding/old.svg');
     });
   });
@@ -401,12 +401,10 @@ describe('SeoSettings logo (e2e)', () => {
         ...settingsRow,
         logoUrl: mediaState.logoUrl,
       }));
-      seoSettingsRepositoryMock.upsertSettings.mockImplementation(
-        async (input: { logoUrl?: string | null }) => {
-          if (input.logoUrl !== undefined) mediaState.logoUrl = input.logoUrl;
-          return { ...settingsRow, logoUrl: mediaState.logoUrl };
-        },
-      );
+      seoSettingsRepositoryMock.setLogoUrl.mockImplementation(async (logoUrl: string | null) => {
+        mediaState.logoUrl = logoUrl;
+        return { ...settingsRow, logoUrl: mediaState.logoUrl };
+      });
     });
 
     const uploadSvg = (name = 'logo.svg') =>
@@ -572,8 +570,9 @@ describe('SeoSettings logo (e2e)', () => {
       expect(response.body.data.logoUrl).toBe(logoUrl);
     });
 
-    it('returns a null logoUrl when the row is unseeded', async () => {
-      seoSettingsRepositoryMock.findSettings.mockResolvedValue(null);
+    // TASK-2537: an unseeded singleton is created bare by the repository's read.
+    it('returns a null logoUrl for the bare row of an unseeded database', async () => {
+      seoSettingsRepositoryMock.findSettings.mockResolvedValue({ ...settingsRow, logoUrl: null });
 
       const response = await request(app.getHttpServer()).get('/api/seo-settings').expect(200);
 

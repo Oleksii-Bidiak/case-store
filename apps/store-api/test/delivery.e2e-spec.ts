@@ -29,6 +29,10 @@ class ThrottlerGuardPassThrough extends ThrottlerGuard {
 
 describe('DeliveryController (e2e)', () => {
   let app: INestApplication;
+  /** The fields of the last admin save, read back as the stored row. */
+  let written: Record<string, unknown> = {};
+  /** The version the admin form loaded the settings with (TASK-2537). */
+  const VERSION = '2026-09-26T00:00:00.000Z';
 
   const prismaServiceMock = {
     $connect: jest.fn(),
@@ -39,9 +43,17 @@ describe('DeliveryController (e2e)', () => {
     // then falls back to NP_SENDER_CITY_REF and finally to the Kyiv default.
     deliverySetting: {
       findUnique: jest.fn(async (): Promise<unknown> => null),
-      // Echo the write back as the stored row, the way Prisma would (TASK-643).
-      upsert: jest.fn(async (args: { create: Record<string, unknown> }) => settingRow(args.create)),
+      // TASK-2537: the admin save is a guarded `updateMany` (version in its WHERE) on a
+      // row ensured first. Echo the write back as the stored row, the way Prisma would.
+      createMany: jest.fn(async () => ({ count: 0 })),
+      updateMany: jest.fn(async (args: { data: Record<string, unknown> }) => {
+        written = args.data;
+        return { count: 1 };
+      }),
+      findFirst: jest.fn(async (): Promise<unknown> => settingRow()),
+      findUniqueOrThrow: jest.fn(async () => settingRow(written)),
     },
+    $transaction: jest.fn((fn: (tx: unknown) => unknown): unknown => fn(prismaServiceMock)),
     // TASK-643: the checkout's pickup points.
     pickupPoint: {
       findMany: jest.fn(async (): Promise<unknown[]> => []),
@@ -266,12 +278,13 @@ describe('DeliveryController (e2e)', () => {
       const res = await request(app.getHttpServer())
         .put('/api/admin/delivery-settings')
         .set('Authorization', `Bearer ${adminToken()}`)
-        .send(body)
+        .send({ ...body, expectedUpdatedAt: VERSION })
         .expect(200);
 
-      expect(prismaServiceMock.deliverySetting.upsert).toHaveBeenLastCalledWith(
-        expect.objectContaining({ update: body }),
-      );
+      expect(prismaServiceMock.deliverySetting.updateMany).toHaveBeenLastCalledWith({
+        where: { id: '00000000-0000-0000-0000-000000000003', updatedAt: new Date(VERSION) },
+        data: body,
+      });
       expect(res.body.data).toMatchObject({
         pickupEnabled: true,
         courierEnabled: true,
@@ -286,11 +299,11 @@ describe('DeliveryController (e2e)', () => {
       const res = await request(app.getHttpServer())
         .put('/api/admin/delivery-settings')
         .set('Authorization', `Bearer ${adminToken()}`)
-        .send({ courierFreeFrom: null })
+        .send({ courierFreeFrom: null, expectedUpdatedAt: VERSION })
         .expect(200);
 
-      expect(prismaServiceMock.deliverySetting.upsert).toHaveBeenLastCalledWith(
-        expect.objectContaining({ update: { courierFreeFrom: null } }),
+      expect(prismaServiceMock.deliverySetting.updateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { courierFreeFrom: null } }),
       );
       expect(res.body.data.courierFreeFrom).toBeNull();
     });
@@ -307,12 +320,12 @@ describe('DeliveryController (e2e)', () => {
       ['a null courier price', { courierPrice: null }],
       ['an over-long courier city', { courierCityName: 'x'.repeat(256) }],
     ])('rejects %s with 400', async (_label, body) => {
-      prismaServiceMock.deliverySetting.upsert.mockClear();
+      prismaServiceMock.deliverySetting.updateMany.mockClear();
 
       const res = await request(app.getHttpServer())
         .put('/api/admin/delivery-settings')
         .set('Authorization', `Bearer ${adminToken()}`)
-        .send(body)
+        .send({ ...body, expectedUpdatedAt: VERSION })
         .expect(400);
 
       // Refused by the field's own rule — not merely as an unknown property.
@@ -320,7 +333,35 @@ describe('DeliveryController (e2e)', () => {
       const message = ([] as string[]).concat(res.body.message).join('; ');
       expect(message).toContain(Object.keys(body)[0]);
       expect(message).not.toMatch(/should not exist/);
-      expect(prismaServiceMock.deliverySetting.upsert).not.toHaveBeenCalled();
+      expect(prismaServiceMock.deliverySetting.updateMany).not.toHaveBeenCalled();
+    });
+
+    // TASK-2537: two admin tabs on the settings — the later save must not win silently.
+    it('400 naming expectedUpdatedAt when the version token is missing, and nothing is written', async () => {
+      prismaServiceMock.deliverySetting.updateMany.mockClear();
+
+      const res = await request(app.getHttpServer())
+        .put('/api/admin/delivery-settings')
+        .set('Authorization', `Bearer ${adminToken()}`)
+        .send({ courierPrice: 99 })
+        .expect(400);
+
+      expect(JSON.stringify(res.body.message)).toContain('expectedUpdatedAt');
+      expect(prismaServiceMock.deliverySetting.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('409 STALE_WRITE when a colleague saved first', async () => {
+      prismaServiceMock.deliverySetting.updateMany.mockImplementationOnce(async () => ({
+        count: 0,
+      }));
+
+      const res = await request(app.getHttpServer())
+        .put('/api/admin/delivery-settings')
+        .set('Authorization', `Bearer ${adminToken()}`)
+        .send({ courierPrice: 99, expectedUpdatedAt: VERSION })
+        .expect(409);
+
+      expect(res.body.error).toBe('STALE_WRITE');
     });
   });
 });

@@ -1,20 +1,23 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma';
 import { PublishStatus, SeoSettings } from '@prisma/client';
+import { ensureSingleton, guardedUpdate, readSingleton } from '../common/concurrency';
 
 /**
  * Well-known fixed ID for the singleton SEO-settings row.
  *
  * There is EXACTLY ONE row in `seo_settings`, always identified by this
- * constant. The seed creates/upserts it; the repository reads and upserts it.
+ * constant. The seed fills it; the first read creates it bare when it is missing
+ * (TASK-2537 — see common/concurrency/singleton.util.ts).
  * Distinct from `SiteContactRepository.SINGLETON_ID` (`...0001`) so the two
  * singletons never collide in logs / seed output (plan 116 Decision 1).
  */
 export const SINGLETON_ID = '00000000-0000-0000-0000-000000000002';
 
 /**
- * Fields that may be written to the singleton SEO-settings row.
- * All are optional — only provided fields are updated.
+ * Fields the SEO form writes to the singleton row. All are optional — only provided
+ * fields are updated. `logoUrl` is not one of them: only the logo routes write it
+ * ({@link SeoSettingsRepository.setLogoUrl}).
  */
 export interface UpsertSeoSettingsInput {
   /** Store display name (TASK-433); null/absent → the storefront's SITE_NAME fallback. */
@@ -23,8 +26,6 @@ export interface UpsertSeoSettingsInput {
   defaultMetaDescription?: string | null;
   titleTemplate?: string | null;
   defaultOgImage?: string | null;
-  /** Written only by the logo upload/delete endpoints — never by the update DTO. */
-  logoUrl?: string | null;
   googleSiteVerification?: string | null;
   bingSiteVerification?: string | null;
   noindexSite?: boolean;
@@ -56,26 +57,36 @@ export class SeoSettingsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Read the singleton SEO-settings row.
-   * Returns the row or null if it has not been seeded yet.
+   * Read the singleton SEO-settings row, creating it bare (column defaults) when it does
+   * not exist yet — so its `updatedAt` is always a real version the form can echo back
+   * (TASK-2537).
    */
-  findSettings(): Promise<SeoSettings | null> {
-    return this.prisma.seoSettings.findUnique({
-      where: { id: SINGLETON_ID },
+  findSettings(): Promise<SeoSettings> {
+    return readSingleton(this.prisma.seoSettings, SINGLETON_ID);
+  }
+
+  /**
+   * Write the SEO form's fields — only if the row still carries the `updatedAt` the form
+   * was loaded with (TASK-2537): of two admin tabs saving the form, the later one gets 409
+   * STALE_WRITE instead of silently undoing the first. A missing row is created first, so
+   * a save from a form that never saw it is a 409, not a 404.
+   */
+  updateSettings(data: UpsertSeoSettingsInput, expectedUpdatedAt: Date): Promise<SeoSettings> {
+    return this.prisma.$transaction(async (tx) => {
+      await ensureSingleton(tx.seoSettings, SINGLETON_ID);
+      await guardedUpdate(tx.seoSettings, { id: SINGLETON_ID, expectedUpdatedAt }, data);
+      return tx.seoSettings.findUniqueOrThrow({ where: { id: SINGLETON_ID } });
     });
   }
 
   /**
-   * Upsert the singleton SEO-settings row.
-   * Creates the row (with the well-known ID) on first write, updates it
-   * thereafter. Only the provided fields are written.
+   * Point the logo at `logoUrl` (or clear it). A separate admin action, not the SEO form,
+   * so it carries no token — but it DOES move `updatedAt`: the logo is a setting like any
+   * other, and the answer carries the new version for the open form to continue from.
    */
-  upsertSettings(data: UpsertSeoSettingsInput): Promise<SeoSettings> {
-    return this.prisma.seoSettings.upsert({
-      where: { id: SINGLETON_ID },
-      create: { id: SINGLETON_ID, ...data },
-      update: { ...data },
-    });
+  async setLogoUrl(logoUrl: string | null): Promise<SeoSettings> {
+    await ensureSingleton(this.prisma.seoSettings, SINGLETON_ID);
+    return this.prisma.seoSettings.update({ where: { id: SINGLETON_ID }, data: { logoUrl } });
   }
 
   /**

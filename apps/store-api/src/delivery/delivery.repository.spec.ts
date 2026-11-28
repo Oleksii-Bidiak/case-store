@@ -12,11 +12,17 @@ const mockRow = {
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
 };
 
+const deliverySetting = {
+  findUnique: jest.fn(),
+  findUniqueOrThrow: jest.fn(),
+  findFirst: jest.fn(),
+  createMany: jest.fn(),
+  updateMany: jest.fn(),
+};
 const prismaMock = {
-  deliverySetting: {
-    findUnique: jest.fn(),
-    upsert: jest.fn(),
-  },
+  deliverySetting,
+  // The guarded save runs in one transaction; the mock hands the same delegates in.
+  $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn({ deliverySetting })),
 };
 
 describe('DeliveryRepository', () => {
@@ -37,37 +43,64 @@ describe('DeliveryRepository', () => {
 
   describe('findSettings', () => {
     it('returns null when the row has never been written', async () => {
-      prismaMock.deliverySetting.findUnique.mockResolvedValue(null);
+      deliverySetting.findUnique.mockResolvedValue(null);
 
       await expect(repository.findSettings()).resolves.toBeNull();
-      expect(prismaMock.deliverySetting.findUnique).toHaveBeenCalledWith({
+      expect(deliverySetting.findUnique).toHaveBeenCalledWith({
         where: { id: SINGLETON_ID },
       });
     });
 
     it('returns the row when it exists', async () => {
-      prismaMock.deliverySetting.findUnique.mockResolvedValue(mockRow);
+      deliverySetting.findUnique.mockResolvedValue(mockRow);
 
       await expect(repository.findSettings()).resolves.toEqual(mockRow);
     });
   });
 
-  describe('upsertSettings', () => {
-    it('creates with the well-known id and updates without touching it', async () => {
-      prismaMock.deliverySetting.upsert.mockResolvedValue(mockRow);
+  // TASK-2537: the admin read creates the singleton, so its `updatedAt` is a real version.
+  describe('findOrCreateSettings', () => {
+    it('returns an existing row without writing', async () => {
+      deliverySetting.findUnique.mockResolvedValue(mockRow);
+
+      await expect(repository.findOrCreateSettings()).resolves.toEqual(mockRow);
+      expect(deliverySetting.createMany).not.toHaveBeenCalled();
+    });
+
+    it('creates the bare row (schema defaults) when it has never been written', async () => {
+      deliverySetting.findUnique.mockResolvedValue(null);
+      deliverySetting.findUniqueOrThrow.mockResolvedValue(mockRow);
+
+      await expect(repository.findOrCreateSettings()).resolves.toEqual(mockRow);
+      expect(deliverySetting.createMany).toHaveBeenCalledWith({
+        data: [{ id: SINGLETON_ID }],
+        skipDuplicates: true,
+      });
+    });
+  });
+
+  describe('updateSettings', () => {
+    const LOADED = new Date('2026-01-01T00:00:00.000Z');
+
+    it('writes only the provided fields, guarded by the loaded updatedAt', async () => {
+      deliverySetting.updateMany.mockResolvedValue({ count: 1 });
+      deliverySetting.findUniqueOrThrow.mockResolvedValue(mockRow);
       const input = { senderCityRef: 'lviv-ref', senderCityName: 'м. Львів' };
 
-      await repository.upsertSettings(input);
+      await expect(repository.updateSettings(input, LOADED)).resolves.toEqual(mockRow);
 
-      expect(prismaMock.deliverySetting.upsert).toHaveBeenCalledWith({
-        where: { id: SINGLETON_ID },
-        create: { id: SINGLETON_ID, ...input },
-        update: { ...input },
+      expect(deliverySetting.createMany).toHaveBeenCalledWith({
+        data: [{ id: SINGLETON_ID }],
+        skipDuplicates: true,
+      });
+      expect(deliverySetting.updateMany).toHaveBeenCalledWith({
+        where: { id: SINGLETON_ID, updatedAt: LOADED },
+        data: input,
       });
     });
 
     it('writes the delivery-method flags and courier terms, including a null threshold (TASK-643)', async () => {
-      prismaMock.deliverySetting.upsert.mockResolvedValue(mockRow);
+      deliverySetting.updateMany.mockResolvedValue({ count: 1 });
       const input = {
         pickupEnabled: true,
         otherEnabled: false,
@@ -76,23 +109,20 @@ describe('DeliveryRepository', () => {
         courierFreeFrom: null,
       };
 
-      await repository.upsertSettings(input);
+      await repository.updateSettings(input, LOADED);
 
-      expect(prismaMock.deliverySetting.upsert).toHaveBeenCalledWith({
-        where: { id: SINGLETON_ID },
-        create: { id: SINGLETON_ID, ...input },
-        update: { ...input },
-      });
+      expect(deliverySetting.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: input }),
+      );
     });
 
-    it('writes only the provided fields', async () => {
-      prismaMock.deliverySetting.upsert.mockResolvedValue(mockRow);
+    it('refuses with 409 STALE_WRITE when the row moved on since it was loaded', async () => {
+      deliverySetting.updateMany.mockResolvedValue({ count: 0 });
+      deliverySetting.findFirst.mockResolvedValue({ updatedAt: new Date() });
 
-      await repository.upsertSettings({ defaultWeightKg: 1.5 });
-
-      expect(prismaMock.deliverySetting.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({ update: { defaultWeightKg: 1.5 } }),
-      );
+      await expect(
+        repository.updateSettings({ defaultWeightKg: 1.5 }, LOADED),
+      ).rejects.toMatchObject({ status: 409, response: { error: 'STALE_WRITE' } });
     });
   });
 });

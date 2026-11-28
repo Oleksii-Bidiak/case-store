@@ -18,8 +18,11 @@ const mockRow = {
 
 const repositoryMock = {
   findSettings: jest.fn(),
-  upsertSettings: jest.fn(),
+  updateSettings: jest.fn(),
 };
+
+/** The version the admin form loaded the settings with (TASK-2537). */
+const VERSION = '2026-01-01T00:00:00.000Z';
 
 const revalidationMock = {
   revalidate: jest.fn(),
@@ -42,8 +45,14 @@ describe('SiteContactService', () => {
   });
 
   describe('getSettings', () => {
-    it('returns an empty entity (all null fields) when the row is unseeded', async () => {
-      repositoryMock.findSettings.mockResolvedValue(null);
+    // TASK-2537: an unseeded singleton is created bare by the repository's read.
+    it('maps the bare row of an unseeded database (all contacts null)', async () => {
+      repositoryMock.findSettings.mockResolvedValue({
+        ...mockRow,
+        email: null,
+        phone: null,
+        workingHours: null,
+      });
 
       const result = await service.getSettings();
 
@@ -69,12 +78,12 @@ describe('SiteContactService', () => {
   describe('updateSettings', () => {
     it('upserts via the repository, maps the result, and revalidates the site-contact tag', async () => {
       const dto = { email: 'hello@test.ua', phone: '+380 67 000 0000' };
-      repositoryMock.upsertSettings.mockResolvedValue({ ...mockRow, ...dto });
+      repositoryMock.updateSettings.mockResolvedValue({ ...mockRow, ...dto });
       revalidationMock.revalidate.mockResolvedValue(undefined);
 
-      const result = await service.updateSettings(dto);
+      const result = await service.updateSettings({ ...dto, expectedUpdatedAt: VERSION });
 
-      expect(repositoryMock.upsertSettings).toHaveBeenCalledWith(dto);
+      expect(repositoryMock.updateSettings).toHaveBeenCalledWith(dto, new Date(VERSION));
       expect(revalidationMock.revalidate).toHaveBeenCalledTimes(1);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({ tags: ['site-contact'] });
       expect(result).toBeInstanceOf(SiteContactSettingsEntity);

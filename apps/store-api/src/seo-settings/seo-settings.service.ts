@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { SeoSettingsRepository, UpsertSeoSettingsInput } from './seo-settings.repository';
+import { SeoSettingsRepository } from './seo-settings.repository';
+import type { UpdateSeoSettingsDto } from './dto';
 import { SeoSettingsEntity, SeoHealthEntity } from './entities';
 import { RevalidationNotifier } from '../publishing';
 
@@ -19,24 +20,36 @@ export class SeoSettingsService {
   ) {}
 
   /**
-   * Read the SEO settings.
-   * Returns an entity with zero-config defaults when the singleton row is
-   * unseeded — the public endpoint never 404s.
+   * Read the SEO settings. An unseeded singleton is created on this read with the
+   * zero-config defaults (TASK-2537), so the endpoint never 404s and the `updatedAt`
+   * it returns is always a real version for the admin form to echo back.
    */
   async getSettings(): Promise<SeoSettingsEntity> {
-    const row = await this.repository.findSettings();
-
-    return row ? SeoSettingsEntity.fromPrisma(row) : SeoSettingsEntity.empty();
+    return SeoSettingsEntity.fromPrisma(await this.repository.findSettings());
   }
 
   /**
-   * Upsert the SEO settings with the provided fields (admin-only), then ask the
-   * storefront to revalidate the `seo-settings` cache tag so ISR pages pick up
-   * the change immediately (closing the SiteContactSettings revalidation gap for
-   * this module — plan 116 gap 5).
+   * Save the SEO form (admin-only) — refused with 409 STALE_WRITE when the row changed
+   * since the form loaded `expectedUpdatedAt` (TASK-2537) — then ask the storefront to
+   * revalidate the `seo-settings` cache tag so ISR pages pick up the change immediately
+   * (closing the SiteContactSettings revalidation gap for this module — plan 116 gap 5).
    */
-  async updateSettings(input: UpsertSeoSettingsInput): Promise<SeoSettingsEntity> {
-    const row = await this.repository.upsertSettings(input);
+  async updateSettings(dto: UpdateSeoSettingsDto): Promise<SeoSettingsEntity> {
+    const { expectedUpdatedAt, ...input } = dto;
+    const row = await this.repository.updateSettings(input, new Date(expectedUpdatedAt));
+
+    await this.revalidation.revalidate({ tags: [SEO_SETTINGS_TAG] });
+
+    return SeoSettingsEntity.fromPrisma(row);
+  }
+
+  /**
+   * Point the store logo at `logoUrl`, or clear it — the logo routes only. It moves the
+   * row's `updatedAt`, and the returned entity carries the new one: a client with the SEO
+   * form open continues from it rather than 409-ing itself after its own logo change.
+   */
+  async setLogoUrl(logoUrl: string | null): Promise<SeoSettingsEntity> {
+    const row = await this.repository.setLogoUrl(logoUrl);
 
     await this.revalidation.revalidate({ tags: [SEO_SETTINGS_TAG] });
 

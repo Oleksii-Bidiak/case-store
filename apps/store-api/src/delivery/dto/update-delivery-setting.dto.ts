@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * DTO for updating the singleton delivery settings (admin-only).
@@ -150,6 +151,14 @@ export class UpdateDeliverySettingDto {
   @Min(0)
   @Max(100000)
   courierFreeFrom?: number | null;
+
+  /**
+   * REQUIRED (TASK-2537): of two admin tabs saving the delivery settings, the later save
+   * is refused with 409 STALE_WRITE instead of silently undoing the first. The
+   * `updatedAt` of the last `GET /api/admin/delivery-settings`.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }
 
 /** Read the untouched body value, bypassing implicit type conversion. */

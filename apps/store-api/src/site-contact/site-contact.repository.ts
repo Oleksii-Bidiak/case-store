@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma';
 import { SiteContactSettings } from '@prisma/client';
+import { ensureSingleton, guardedUpdate, readSingleton } from '../common/concurrency';
 
 /**
  * Well-known fixed ID for the singleton site-contact settings row.
  *
  * There is EXACTLY ONE row in `site_contact_settings`, always identified by this
- * constant. The seed creates/upserts it; the repository reads and upserts it.
+ * constant. The seed fills it; the first read creates it bare when it is missing
+ * (TASK-2537 — see common/concurrency/singleton.util.ts).
  * Shared with `prisma/seed.ts` (TASK-154-F).
  */
 export const SINGLETON_ID = '00000000-0000-0000-0000-000000000001';
@@ -29,25 +31,28 @@ export class SiteContactRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Read the singleton contact-settings row.
-   * Returns the row or null if it has not been seeded yet.
+   * Read the singleton contact-settings row, creating it bare (all contacts null) when it
+   * does not exist yet — so its `updatedAt` is always a real version the form can echo
+   * back (TASK-2537).
    */
-  findSettings(): Promise<SiteContactSettings | null> {
-    return this.prisma.siteContactSettings.findUnique({
-      where: { id: SINGLETON_ID },
-    });
+  findSettings(): Promise<SiteContactSettings> {
+    return readSingleton(this.prisma.siteContactSettings, SINGLETON_ID);
   }
 
   /**
-   * Upsert the singleton contact-settings row.
-   * Creates the row (with the well-known ID) on first write, updates it
-   * thereafter. Only the provided fields are written.
+   * Write the provided fields — only if the row still carries the `updatedAt` the form was
+   * loaded with (TASK-2537): of two admin tabs saving the contacts, the later one gets 409
+   * STALE_WRITE instead of silently undoing the first. A missing row is created first, so
+   * a save from a form that never saw it is a 409, not a 404.
    */
-  upsertSettings(data: UpsertSiteContactInput): Promise<SiteContactSettings> {
-    return this.prisma.siteContactSettings.upsert({
-      where: { id: SINGLETON_ID },
-      create: { id: SINGLETON_ID, ...data },
-      update: { ...data },
+  updateSettings(
+    data: UpsertSiteContactInput,
+    expectedUpdatedAt: Date,
+  ): Promise<SiteContactSettings> {
+    return this.prisma.$transaction(async (tx) => {
+      await ensureSingleton(tx.siteContactSettings, SINGLETON_ID);
+      await guardedUpdate(tx.siteContactSettings, { id: SINGLETON_ID, expectedUpdatedAt }, data);
+      return tx.siteContactSettings.findUniqueOrThrow({ where: { id: SINGLETON_ID } });
     });
   }
 }

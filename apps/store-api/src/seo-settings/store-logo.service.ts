@@ -111,7 +111,7 @@ export class StoreLogoService {
       throw error;
     }
 
-    const updated = await this.settings.updateSettings({ logoUrl: url });
+    const updated = await this.settings.setLogoUrl(url);
 
     await this.releasePrevious(previous.logoUrl, url);
 
@@ -136,7 +136,7 @@ export class StoreLogoService {
     }
 
     const previous = await this.settings.getSettings();
-    const updated = await this.settings.updateSettings({ logoUrl: asset.url });
+    const updated = await this.settings.setLogoUrl(asset.url);
 
     await this.releasePrevious(previous.logoUrl, asset.url);
 
@@ -149,7 +149,7 @@ export class StoreLogoService {
    */
   async deleteLogo(): Promise<SeoSettingsEntity> {
     const previous = await this.settings.getSettings();
-    const updated = await this.settings.updateSettings({ logoUrl: null });
+    const updated = await this.settings.setLogoUrl(null);
 
     await this.releasePrevious(previous.logoUrl, null);
 
