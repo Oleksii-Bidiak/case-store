@@ -7,7 +7,7 @@
 > These rules are the agreed remediation patterns. See `docs/plans/050-forms-state-sync-audit.md`
 > (TASK-141) for the full inventory and rationale.
 
-There are seven rules. Reviewers should reject any new form/input that violates them.
+There are eight rules. Reviewers should reject any new form/input that violates them.
 
 ---
 
@@ -302,8 +302,9 @@ code taken — also go through `setError` on that field. Reference implementatio
 
 ### 6c. A toast only for an error with no field
 
-Network failure, 5xx, a 409 stale-data conflict, a permission refusal, an action button with no
-input. **One error is shown once**: never under the field _and_ in a toast.
+Network failure, 5xx, a permission refusal, an action button with no input. **One error is shown
+once**: never under the field _and_ in a toast. A 409 stale write on a form is **not** a toast: it
+opens the stale-write panel (Rule 8b). Only a row action without a draft toasts it (Rule 8d).
 
 ### 6d. Written exceptions
 
@@ -318,6 +319,51 @@ Chrome / Safari paint autofilled inputs with their own background and text colou
 `globals.css` overrides `input:-webkit-autofill` (and `:hover` / `:focus`, `textarea`, `select`)
 with the input background token as an inset `box-shadow`, `-webkit-text-fill-color` and
 `caret-color` from the foreground token, in both themes. Do not restyle autofill per component.
+
+---
+
+## Rule 8 — Stale writes and unsaved exits
+
+Two people edit the same admin record; neither may lose work silently — not to a colleague's save,
+not to a stray click on the menu (TASK-2537, TASK-2538).
+
+### 8a. The server contract
+
+Every admin edit sends the version it started from: `expectedUpdatedAt` = the row's `updatedAt`, or
+`expectedVersion` = a collection fingerprint for a child list saved as a whole (carousel items,
+synonyms, specs, compatibility). A mismatch is 409 `STALE_WRITE` (orders keep `ORDER_STALE`). Every
+flat reorder sends `expectedIds` = the exact order the tab loaded; a different order, or a row added
+or removed meanwhile, is 409 `REORDER_STALE`. Counters and sort-order writes never move a version,
+so a drag or a redemption does not make an open form stale. See
+`apps/store-api/src/common/concurrency/` and `apps/store-api/src/common/reorder/sort-order-sql.util.ts`.
+
+### 8b. The form contract
+
+`useStaleWriteGuard` (`shared/lib/use-stale-write-guard.ts`) holds the token, captured on the first
+dirty render (`useEditLockToken`) — not read from the latest render. In the save's `onError` call
+`stale.onSaveError(error)` **first**, before any slug / name 409 mapping; `true` means the panel has
+it. The panel goes into `FormActionsBar conflict={stale.panel}`, or `StaleWritePanel` inside the
+section or dialog that owns the save. «Перечитати» resets onto the fresh version
+(`reset(fresh, { keepDirtyValues: false })`); «Залишити мої зміни» keeps the draft and holds the
+fresh token — untouched fields refresh only if the form follows Rule 2a. `fetchFresh` uses
+`staleTime: 0`. After a save, write the response into the cache and `rebaseAfterSave` it. Sections
+with their own version (product main / specs / compatibility) never move each other's. References:
+`features/discount-form`, `widgets/product-form-view/ui/edit-product-view.tsx`,
+`features/category-addon-template-picker`, `features/permission-template-form`.
+
+### 8c. The unsaved guard
+
+A page form passes `guardUnsaved` to `FormActionsBar`, or calls `useUnsavedChangesGuard(isDirty)`;
+a dialog with a draft wraps its `onOpenChange` in `useDirtyDialogGuard` (Esc, overlay, ✕,
+«Скасувати» ask). A programmatic «Скасувати» / «Назад» goes through `useGuardedNavigate`. The
+redirect after a successful save is never blocked (plain `router.push`); close a saved dialog with
+the original `onOpenChange`. `data-unsaved-guard="skip"` opts a link out. Browser Back is not
+covered — the App Router cannot cancel popstate. Exempt: immediate-save pieces without a draft.
+
+### 8d. Row actions without a draft
+
+A toggle, publish or move from a list row sends the row's `updatedAt`; on a stale 409 it shows a
+toast («…щойно змінив інший співробітник — список оновлено») and re-reads the list.
 
 ---
 
@@ -342,3 +388,10 @@ with the input background token as an inset `box-shadow`, `-webkit-text-fill-col
 - [ ] A server 400 goes through `applyServerFieldErrors`; field-specific coded refusals use
       `setError`; no regex over English server messages (Rule 6b).
 - [ ] A toast only for an error without a field, and never in addition to a field error (Rule 6c).
+- [ ] An admin edit sends `expectedUpdatedAt` / `expectedVersion` from `useStaleWriteGuard`; a reorder
+      sends `expectedIds` (Rule 8a).
+- [ ] `onSaveError` runs first in `onError`; a stale 409 opens the panel, never a toast; the save
+      response is written into the cache (Rule 8b).
+- [ ] Every form or dialog with a draft is guarded (`guardUnsaved`, `useUnsavedChangesGuard`,
+      `useDirtyDialogGuard`); a programmatic cancel uses `useGuardedNavigate` (Rule 8c).
+- [ ] A recovery read after a 409 uses `staleTime: 0` (Rule 8b, 8d).
