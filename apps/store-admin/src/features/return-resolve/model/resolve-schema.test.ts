@@ -8,6 +8,7 @@ import {
 } from "./resolve-schema";
 
 const t = dict.returns;
+const TOKEN = "2026-11-28T10:00:00.000Z";
 
 function values(
   overrides: Partial<ResolveReturnFormValues> = {},
@@ -46,11 +47,12 @@ describe("resolveReturnSchema — the PATCH's own status (TASK-2044, R2 TASK-204
   });
 
   it("maps to a body with no amount — money is a ledger entry now", () => {
-    const dto = resolveValuesToDto(values({ restock: true }), null);
+    const dto = resolveValuesToDto(values({ restock: true }), null, TOKEN);
     expect(dto).toEqual({
       status: "RECEIVED",
       operatorNotes: null,
       restock: true,
+      expectedUpdatedAt: TOKEN,
     });
     expect(dto).not.toHaveProperty("refundedAmount");
   });
@@ -78,10 +80,16 @@ describe("resolveReturnSchema — operator notes (TASK-794)", () => {
 
 describe("notesOnlyDto — the notes-only PATCH body", () => {
   it("carries the trimmed notes and nothing else — no status or restock", () => {
-    expect(notesOnlyDto("  Дзвонив  ")).toEqual({ operatorNotes: "Дзвонив" });
+    expect(notesOnlyDto("  Дзвонив  ", TOKEN)).toEqual({
+      operatorNotes: "Дзвонив",
+      expectedUpdatedAt: TOKEN,
+    });
   });
 
   it("clears the notes with null when the field is blank", () => {
-    expect(notesOnlyDto("   ")).toEqual({ operatorNotes: null });
+    expect(notesOnlyDto("   ", TOKEN)).toEqual({
+      operatorNotes: null,
+      expectedUpdatedAt: TOKEN,
+    });
   });
 });

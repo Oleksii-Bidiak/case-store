@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -38,6 +38,7 @@ import {
 } from "@/shared/ui";
 import { toast } from "@/shared/ui/toast";
 import { dict } from "@/shared/config";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import {
   mapServerFieldErrors,
   readFieldErrors,
@@ -91,10 +92,19 @@ export function ReturnCreateDialog({
   onOpenChange,
   order,
 }: ReturnCreateDialogProps) {
+  // TASK-2538: the form reports whether it holds a draft; closing a dirty
+  // dialog (Esc, overlay, ✕, «Скасувати») asks first. The form unmounts with
+  // the content, and its cleanup reports clean — nothing stays guarded.
+  const [dirty, setDirty] = useState(false);
+  const guardedOpenChange = useDirtyDialogGuard(open && dirty, onOpenChange);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={guardedOpenChange}>
       <DialogContent className="sm:max-w-lg">
-        <ReturnCreateForm order={order} onClose={() => onOpenChange(false)} />
+        <ReturnCreateForm
+          order={order}
+          onClose={() => guardedOpenChange(false)}
+          onDirtyChange={setDirty}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -103,9 +113,11 @@ export function ReturnCreateDialog({
 function ReturnCreateForm({
   order,
   onClose,
+  onDirtyChange,
 }: {
   order: ReturnCreateOrder;
   onClose: () => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const { can } = useAuth();
@@ -145,6 +157,15 @@ function ReturnCreateForm({
   const claimsLoading = canReadReturns && claims.isLoading;
 
   const orderNumber = formatOrderNumber(order.id);
+
+  // A filed request is not a draft any more.
+  const dirty =
+    created === null &&
+    (!nothingSelected || outcome !== NO_OUTCOME || comment.trim() !== "");
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   if (created) {
     const number = formatOrderNumber(created.id);

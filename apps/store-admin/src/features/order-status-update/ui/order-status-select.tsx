@@ -221,6 +221,9 @@ function OrderStatusSelectControl({
     value: string,
     options: { confirmUnpaidShipment?: boolean } = {},
   ) {
+    // The token is required (TASK-2537). It is missing only while the option
+    // list has not loaded — in which case there is nothing selectable anyway.
+    if (!expectedUpdatedAt) return;
     updateStatus.mutate(
       {
         orderId,
@@ -228,9 +231,8 @@ function OrderStatusSelectControl({
           status: value as UpdateOrderStatusDto["status"],
           // The token travels with the write, so the server can refuse a change
           // decided against a version of this order that no longer exists
-          // (edge case E-11). Omitted only if the option list has not loaded —
-          // in which case there is nothing selectable anyway.
-          ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
+          // (edge case E-11).
+          expectedUpdatedAt,
           // TASK-788: the operator's «Все одно відправити». The server writes
           // the history note from the payment state; this states the intent.
           ...(options.confirmUnpaidShipment

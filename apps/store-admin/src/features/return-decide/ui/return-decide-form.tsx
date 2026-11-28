@@ -30,6 +30,7 @@ import {
   Textarea,
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
 import { decideErrorOf } from "../model/decide-error";
 import {
   DECISION_REASON_MAX_LENGTH,
@@ -95,7 +96,9 @@ function ReturnDecideEditor({ rma }: ReturnDecideFormProps) {
     resetOptions: { keepDirtyValues: true },
   });
   const decision = useWatch({ control: form.control, name: "decision" });
-  const { errors, isSubmitted } = form.formState;
+  const { errors, isSubmitted, dirtyFields } = form.formState;
+  // TASK-2538: a half-written decision is not lost to a menu click.
+  useUnsavedChangesGuard(Object.keys(dirtyFields).length > 0);
 
   // «Змінити рішення…» lands in the reason: a change is not saved without one.
   useEffect(() => {
@@ -146,10 +149,15 @@ function ReturnDecideEditor({ rma }: ReturnDecideFormProps) {
           void queryClient.invalidateQueries({
             queryKey: getAdminOrderControllerFindByIdQueryKey(rma.orderId),
           });
-          form.reset({
-            decision: response.data.decision ?? values.decision,
-            reason: "",
-          });
+          // `keepDirtyValues: false` overrides the form-level reset option,
+          // which would otherwise keep the saved reason as a draft.
+          form.reset(
+            {
+              decision: response.data.decision ?? values.decision,
+              reason: "",
+            },
+            { keepDirtyValues: false },
+          );
           setOpen(false);
           toast.success(d.decideSuccess);
         },
@@ -281,7 +289,10 @@ function ReturnDecideEditor({ rma }: ReturnDecideFormProps) {
               className="w-full"
               disabled={decide.isPending}
               onClick={() => {
-                form.reset({ decision: rma.decision ?? "", reason: "" });
+                form.reset(
+                  { decision: rma.decision ?? "", reason: "" },
+                  { keepDirtyValues: false },
+                );
                 setOpen(false);
               }}
             >

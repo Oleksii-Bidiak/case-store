@@ -63,12 +63,16 @@ export function canRestock(
 export function resolveValuesToDto(
   values: ResolveReturnFormValues,
   alreadyRestockedAt: string | null,
+  expectedUpdatedAt: string,
 ): ResolveReturnDto {
   const restock =
     values.restock && canRestock(values.status, alreadyRestockedAt);
 
   return {
     status: values.status as ResolveReturnDto["status"],
+    // TASK-2537: the version the operator decided on; a colleague's save in
+    // between makes the server answer 409 STALE_WRITE instead of overwriting.
+    expectedUpdatedAt,
     // See `nullableTextField` for why this needs a cast: the backend DTO
     // declares it `nullable` with no explicit `type`, so Orval widens it.
     operatorNotes: nullableTextField<ResolveReturnDto["operatorNotes"]>(
@@ -81,11 +85,16 @@ export function resolveValuesToDto(
 /**
  * The notes-only PATCH body: no status, so no transition — the API saves the
  * notes on a return of any status. Nothing else may ride along: the API refuses
- * a restock without a status (RETURN_STATUS_REQUIRED).
+ * a restock without a status (RETURN_STATUS_REQUIRED). The lock token is not
+ * "else" — it guards the notes like any other write (TASK-2537).
  */
-export function notesOnlyDto(operatorNotes: string): ResolveReturnDto {
+export function notesOnlyDto(
+  operatorNotes: string,
+  expectedUpdatedAt: string,
+): ResolveReturnDto {
   return {
     operatorNotes:
       nullableTextField<ResolveReturnDto["operatorNotes"]>(operatorNotes),
+    expectedUpdatedAt,
   };
 }

@@ -63,6 +63,10 @@ import {
   formatKop,
 } from "@/shared/lib";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
+import {
+  useGuardedNavigate,
+  useUnsavedChangesGuard,
+} from "@/shared/lib/unsaved-changes";
 import { EMAIL_MAX_LENGTH } from "@/shared/lib/form-fields";
 import {
   CONTACT_PHONE_MAX_LENGTH,
@@ -219,6 +223,7 @@ export function OrderCreateForm({
   copyDraft?: OrderCopyDraftEntity;
 } = {}) {
   const router = useRouter();
+  const guardedNavigate = useGuardedNavigate();
   const queryClient = useQueryClient();
   const createOrder = useAdminOrderControllerCreate();
 
@@ -463,6 +468,14 @@ export function OrderCreateForm({
     setLinesTouched(true);
     return form.handleSubmit(onValid)(event);
   };
+
+  // TASK-2538: a half-made order is not lost to a menu click or «Скасувати».
+  // Once created it is not a draft: «Відкрити замовлення» (a `router.push`)
+  // and the menu go through unasked.
+  const hasDraft =
+    created === null &&
+    (linesTouched || Object.keys(form.formState.dirtyFields).length > 0);
+  useUnsavedChangesGuard(hasDraft);
 
   if (created) {
     return (
@@ -884,7 +897,7 @@ export function OrderCreateForm({
           type="button"
           variant="outline"
           className="w-full"
-          onClick={() => router.back()}
+          onClick={() => guardedNavigate(() => router.back())}
         >
           {t.cancel}
         </Button>

@@ -31,6 +31,7 @@ import {
   Textarea,
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 
 const m = dict.orderMoney;
 
@@ -94,18 +95,18 @@ export function EntryCorrectionAction({
         <Icon aria-hidden="true" />
         {mode === "reverse" ? m.reverseAction : m.voidAction}
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        {open ? (
-          <CorrectionDialogBody
-            mode={mode}
-            money={money}
-            entry={entry}
-            entryName={entryName}
-            onClose={() => setOpen(false)}
-            onWritten={onWritten}
-          />
-        ) : null}
-      </Dialog>
+      {/* The dialog lives inside the body: only the body knows whether it
+          holds a draft, and so whether closing it has to ask (TASK-2538). */}
+      {open ? (
+        <CorrectionDialogBody
+          mode={mode}
+          money={money}
+          entry={entry}
+          entryName={entryName}
+          onClose={() => setOpen(false)}
+          onWritten={onWritten}
+        />
+      ) : null}
     </>
   );
 }
@@ -131,6 +132,13 @@ function CorrectionDialogBody({
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const reasonId = `${ids}-reason`;
+  // Esc, the overlay, ✕ and «Скасувати» ask before dropping a typed reason.
+  const guardedOpenChange = useDirtyDialogGuard(
+    reason.trim() !== "",
+    (next) => {
+      if (!next) onClose();
+    },
+  );
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -173,57 +181,63 @@ function CorrectionDialogBody({
   };
 
   return (
-    <DialogContent>
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <DialogHeader>
-          <DialogTitle>
-            {mode === "reverse" ? m.reverseTitle : m.voidTitle}
-          </DialogTitle>
-          <DialogDescription>
-            {mode === "reverse"
-              ? m.reverseDescription(entryName)
-              : m.voidDescription}
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open onOpenChange={guardedOpenChange}>
+      <DialogContent>
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex flex-col gap-4"
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {mode === "reverse" ? m.reverseTitle : m.voidTitle}
+            </DialogTitle>
+            <DialogDescription>
+              {mode === "reverse"
+                ? m.reverseDescription(entryName)
+                : m.voidDescription}
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={reasonId}>{m.reasonLabel}</Label>
-          <Textarea
-            id={reasonId}
-            value={reason}
-            maxLength={500}
-            required
-            aria-required
-            aria-invalid={reasonError ? true : undefined}
-            aria-describedby={reasonError ? `${reasonId}-error` : undefined}
-            onChange={(event) => {
-              setReason(event.target.value);
-              setReasonError(null);
-            }}
-          />
-          <FieldError id={`${reasonId}-error`}>{reasonError}</FieldError>
-        </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={reasonId}>{m.reasonLabel}</Label>
+            <Textarea
+              id={reasonId}
+              value={reason}
+              maxLength={500}
+              required
+              aria-required
+              aria-invalid={reasonError ? true : undefined}
+              aria-describedby={reasonError ? `${reasonId}-error` : undefined}
+              onChange={(event) => {
+                setReason(event.target.value);
+                setReasonError(null);
+              }}
+            />
+            <FieldError id={`${reasonId}-error`}>{reasonError}</FieldError>
+          </div>
 
-        <FormAlert>{formError}</FormAlert>
+          <FormAlert>{formError}</FormAlert>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={mutation.isPending}
-            onClick={onClose}
-          >
-            {m.cancel}
-          </Button>
-          <Button
-            type="submit"
-            variant="destructive"
-            disabled={mutation.isPending}
-          >
-            {mode === "reverse" ? m.reverseSubmit : m.voidSubmit}
-          </Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={mutation.isPending}
+              onClick={() => guardedOpenChange(false)}
+            >
+              {m.cancel}
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={mutation.isPending}
+            >
+              {mode === "reverse" ? m.reverseSubmit : m.voidSubmit}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

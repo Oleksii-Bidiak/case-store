@@ -38,6 +38,7 @@ import { PhoneInput } from "@/shared/ui/phone-input";
 import { apiErrorCode, apiErrorMessage, apiErrorStatus } from "@/shared/lib";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
 import { dict } from "@/shared/config";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
 import { useEditLockToken } from "@/shared/lib/use-edit-lock-token";
 import { useStaleDraftReview } from "@/shared/lib/use-stale-draft-review";
 import {
@@ -198,11 +199,10 @@ function OrderAddressEditor({ order }: OrderAddressFormProps) {
   // `dirtyFields`, not `isDirty`: a values-driven reset drops `isDirty` for a
   // render even though the typed text is kept, which would let go of the token.
   // `seeded` rides along as the base the stale-draft review compares against.
-  const lock = useEditLockToken(
-    Object.keys(form.formState.dirtyFields).length > 0,
-    order.updatedAt,
-    seeded,
-  );
+  const anyDirty = Object.keys(form.formState.dirtyFields).length > 0;
+  const lock = useEditLockToken(anyDirty, order.updatedAt, seeded);
+  // TASK-2538: leaving the order with a half-typed address asks first.
+  useUnsavedChangesGuard(anyDirty);
 
   const draft: OrderAddressFormValues = {
     ...seeded,

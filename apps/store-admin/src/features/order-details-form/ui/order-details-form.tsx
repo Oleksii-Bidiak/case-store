@@ -26,6 +26,7 @@ import { Button, Input, Label, StaleDraftPanel, Textarea } from "@/shared/ui";
 import { dict } from "@/shared/config";
 import { apiErrorStatus } from "@/shared/lib";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
 import { useEditLockToken } from "@/shared/lib/use-edit-lock-token";
 import { useStaleDraftReview } from "@/shared/lib/use-stale-draft-review";
 import {
@@ -189,11 +190,10 @@ function OrderDetailsEditor({
   // render even though the typed text is kept, which would let go of the token.
   // `seeded` rides along as the base: the values of the version the token names,
   // which the stale-draft review compares the colleague's save against.
-  const lock = useEditLockToken(
-    Object.keys(form.formState.dirtyFields).length > 0,
-    order.updatedAt,
-    seeded,
-  );
+  const anyDirty = Object.keys(form.formState.dirtyFields).length > 0;
+  const lock = useEditLockToken(anyDirty, order.updatedAt, seeded);
+  // TASK-2538: leaving the order with an unsaved edit asks first.
+  useUnsavedChangesGuard(anyDirty);
 
   const draft: OrderDetailsFormValues = {
     ...seeded,
