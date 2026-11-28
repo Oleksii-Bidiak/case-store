@@ -50,7 +50,7 @@ const repositoryMock = {
   findById: jest.fn(),
   findBySlugAny: jest.fn(),
   create: jest.fn(),
-  update: jest.fn(),
+  setPublishState: jest.fn(),
   edit: jest.fn(),
   delete: jest.fn(),
   findAllCategories: jest.fn(),
@@ -313,13 +313,16 @@ describe('BlogService', () => {
 
       jest.clearAllMocks();
       repositoryMock.findById.mockResolvedValue(mockPost);
-      repositoryMock.update.mockResolvedValue(mockPost);
+      repositoryMock.setPublishState.mockResolvedValue(mockPost);
       await service.publish('post-1');
       expect(indexerMock.index).toHaveBeenCalledWith('post-1');
 
       jest.clearAllMocks();
       repositoryMock.findById.mockResolvedValue(mockPost);
-      repositoryMock.update.mockResolvedValue({ ...mockPost, status: PublishStatus.DRAFT });
+      repositoryMock.setPublishState.mockResolvedValue({
+        ...mockPost,
+        status: PublishStatus.DRAFT,
+      });
       await service.unpublish('post-1');
       expect(indexerMock.remove).toHaveBeenCalledWith('post-1');
 
@@ -333,7 +336,7 @@ describe('BlogService', () => {
     it('never lets an indexing failure fail the write', async () => {
       indexerMock.index.mockRejectedValue(new Error('engine down'));
       repositoryMock.findById.mockResolvedValue(mockPost);
-      repositoryMock.update.mockResolvedValue(mockPost);
+      repositoryMock.setPublishState.mockResolvedValue(mockPost);
 
       await expect(service.publish('post-1')).resolves.toBeInstanceOf(BlogPostEntity);
     });
@@ -759,7 +762,10 @@ describe('BlogService', () => {
   describe('publish / unpublish', () => {
     it('publish sets PUBLISHED and revalidates', async () => {
       repositoryMock.findById.mockResolvedValue(draftPost);
-      repositoryMock.update.mockResolvedValue({ ...draftPost, status: PublishStatus.PUBLISHED });
+      repositoryMock.setPublishState.mockResolvedValue({
+        ...draftPost,
+        status: PublishStatus.PUBLISHED,
+      });
 
       const result = await service.publish('post-2');
 
@@ -771,7 +777,10 @@ describe('BlogService', () => {
 
     it('unpublish sets DRAFT and revalidates', async () => {
       repositoryMock.findById.mockResolvedValue(mockPost);
-      repositoryMock.update.mockResolvedValue({ ...mockPost, status: PublishStatus.DRAFT });
+      repositoryMock.setPublishState.mockResolvedValue({
+        ...mockPost,
+        status: PublishStatus.DRAFT,
+      });
 
       const result = await service.unpublish('post-1');
 

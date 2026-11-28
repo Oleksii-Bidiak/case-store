@@ -25,6 +25,10 @@ const txMock = {
   blogPost: {
     create: jest.fn(),
     update: jest.fn(),
+    // TASK-2537: the guarded edit — version-checked write, then the re-read.
+    updateMany: jest.fn(),
+    findFirst: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
   },
   // TASK-554 — every write that names an author links the post to its Author row.
   author: {
@@ -72,42 +76,64 @@ describe('BlogRepository', () => {
     repository = module.get<BlogRepository>(BlogRepository);
   });
 
-  describe('update (slug rename)', () => {
-    it('never opens a transaction nor records a redirect when slugRename is absent', async () => {
+  /** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+  const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
+  describe('setPublishState', () => {
+    it('writes the publish fields in one statement, no transaction, no redirect', async () => {
       prismaMock.blogPost.update.mockResolvedValue({ id: 'post-1' });
 
-      await repository.update('post-1', { title: 'Renamed' });
+      await repository.setPublishState('post-1', {
+        status: PublishStatus.DRAFT,
+        publishedAt: null,
+        scheduledAt: null,
+      });
 
       expect(prismaMock.blogPost.update).toHaveBeenCalledTimes(1);
       expect(prismaMock.$transaction).not.toHaveBeenCalled();
       expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
     });
+  });
 
-    it('runs the post update + recordRename inside one transaction when slugRename is given', async () => {
+  describe('edit (TASK-2537)', () => {
+    beforeEach(() => {
+      txMock.blogPost.updateMany.mockResolvedValue({ count: 1 });
+    });
+
+    it('guards the post update and records the rename in the same transaction', async () => {
       const renamed = { id: 'post-1', slug: 'new-slug' };
-      txMock.blogPost.update.mockResolvedValue(renamed);
+      txMock.blogPost.findUniqueOrThrow.mockResolvedValue(renamed);
 
-      const result = await repository.update(
-        'post-1',
-        { slug: 'new-slug' },
-        { oldSlug: 'old-slug', newSlug: 'new-slug' },
-      );
+      const result = await repository.edit('post-1', { slug: 'new-slug' }, LOADED_AT, {
+        oldSlug: 'old-slug',
+        newSlug: 'new-slug',
+      });
 
       expect(result).toBe(renamed);
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
-      expect(txMock.blogPost.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'post-1' },
-          data: { slug: 'new-slug' },
-        }),
-      );
+      expect(txMock.blogPost.updateMany).toHaveBeenCalledWith({
+        where: { id: 'post-1', updatedAt: new Date(LOADED_AT) },
+        data: { slug: 'new-slug' },
+      });
       expect(slugRedirectRepositoryMock.recordRename).toHaveBeenCalledWith(
         txMock,
         SlugRedirectEntity.BLOG_POST,
         'old-slug',
         'new-slug',
       );
-      expect(prismaMock.blogPost.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a stale edit with 409 STALE_WRITE before any redirect is recorded', async () => {
+      txMock.blogPost.updateMany.mockResolvedValue({ count: 0 });
+      txMock.blogPost.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(
+        repository.edit('post-1', { slug: 'new-slug' }, LOADED_AT, {
+          oldSlug: 'old-slug',
+          newSlug: 'new-slug',
+        }),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
+      expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
     });
   });
 
@@ -154,19 +180,18 @@ describe('BlogRepository', () => {
       expect(txMock.blogPost.create.mock.calls[0][0].data.authorId).toBeNull();
     });
 
-    it('update re-links the author inside a transaction when the name changes', async () => {
+    it('edit re-links the author inside its transaction when the name changes', async () => {
       txMock.author.upsert.mockResolvedValue({ id: 'author-2' });
-      txMock.blogPost.update.mockResolvedValue({ id: 'post-1' });
+      txMock.blogPost.updateMany.mockResolvedValue({ count: 1 });
+      txMock.blogPost.findUniqueOrThrow.mockResolvedValue({ id: 'post-1' });
 
-      await repository.update('post-1', { authorName: 'Марія Литвин' });
+      await repository.edit('post-1', { authorName: 'Марія Литвин' }, LOADED_AT);
 
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
-      expect(txMock.blogPost.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'post-1' },
-          data: { authorName: 'Марія Литвин', authorId: 'author-2' },
-        }),
-      );
+      expect(txMock.blogPost.updateMany).toHaveBeenCalledWith({
+        where: { id: 'post-1', updatedAt: new Date(LOADED_AT) },
+        data: { authorName: 'Марія Литвин', authorId: 'author-2' },
+      });
       expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
       expect(prismaMock.blogPost.update).not.toHaveBeenCalled();
     });

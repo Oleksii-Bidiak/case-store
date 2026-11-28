@@ -455,49 +455,18 @@ export class BlogRepository {
   }
 
   /**
-   * Update a post's provided fields.
-   *
-   * A transaction is opened only when the write has more than one statement:
-   *  - `slugRename` present (a publicly-visible post's slug is changing — gated
-   *    by the service, plan 147 §Design Decision 3): the slug-redirect
-   *    chain-collapse write commits with the update;
-   *  - `authorName` present: the post is re-linked to that name's Author row
-   *    (TASK-554), so the byline and the bio card never name different people.
-   * Otherwise it is the pre-TASK-285 single-statement update (no transaction on
-   * the hot path).
+   * Write a post's publish state — `publish` / `unpublish`, which carry no form and so
+   * no version. One statement. The admin EDIT (slug renames, author re-links, every
+   * form field) goes through the guarded {@link edit} instead (TASK-2537).
    */
-  update(
+  setPublishState(
     id: string,
-    data: UpdateBlogPostInput,
-    slugRename?: SlugRenameInput,
+    data: Pick<UpdateBlogPostInput, 'status' | 'publishedAt' | 'scheduledAt'>,
   ): Promise<BlogPostWithCategory> {
-    if (!slugRename && data.authorName === undefined) {
-      return this.prisma.blogPost.update({
-        where: { id },
-        data,
-        include: POST_INCLUDE,
-      });
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const write: Prisma.BlogPostUncheckedUpdateInput =
-        data.authorName === undefined
-          ? data
-          : { ...data, authorId: await this.linkAuthor(tx, data.authorName) };
-      const updated = await tx.blogPost.update({
-        where: { id },
-        data: write,
-        include: POST_INCLUDE,
-      });
-      if (slugRename) {
-        await this.slugRedirectRepository.recordRename(
-          tx,
-          SlugRedirectEntity.BLOG_POST,
-          slugRename.oldSlug,
-          slugRename.newSlug,
-        );
-      }
-      return updated;
+    return this.prisma.blogPost.update({
+      where: { id },
+      data,
+      include: POST_INCLUDE,
     });
   }
 
@@ -509,7 +478,11 @@ export class BlogRepository {
    * is kept — no redirect, no new Author row (404 for a post gone meanwhile). The echo is
    * re-read in the same transaction: it carries the version THIS write produced.
    *
-   * `publish` / `unpublish` keep the unguarded {@link update}: they carry no form.
+   * `slugRename` is present when a publicly-visible post's slug is changing (gated by
+   * the service, plan 147 §Design Decision 3): the slug-redirect chain-collapse write
+   * commits with the update. `authorName` re-links the post to that name's Author row
+   * (TASK-554), so the byline and the bio card never name different people.
+   * `publish` / `unpublish` use {@link setPublishState}: they carry no form.
    */
   edit(
     id: string,

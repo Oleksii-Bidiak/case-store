@@ -403,7 +403,7 @@ export class BlogService {
   async publish(id: string): Promise<BlogPostEntity> {
     const post = await this.ensurePostExists(id);
     const publishedAt = post.status === PublishStatus.PUBLISHED ? post.publishedAt : new Date();
-    const updated = await this.blogRepository.update(id, {
+    const updated = await this.blogRepository.setPublishState(id, {
       status: PublishStatus.PUBLISHED,
       publishedAt: publishedAt ?? new Date(),
       scheduledAt: null,
@@ -417,7 +417,7 @@ export class BlogService {
   /** Unpublish a post (status = DRAFT). */
   async unpublish(id: string): Promise<BlogPostEntity> {
     await this.ensurePostExists(id);
-    const updated = await this.blogRepository.update(id, {
+    const updated = await this.blogRepository.setPublishState(id, {
       status: PublishStatus.DRAFT,
       publishedAt: null,
       scheduledAt: null,
