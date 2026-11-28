@@ -777,6 +777,7 @@ describe("AdminBannerTable — keyboard reorder (TASK-295)", () => {
     expect(bodies[0]).toEqual({
       placement: "HERO_SLIDE",
       orderedIds: [H2, H1, H3],
+      expectedIds: HERO_ORDER,
     });
   });
 
@@ -828,6 +829,7 @@ describe("AdminBannerTable — keyboard reorder (TASK-295)", () => {
     expect(bodies[1]).toEqual({
       placement: "HERO_SLIDE",
       orderedIds: HERO_ORDER,
+      expectedIds: [H2, H1, H3],
     });
     await waitFor(() =>
       expect(polite()).toBe(dict.reorderList.announce.undone),
@@ -932,6 +934,7 @@ describe("AdminBannerTable — the payload can never be partial (TASK-295)", () 
     expect(bodies[0]).toEqual({
       placement: "HERO_SLIDE",
       orderedIds: [H1, H3, H2],
+      expectedIds: HERO_ORDER,
     });
   });
 });

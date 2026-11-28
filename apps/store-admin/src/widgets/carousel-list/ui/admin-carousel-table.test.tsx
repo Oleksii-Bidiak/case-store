@@ -457,7 +457,10 @@ describe("AdminCarouselTable — keyboard reorder", () => {
 
     await waitFor(() => expect(bodies).toHaveLength(1));
     // One list: the payload names EVERY carousel, and carries no placement.
-    expect(bodies[0]).toEqual({ orderedIds: [TAB, R2, R1] });
+    expect(bodies[0]).toEqual({
+      orderedIds: [TAB, R2, R1],
+      expectedIds: ALL,
+    });
   });
 
   it("resyncs the list from the PATCH RESPONSE alone — no refetch", async () => {
@@ -484,7 +487,10 @@ describe("AdminCarouselTable — keyboard reorder", () => {
     fireEvent.click(undo);
 
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ orderedIds: ALL });
+    expect(bodies[1]).toEqual({
+      orderedIds: ALL,
+      expectedIds: [TAB, R2, R1],
+    });
   });
 });
 

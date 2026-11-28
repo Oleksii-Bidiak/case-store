@@ -372,7 +372,58 @@ describe("AttributeDefinitionEditor — CategoriesProposal КТ5 (wave 198)", ()
     // «Вгору» swaps MagSafe above Колір — the same reorder call as before.
     await userEvent.click(screen.getByRole("menuitem", { name: d.moveUp }));
     await waitFor(() => expect(calls.reorder).toHaveLength(1));
-    expect(calls.reorder[0]).toEqual({ orderedIds: ["d2", "d1", "d3", "d4"] });
+    expect(calls.reorder[0]).toEqual({
+      orderedIds: ["d2", "d1", "d3", "d4"],
+      expectedIds: ["d1", "d2", "d3", "d4"],
+    });
+  });
+
+  it("a reorder refused as stale re-reads the list and says so (TASK-2606)", async () => {
+    arrange();
+    // A colleague already put «Вага» first.
+    const fresh = [OWN[3], OWN[0], OWN[1], OWN[2]];
+    let served = OWN;
+    let listReads = 0;
+    server.use(
+      http.get("*/api/categories/:id/attribute-definitions", () => {
+        listReads += 1;
+        return HttpResponse.json({ data: served });
+      }),
+      http.patch("*/api/categories/:id/attribute-definitions/reorder", () => {
+        served = fresh;
+        return HttpResponse.json(
+          { statusCode: 409, error: "REORDER_STALE", message: "x" },
+          { status: 409 },
+        );
+      }),
+    );
+    renderWithProviders(<AttributeDefinitionEditor categoryId={CATEGORY_ID} />);
+
+    const magsafe = await rowOf("MagSafe");
+    const readsBefore = listReads;
+    await userEvent.click(
+      within(magsafe).getByRole("button", {
+        name: d.rowActionsAria("MagSafe"),
+      }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.moveUp }),
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(d.toastReorderStale),
+    );
+    await waitFor(() => expect(listReads).toBeGreaterThan(readsBefore));
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("listitem").map((li) => li.textContent ?? ""),
+      ).toEqual([
+        expect.stringContaining("Вага"),
+        expect.stringContaining("Колір"),
+        expect.stringContaining("MagSafe"),
+        expect.stringContaining("Захист"),
+      ]),
+    );
   });
 
   it("«Редагувати» opens the dialog with the definition", async () => {

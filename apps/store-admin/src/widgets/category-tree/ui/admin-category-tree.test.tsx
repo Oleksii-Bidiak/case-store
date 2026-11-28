@@ -143,15 +143,19 @@ jest.mock("next/navigation", () => ({
 
 /** Every PATCH body the widget sent, in order. */
 let bodies: unknown[] = [];
+/** How many times the tree was read through `mockReorder`'s handler. */
+let treeReads = 0;
 
 function mockReorder(
   respond: () => Response | Promise<Response> = () =>
     HttpResponse.json(treeResponse()),
 ) {
+  treeReads = 0;
   server.use(
-    http.get("*/api/categories/admin/tree", () =>
-      HttpResponse.json(treeResponse()),
-    ),
+    http.get("*/api/categories/admin/tree", () => {
+      treeReads += 1;
+      return HttpResponse.json(treeResponse());
+    }),
     http.patch("*/api/admin/categories/reorder", async ({ request }) => {
       bodies.push(await request.json());
       return respond();
@@ -634,6 +638,7 @@ describe("AdminCategoryTree — server rejections (§7.3, §7.5)", () => {
       ),
     );
     await renderTree();
+    const readsBeforeMove = treeReads;
 
     rowEl(B).focus();
     fireEvent.keyDown(rowEl(B), {
@@ -642,10 +647,11 @@ describe("AdminCategoryTree — server rejections (§7.3, §7.5)", () => {
       shiftKey: true,
     });
     await waitFor(() => expect(bodies).toHaveLength(1));
+    return { readsBeforeMove };
   }
 
   it("400 CATEGORY_CYCLE → assertive alert, FULL rollback, focus back on the moved row", async () => {
-    await moveAndFail(400, "CATEGORY_CYCLE");
+    const { readsBeforeMove } = await moveAndFail(400, "CATEGORY_CYCLE");
 
     await waitFor(() =>
       expect(assertive()).toBe(
@@ -658,17 +664,18 @@ describe("AdminCategoryTree — server rejections (§7.3, §7.5)", () => {
     // Rollback: the optimistic override is dropped, the server order is back.
     await waitFor(() => expect(visibleIds()).toEqual([A, A1, A2, B, C]));
     expect(rowEl(B)).toHaveFocus();
+    // A refusal of the move itself is not a reason to re-read the tree.
+    expect(treeReads).toBe(readsBeforeMove);
     assertAriaInvariants();
   });
 
-  it("400 CATEGORY_NOT_FOUND → the mapped Ukrainian string", async () => {
-    await moveAndFail(400, "CATEGORY_NOT_FOUND");
+  it("CATEGORY_NOT_FOUND → the mapped string, naming no row, and the tree is re-read (TASK-2607)", async () => {
+    const { readsBeforeMove } = await moveAndFail(404, "CATEGORY_NOT_FOUND");
 
     await waitFor(() =>
-      expect(assertive()).toBe(
-        dict.reorderTree.rejected.CATEGORY_NOT_FOUND("Кабелі"),
-      ),
+      expect(assertive()).toBe(dict.reorderTree.rejected.CATEGORY_NOT_FOUND),
     );
+    await waitFor(() => expect(treeReads).toBeGreaterThan(readsBeforeMove));
     assertAriaInvariants();
   });
 

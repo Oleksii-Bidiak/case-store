@@ -349,7 +349,10 @@ describe("PickupPointsPanel (TASK-645)", () => {
     fireEvent.keyDown(rowEl(B), { key: " " });
 
     await waitFor(() => expect(reorderBodies).toHaveLength(1));
-    expect(reorderBodies[0]).toEqual({ orderedIds: [B, A, C] });
+    expect(reorderBodies[0]).toEqual({
+      orderedIds: [B, A, C],
+      expectedIds: [A, B, C],
+    });
     await waitFor(() => expect(rowIds()).toEqual([B, A, C]));
   });
 

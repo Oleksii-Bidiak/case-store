@@ -16,9 +16,10 @@ import {
   type ReorderBlogCategoriesDto,
 } from "@/entities/blog";
 import {
+  flatReorderPayload,
   flatReorderStrings,
+  freshListRead,
   isFlatReorderConflict,
-  orderedIdsIfChanged,
   type ReorderLifecycleApi,
 } from "@/shared/lib/list-reorder";
 import type { TreeItem } from "@/shared/lib/sortable-tree";
@@ -50,11 +51,10 @@ export function useBlogCategoryReorder({
   const reorder = useAdminBlogControllerReorderCategories();
   const { mutate: rawMutate } = reorder;
 
+  // TASK-2606: the full new order plus the order it was made from.
   const toPayload = useCallback(
-    (from: TreeItem[], to: TreeItem[]): ReorderBlogCategoriesDto | null => {
-      const orderedIds = orderedIdsIfChanged(from, to);
-      return orderedIds === null ? null : { orderedIds };
-    },
+    (from: TreeItem[], to: TreeItem[]): ReorderBlogCategoriesDto | null =>
+      flatReorderPayload(from, to),
     [],
   );
 
@@ -75,7 +75,9 @@ export function useBlogCategoryReorder({
   const refetch = useCallback(
     () =>
       queryClient
-        .fetchQuery(getAdminBlogControllerFindCategoriesQueryOptions())
+        .fetchQuery(
+          freshListRead(getAdminBlogControllerFindCategoriesQueryOptions()),
+        )
         .then((fresh: BlogCategoryListResponse) =>
           blogCategoriesToItems(fresh?.data ?? []),
         ),

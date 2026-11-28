@@ -16,6 +16,7 @@ import {
   useConfirmDialog,
   type SortableTreeRowRenderProps,
 } from "@/shared/ui";
+import { apiErrorStatus } from "@/shared/lib/api-error-message";
 import { countLabel } from "@/shared/lib/plural";
 import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
@@ -262,17 +263,29 @@ export function AttributeDefinitionEditor({
   };
 
   const saveOrder = (orderedIds: string[], optimistic: boolean) => {
+    // TASK-2606: the exact order on screen — a colleague's reorder, add or
+    // delete in between is a 409 instead of being silently written over.
+    const expectedIds = definitions.map((def) => def.id);
     if (optimistic) setPendingOrder(orderedIds);
     reorderMutation.mutate(
-      { categoryId, data: { orderedIds } },
+      { categoryId, data: { orderedIds, expectedIds } },
       {
         onSuccess: () => {
           // Keep the dropped order on screen until the refetch has it.
           void invalidate().finally(() => setPendingOrder(null));
           toast.success(d.toastReordered);
         },
-        onError: () => {
+        onError: (error) => {
           setPendingOrder(null);
+          // Stale or a row gone: the list on screen is wrong — re-read it
+          // (`invalidateQueries` refetches the mounted list regardless of
+          // `staleTime`).
+          const status = apiErrorStatus(error);
+          if (status === 409 || status === 404) {
+            void invalidate();
+            toast.error(d.toastReorderStale);
+            return;
+          }
           toast.error(d.toastError);
         },
       },

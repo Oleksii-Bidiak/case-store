@@ -182,6 +182,16 @@ export interface UseReorderLifecycleOptions<TPayload, TResponse> {
     status: number | undefined,
     code: string | undefined,
   ) => boolean;
+  /**
+   * Is this a NON-conflict refusal after which the list is re-read anyway — a
+   * row the payload names no longer exists (TASK-2607)? Defaults to "HTTP 404".
+   * The rejection message is spoken first; the recovery then runs exactly as
+   * after a conflict.
+   */
+  isMissingRow?: (
+    status: number | undefined,
+    code: string | undefined,
+  ) => boolean;
 }
 
 interface UndoState<TPayload> {
@@ -208,6 +218,7 @@ export function useReorderLifecycle<TPayload, TResponse>({
   strings,
   onFocusRow,
   isConflict = (status) => status === 409,
+  isMissingRow = (status) => status === 404,
 }: UseReorderLifecycleOptions<TPayload, TResponse>): ReorderLifecycleApi {
   const queryClient = useQueryClient();
   const { announcePolite, announceAssertive } = useAnnouncer();
@@ -268,11 +279,9 @@ export function useReorderLifecycle<TPayload, TResponse>({
       const status = apiErrorStatus(error);
       const code = apiErrorCode(error);
 
-      // Another admin changed the list first. Resynchronise, put the operator
-      // back on their row, and show them what moved underneath them.
-      if (isConflict(status, code)) {
-        announceAssertive(strings.conflict);
-        toast.error(strings.conflict);
+      // Resynchronise, put the operator back on their row, and show them what
+      // moved underneath them.
+      const recover = () => {
         // Hold the single-in-flight guard (and the sibling-invalidation lock)
         // for the FULL recovery window — see `recoveringRef`.
         recoveringRef.current = true;
@@ -280,29 +289,45 @@ export function useReorderLifecycle<TPayload, TResponse>({
         void refetch()
           .then((fresh) => {
             setConflictIds(changedRowIds(before, fresh));
-            onFocusRow?.(movingId);
+            if (fresh.some((item) => item.id === movingId)) {
+              onFocusRow?.(movingId);
+            }
             const message = strings.positionAfterConflict(fresh, movingId);
             if (message) announcePolite(message);
           })
           .catch(() => {
-            /* the assertive conflict alert already fired — nothing to add */
+            /* the assertive alert already fired — nothing to add */
           })
           .finally(() => {
             recoveringRef.current = false;
             endReorder(resource);
           });
+      };
+
+      // Another admin changed the list first.
+      if (isConflict(status, code)) {
+        announceAssertive(strings.conflict);
+        toast.error(strings.conflict);
+        recover();
         return;
       }
 
       const message = strings.rejected({ code, movingId, before, attempted });
       announceAssertive(message);
       toast.error(message);
+      // A row the payload named is gone (TASK-2607): the list on screen is
+      // wrong, so it is re-read — the message says «Список оновлено».
+      if (isMissingRow(status, code)) {
+        recover();
+        return;
+      }
       onFocusRow?.(movingId);
     },
     [
       announceAssertive,
       announcePolite,
       isConflict,
+      isMissingRow,
       onFocusRow,
       refetch,
       resource,

@@ -166,7 +166,11 @@ describe("flat-list reorder — the «Скасувати» toast (wave 198, TASK
       { onUndo: () => void },
     ];
     expect(message).toBe("«Гарантія» переміщено на друге місце.");
-    expect(bodies[0]).toEqual({ orderedIds: [B, A, C] });
+    // TASK-2606: the move expects the order the tab loaded…
+    expect(bodies[0]).toEqual({
+      orderedIds: [B, A, C],
+      expectedIds: [A, B, C],
+    });
 
     await waitFor(() =>
       expect(persistentUndo()).toHaveAttribute("aria-disabled", "false"),
@@ -175,7 +179,11 @@ describe("flat-list reorder — the «Скасувати» toast (wave 198, TASK
     act(() => options.onUndo());
 
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ orderedIds: [A, B, C] });
+    // …and its undo expects the order the move saved, or it would always 409.
+    expect(bodies[1]).toEqual({
+      orderedIds: [A, B, C],
+      expectedIds: [B, A, C],
+    });
     // Using the toast's undo retires the toast; the undo itself posts no new one.
     expect(dismissToast).toHaveBeenCalledWith("undo-toast-1");
     expect(undoToast).toHaveBeenCalledTimes(1);
@@ -199,7 +207,10 @@ describe("flat-list reorder — the «Скасувати» toast (wave 198, TASK
     await userEvent.click(undo);
 
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ orderedIds: [A, B, C] });
+    expect(bodies[1]).toEqual({
+      orderedIds: [A, B, C],
+      expectedIds: [B, A, C],
+    });
     expect(dismissToast).toHaveBeenCalledWith("undo-toast-1");
     expect(undoToast).toHaveBeenCalledTimes(1);
   });
@@ -218,7 +229,11 @@ describe("flat-list reorder — the «Скасувати» toast (wave 198, TASK
     await moveFirstDown();
     await waitFor(() => expect(undoToast).toHaveBeenCalledTimes(1));
     // The slice [A, C] became [C, A]; B keeps its slot between them.
-    expect(bodies[0]).toEqual({ orderedIds: [C, B, A] });
+    // `expectedIds` is the FULL loaded order, never the slice (TASK-2606).
+    expect(bodies[0]).toEqual({
+      orderedIds: [C, B, A],
+      expectedIds: [A, B, C],
+    });
     const [message, options] = undoToast.mock.calls[0] as [
       string,
       { onUndo: () => void },
@@ -231,7 +246,10 @@ describe("flat-list reorder — the «Скасувати» toast (wave 198, TASK
     );
     act(() => options.onUndo());
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ orderedIds: [A, B, C] });
+    expect(bodies[1]).toEqual({
+      orderedIds: [A, B, C],
+      expectedIds: [C, B, A],
+    });
   });
 
   it("only ONE undo toast is live: a newer move dismisses the older toast first", async () => {

@@ -26,9 +26,10 @@ import {
   type ReorderBannersDto,
 } from "@/entities/banner";
 import {
+  flatReorderPayload,
   flatReorderStrings,
+  freshListRead,
   isFlatReorderConflict,
-  orderedIdsIfChanged,
   type ReorderLifecycleApi,
 } from "@/shared/lib/list-reorder";
 import type { TreeItem } from "@/shared/lib/sortable-tree";
@@ -64,8 +65,8 @@ export function useBannerReorder({
 
   const toPayload = useCallback(
     (from: TreeItem[], to: TreeItem[]): ReorderBannersDto | null => {
-      const orderedIds = orderedIdsIfChanged(from, to);
-      return orderedIds === null ? null : { placement, orderedIds };
+      const payload = flatReorderPayload(from, to);
+      return payload === null ? null : { placement, ...payload };
     },
     [placement],
   );
@@ -93,7 +94,9 @@ export function useBannerReorder({
   const refetch = useCallback(
     () =>
       queryClient
-        .fetchQuery(getAdminBannerControllerFindAllQueryOptions())
+        .fetchQuery(
+          freshListRead(getAdminBannerControllerFindAllQueryOptions()),
+        )
         .then((fresh: AdminBannerListResponse) =>
           bannersToItems(fresh?.data ?? [], placement),
         ),

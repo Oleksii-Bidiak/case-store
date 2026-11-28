@@ -529,7 +529,10 @@ describe("AdminFaqTable — keyboard reorder", () => {
     fireEvent.keyDown(rowEl(B), { key: " " });
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ orderedIds: [B, A, C] });
+    expect(bodies[0]).toEqual({
+      orderedIds: [B, A, C],
+      expectedIds: DEFAULT_ORDER,
+    });
   });
 
   it("resyncs the list from the PATCH RESPONSE alone — no refetch", async () => {
@@ -556,7 +559,10 @@ describe("AdminFaqTable — keyboard reorder", () => {
     fireEvent.click(undo);
 
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ orderedIds: DEFAULT_ORDER });
+    expect(bodies[1]).toEqual({
+      orderedIds: DEFAULT_ORDER,
+      expectedIds: [B, A, C],
+    });
     await waitFor(() =>
       expect(polite()).toBe(dict.reorderList.announce.undone),
     );

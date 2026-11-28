@@ -12,8 +12,11 @@ export {
   type UseReorderLifecycleOptions,
 } from "./use-reorder-lifecycle";
 export {
+  flatReorderPayload,
   flatReorderStrings,
+  freshListRead,
   isFlatReorderConflict,
+  isFlatReorderMissingRow,
   orderedIdsIfChanged,
 } from "./flat-reorder-strings";
 // TASK-1990: one global order reordered one slice (a page kind) at a time.

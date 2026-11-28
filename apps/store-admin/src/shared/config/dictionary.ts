@@ -2275,6 +2275,8 @@ export const dict = {
     toastUpdated: "Характеристику оновлено",
     toastRemoved: "Характеристику видалено",
     toastReordered: "Порядок оновлено",
+    toastReorderStale:
+      "Список характеристик щойно змінив інший співробітник — список оновлено, повторіть переміщення",
     toastError: "Не вдалося зберегти. Спробуйте ще раз.",
     errors: {
       keyRequired: "Вкажіть ключ",
@@ -7599,8 +7601,10 @@ export const dict = {
         `Категорію „${name}“ не можна зробити батьківською для самої себе. Переміщення скасовано.`,
       CATEGORY_DUPLICATE_ID: (name: string) =>
         `Помилка запиту: категорія „${name}“ вказана двічі. Переміщення скасовано.`,
-      CATEGORY_NOT_FOUND: (name: string) =>
-        `Категорію „${name}“ або її нову батьківську категорію не знайдено — можливо, її щойно видалив інший адміністратор. Список оновлено.`,
+      // TASK-2607: the missing category is whichever one another tab removed —
+      // the dragged row, its new parent or a sibling — so no name is guessed.
+      CATEGORY_NOT_FOUND:
+        "Однієї з категорій, яких стосується переміщення, більше немає — можливо, її щойно видалив інший адміністратор. Дерево оновлено — повторіть переміщення.",
       CATEGORY_TREE_STALE:
         "Дерево категорій змінив інший адміністратор. Список оновлено — повторіть переміщення.",
     },
@@ -7671,8 +7675,10 @@ export const dict = {
     rejected: {
       REORDER_DUPLICATE_ID: (name: string) =>
         `Помилка запиту: рядок „${name}“ вказано двічі. Переміщення скасовано.`,
-      REORDER_NOT_FOUND: (name: string) =>
-        `Рядка „${name}“ більше немає у списку — можливо, його щойно видалив інший адміністратор. Список оновлено.`,
+      // TASK-2607: the missing row is whichever one another tab removed, not
+      // necessarily the dragged one — so the message names no row.
+      REORDER_NOT_FOUND:
+        "Одного з рядків більше немає у списку — можливо, його щойно видалив інший адміністратор. Список оновлено — повторіть переміщення.",
       REORDER_STALE:
         "Список змінив інший адміністратор. Список оновлено — повторіть переміщення.",
     },

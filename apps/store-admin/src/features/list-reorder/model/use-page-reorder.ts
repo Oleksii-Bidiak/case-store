@@ -35,6 +35,7 @@ import {
 } from "@/shared/api";
 import {
   flatReorderStrings,
+  freshListRead,
   isFlatReorderConflict,
   mergeSliceOrder,
   orderedIdsIfChanged,
@@ -88,11 +89,21 @@ export function usePageReorder({
   const toPayload = useCallback(
     (from: TreeItem[], to: TreeItem[]): ReorderPagesDto | null => {
       if (orderedIdsIfChanged(from, to) === null) return null;
+      const fullIds = items.map((item) => item.id);
       const orderedIds = mergeSliceOrder(
-        items.map((item) => item.id),
+        fullIds,
         to.map((item) => item.id),
       );
-      return orderedIds === null ? null : { orderedIds };
+      // TASK-2606: the FULL order the move starts from — the slice `from`
+      // written into the same slots — so the undo expects the order the move
+      // saved, and a kind view never sends a partial `expectedIds`.
+      const expectedIds = mergeSliceOrder(
+        fullIds,
+        from.map((item) => item.id),
+      );
+      return orderedIds === null || expectedIds === null
+        ? null
+        : { orderedIds, expectedIds };
     },
     [items],
   );
@@ -111,11 +122,14 @@ export function usePageReorder({
     [rawMutate],
   );
 
-  /** `fetchQuery` writes the fresh list into the cache AND resolves with it. */
+  /**
+   * `fetchQuery` writes the fresh list into the cache AND resolves with it;
+   * `freshListRead` makes it actually send the request (TASK-2607).
+   */
   const refetch = useCallback(
     () =>
       queryClient
-        .fetchQuery(getAdminPageControllerFindAllQueryOptions())
+        .fetchQuery(freshListRead(getAdminPageControllerFindAllQueryOptions()))
         .then((fresh: AdminPageListResponse) => {
           const all = pagesToItems(fresh?.data ?? []);
           // The conflict recovery speaks positions within the slice on screen.
