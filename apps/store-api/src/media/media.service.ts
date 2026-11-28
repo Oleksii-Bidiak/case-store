@@ -178,8 +178,18 @@ export class MediaService {
     return (await this.repository.findByUrl(url)) !== null;
   }
 
-  /** Edit alt text and tags. Nothing else about an asset is editable. */
-  async update(id: string, dto: MediaMetadataDto): Promise<MediaAssetDetailEntity> {
+  /**
+   * Edit alt text and tags. Nothing else about an asset is editable.
+   *
+   * 409 STALE_WRITE when `expectedUpdatedAt` — the `updatedAt` the panel holds — is no
+   * longer the asset's (TASK-2537); nothing is written then. An edit that names no field
+   * writes nothing and so overwrites nothing: it answers the asset as it is.
+   */
+  async update(
+    id: string,
+    dto: MediaMetadataDto,
+    expectedUpdatedAt: string,
+  ): Promise<MediaAssetDetailEntity> {
     const existing = await this.requireAsset(id);
 
     const input: UpdateMediaAssetInput = {};
@@ -191,7 +201,9 @@ export class MediaService {
     }
 
     const asset =
-      Object.keys(input).length > 0 ? await this.repository.update(id, input) : existing;
+      Object.keys(input).length > 0
+        ? await this.repository.update(id, input, expectedUpdatedAt)
+        : existing;
     const usage = await this.usage.findUsageForUrl(asset.url);
 
     return MediaAssetDetailEntity.fromPrismaWithUsage(asset, this.sortUsage(usage));

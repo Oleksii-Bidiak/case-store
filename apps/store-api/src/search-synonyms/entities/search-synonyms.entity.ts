@@ -22,6 +22,17 @@ export class SearchSynonymsEntity {
     example: false,
   })
   isDefault!: boolean;
+
+  @ApiProperty({
+    description:
+      'The version of the STORED list (sha256 over each group and its position, TASK-2537; ' +
+      'a never-saved list has one too). Send it back as `expectedVersion` to ' +
+      '`PUT /admin/search/synonyms`; if the list changed since, that save is refused with ' +
+      '409 STALE_WRITE. The PUT answers the version its save produced.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+  })
+  version!: string;
 }
 
 /** PUT response: the saved list plus whether the search engine took it. */

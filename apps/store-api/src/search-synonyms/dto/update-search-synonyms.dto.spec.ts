@@ -7,9 +7,13 @@ import {
   normalizeSynonymTerms,
 } from './update-search-synonyms.dto';
 
-async function check(body: unknown) {
+/** TASK-2537: every save echoes the list `version` the screen loaded. */
+const VERSION = 'a'.repeat(64);
+
+async function check(body: unknown, { token = true }: { token?: boolean } = {}) {
+  const payload = token ? { expectedVersion: VERSION, ...(body as object) } : body;
   // Same transform options as the global ValidationPipe in main.ts.
-  const dto = plainToInstance(UpdateSearchSynonymsDto, body, {
+  const dto = plainToInstance(UpdateSearchSynonymsDto, payload, {
     enableImplicitConversion: true,
   });
   const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
@@ -97,5 +101,15 @@ describe('UpdateSearchSynonymsDto (TASK-559)', () => {
   it('rejects unknown fields (whitelist)', async () => {
     const { errors } = await check({ groups: [{ terms: ['a', 'b'], id: 'x' }] });
     expect(errors.length).toBeGreaterThan(0);
+  });
+
+  // TASK-2537: REQUIRED — an optional version would let a client that forgets it overwrite
+  // a colleague's list silently. A missing or malformed one is a 400 naming the field.
+  it('refuses a save without expectedVersion, or with a malformed one', async () => {
+    const missing = await check({ groups: [] }, { token: false });
+    expect(missing.errors.map((e) => e.property)).toEqual(['expectedVersion']);
+
+    const malformed = await check({ groups: [], expectedVersion: 'v1' }, { token: false });
+    expect(malformed.errors.map((e) => e.property)).toEqual(['expectedVersion']);
   });
 });

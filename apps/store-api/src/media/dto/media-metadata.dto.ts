@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /** Longest a single tag may be. Tags are tokens, not sentences. */
 export const MAX_TAG_LENGTH = 50;
@@ -82,4 +83,16 @@ export class MediaMetadataDto {
     message: `Each tag must be at most ${MAX_TAG_LENGTH} characters`,
   })
   tags?: string[];
+}
+
+/**
+ * Body of `PATCH /admin/media/:id` (TASK-2537): the metadata fields plus the REQUIRED
+ * `updatedAt` the asset panel holds. The panel saves alt and tags as autosave fields, so
+ * each autosave echoes the version the previous answer carried; a colleague's edit in
+ * between makes it 409 STALE_WRITE instead of silently erasing that edit. The upload
+ * body ({@link MediaMetadataDto}) has no record to be stale against and stays as it is.
+ */
+export class UpdateMediaMetadataDto extends MediaMetadataDto {
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

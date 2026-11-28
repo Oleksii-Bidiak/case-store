@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { MediaAsset, Prisma } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { acquireAdvisoryLocks, lockKey } from '../common/reorder';
 import { MediaUsageRepository } from './media-usage.repository';
@@ -195,8 +196,20 @@ export class MediaRepository {
     return this.prisma.mediaAsset.create({ data: input });
   }
 
-  update(id: string, input: UpdateMediaAssetInput): Promise<MediaAsset> {
-    return this.prisma.mediaAsset.update({ where: { id }, data: input });
+  /**
+   * Write alt / tags only if the asset still carries `expectedUpdatedAt`, the `updatedAt`
+   * the panel holds (TASK-2537): {@link guardedUpdate}, 409 STALE_WRITE otherwise (404
+   * for an asset deleted meanwhile — the delete holds the asset lock, the guard the row
+   * lock, so one of them simply goes first). The echo is re-read in the same
+   * transaction: it carries the version the panel's next autosave must send.
+   */
+  update(id: string, input: UpdateMediaAssetInput, expectedUpdatedAt: string): Promise<MediaAsset> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.mediaAsset, { id, expectedUpdatedAt }, input, {
+        notFound: () => new NotFoundException('Media asset not found'),
+      });
+      return tx.mediaAsset.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   /** Delete the asset row — inside the caller's transaction when given. */
