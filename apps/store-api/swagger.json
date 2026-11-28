@@ -22653,6 +22653,12 @@
             "description": "Display sort order (lower = first)",
             "example": 0
           },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last update timestamp — the version token of the admin edit form (TASK-2537): send it back as `expectedUpdatedAt` to `PUT /admin/devices/brands/:id`; if the record changed since, the save is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z"
+          },
           "modelCount": {
             "type": "number",
             "description": "Number of device models under this brand (admin listings only)",
@@ -22664,7 +22670,8 @@
           "name",
           "slug",
           "isActive",
-          "sortOrder"
+          "sortOrder",
+          "updatedAt"
         ]
       },
       "DeviceModelListItemEntity": {
@@ -22808,6 +22815,12 @@
             "description": "Whether the model is active and publicly visible",
             "example": true
           },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last update timestamp — the version token of the admin edit form (TASK-2537): send it back as `expectedUpdatedAt` to `PUT /admin/devices/models/:id`; if the record changed since, the save is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z"
+          },
           "metaTitle": {
             "type": "string",
             "description": "Admin override for the compatibility landing page <title> (null = generated)",
@@ -22837,7 +22850,8 @@
           "deviceBrandId",
           "name",
           "slug",
-          "isActive"
+          "isActive",
+          "updatedAt"
         ]
       },
       "DeviceBrandResponseEnvelope": {
@@ -23190,6 +23204,12 @@
             "type": "number",
             "description": "Display sort order (lower = first)",
             "example": 0
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last update timestamp — the version token of the admin edit form (TASK-2537): send it back as `expectedUpdatedAt` to `PATCH /attribute-definitions/:id`; if the record changed since, the save is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z"
           }
         },
         "required": [
@@ -23200,7 +23220,8 @@
           "type",
           "options",
           "isFilterable",
-          "sortOrder"
+          "sortOrder",
+          "updatedAt"
         ]
       },
       "AttributeDefinitionResponse": {

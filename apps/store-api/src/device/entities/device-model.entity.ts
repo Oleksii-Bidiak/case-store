@@ -48,6 +48,15 @@ export class DeviceModelEntity {
   @ApiProperty({ description: 'Whether the model is active and publicly visible', example: true })
   isActive!: boolean;
 
+  @ApiProperty({
+    description:
+      'Last update timestamp — the version token of the admin edit form (TASK-2537): send it ' +
+      'back as `expectedUpdatedAt` to `PUT /admin/devices/models/:id`; if the record changed since, the save is ' +
+      'refused with 409 STALE_WRITE.',
+    example: '2026-11-28T10:15:30.123Z',
+  })
+  updatedAt!: Date;
+
   /**
    * Admin SEO/copy overrides for the compatibility landing page (TASK-490).
    * Null means "no override" — the storefront renders its generated template
@@ -103,6 +112,7 @@ export class DeviceModelEntity {
     series: string | null;
     releaseYear: number | null;
     isActive: boolean;
+    updatedAt: Date;
     metaTitle?: string | null;
     metaDescription?: string | null;
     description?: string | null;
@@ -116,6 +126,7 @@ export class DeviceModelEntity {
     entity.series = model.series;
     entity.releaseYear = model.releaseYear;
     entity.isActive = model.isActive;
+    entity.updatedAt = model.updatedAt;
     // `?? null` rather than a plain copy: the mapper is also fed by narrowed
     // `select`s (and by unit-test fixtures) that predate TASK-490 and carry no
     // such key at all — an absent override and a cleared one are the same thing.
