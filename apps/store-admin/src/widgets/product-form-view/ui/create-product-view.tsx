@@ -15,9 +15,11 @@ import {
   type ProductFormValues,
 } from "@/features/product-form";
 import {
+  fetchFreshProduct,
   getProductControllerAdminFindAllQueryKey,
   useProductControllerCreate,
   useUpdateProductSpecs,
+  type ProductEntity,
   type ProductSpecValueDto,
 } from "@/entities/product";
 import { useProductControllerUpdateDeviceCompat } from "@/entities/device";
@@ -132,11 +134,13 @@ export function CreateProductView() {
     setReplay(IDLE_REPLAY);
 
     let productId: string;
+    let created: ProductEntity;
     try {
       const response = await create.mutateAsync({
         data: productFormValuesToDto(values),
       });
-      productId = response.data.id;
+      created = response.data;
+      productId = created.id;
     } catch (error) {
       // Nothing was created, so nothing is half-done: back to the untouched
       // form with the server's own words (TASK-397).
@@ -153,6 +157,22 @@ export function CreateProductView() {
     void queryClient.invalidateQueries({
       queryKey: getProductControllerAdminFindAllQueryKey(),
     });
+
+    // TASK-2537: the specs and compatibility writes carry the version of the
+    // list they replace — the just-created product's own, as the create
+    // answered it (empty lists, but never hard-coded: the hash is the
+    // server's to define). Only an answer without one costs a fresh GET.
+    let fresh: ProductEntity | undefined;
+    const versionOf = async (
+      key: "specsVersion" | "deviceCompatVersion",
+    ): Promise<string> => {
+      const known = created[key];
+      if (known) return known;
+      fresh ??= await fetchFreshProduct(queryClient, productId);
+      const version = fresh[key];
+      if (!version) throw new Error(`The new product carries no ${key}`);
+      return version;
+    };
 
     const failures: CreateCarryoverFailures = {
       images: [],
@@ -176,7 +196,10 @@ export function CreateProductView() {
       try {
         await saveSpecs.mutateAsync({
           id: productId,
-          data: { specs: stagedSpecs },
+          data: {
+            specs: stagedSpecs,
+            expectedVersion: await versionOf("specsVersion"),
+          },
         });
         setStep("specs", "done");
       } catch {
@@ -191,7 +214,10 @@ export function CreateProductView() {
       try {
         await saveCompat.mutateAsync({
           id: productId,
-          data: { deviceModelIds: stagedCompat },
+          data: {
+            deviceModelIds: stagedCompat,
+            expectedVersion: await versionOf("deviceCompatVersion"),
+          },
         });
         setStep("compat", "done");
       } catch {

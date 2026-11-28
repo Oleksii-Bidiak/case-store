@@ -27,6 +27,7 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { WithAuth } from "@/entities/session/model/auth-context.fixture";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 import { clearCreateCarryover } from "../model/create-carryover";
 import { CreateProductView } from "./create-product-view";
@@ -43,6 +44,7 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
+  usePathname: () => "/products/new",
 }));
 
 const toastSuccess = jest.fn();
@@ -55,6 +57,9 @@ jest.mock("@/shared/ui/toast", () => ({
 }));
 
 const NEW_ID = "77777777-7777-4777-8777-777777777777";
+/** The empty lists' versions as the create answers them (TASK-2537). */
+const SPECS_VERSION = "5".repeat(64);
+const COMPAT_VERSION = "c".repeat(64);
 const CATEGORY_ID = "3f0e8f9a-1111-4222-8333-444455556666";
 const addonD = dict.products.addonDeltas;
 
@@ -98,6 +103,8 @@ interface ArrangeOptions {
   failCompat?: boolean;
   /** Add-on service ids the delta endpoint refuses. */
   failAddons?: string[];
+  /** The create answers without the list versions (TASK-2537). */
+  createWithoutVersions?: boolean;
 }
 
 function arrange({
@@ -105,6 +112,7 @@ function arrange({
   failSpecs = false,
   failCompat = false,
   failAddons = [],
+  createWithoutVersions = false,
 }: ArrangeOptions = {}): Recorded {
   const recorded: Recorded = {
     creates: [],
@@ -167,7 +175,15 @@ function arrange({
     // ── The writes the replay performs ─────────────────────────────────────
     http.post("*/api/products", async ({ request }) => {
       recorded.creates.push(await request.json());
-      return HttpResponse.json({ data: { id: NEW_ID } });
+      return HttpResponse.json({
+        data: createWithoutVersions
+          ? { id: NEW_ID }
+          : {
+              id: NEW_ID,
+              specsVersion: SPECS_VERSION,
+              deviceCompatVersion: COMPAT_VERSION,
+            },
+      });
     }),
     http.post(`*/api/products/${NEW_ID}/images`, async ({ request }) => {
       const form = await request.formData();
@@ -356,14 +372,55 @@ describe("CreateProductView — replaying the staged areas onto the new product"
     // One request per file, in the order they were staged — the first photo is
     // the cover, so the order is not cosmetic.
     expect(recorded.images).toEqual([["a.png"], ["b.png"]]);
+    // Each list written against the version the create answered (TASK-2537).
     expect(recorded.specs).toEqual([
-      { specs: [{ definitionId: "def-material", value: "Силікон" }] },
+      {
+        specs: [{ definitionId: "def-material", value: "Силікон" }],
+        expectedVersion: SPECS_VERSION,
+      },
     ]);
-    expect(recorded.compat).toEqual([{ deviceModelIds: ["model-iphone-15"] }]);
+    expect(recorded.compat).toEqual([
+      { deviceModelIds: ["model-iphone-15"], expectedVersion: COMPAT_VERSION },
+    ]);
     expect(recorded.addons).toEqual([
       { addonServiceId: "svc-setup", body: { type: "ADD" } },
     ]);
     expect(toastSuccess).toHaveBeenCalledWith(dict.products.toastDraftCreated);
+  });
+
+  it("reads the list versions from the new product when the create answer lacks them (TASK-2537)", async () => {
+    const recorded = arrange({ createWithoutVersions: true });
+    let reads = 0;
+    server.use(
+      http.get(`*/api/products/admin/${NEW_ID}`, () => {
+        reads += 1;
+        return HttpResponse.json({
+          data: {
+            id: NEW_ID,
+            specs: [],
+            specsVersion: SPECS_VERSION,
+            deviceCompatVersion: COMPAT_VERSION,
+          },
+        });
+      }),
+    );
+
+    renderWithProviders(<CreateProductView />);
+    await fillRequiredFields();
+    await stageEverything([makeFile("a.png")]);
+    await submit();
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(`/products/${NEW_ID}/edit`),
+    );
+    expect(recorded.specs).toEqual([
+      expect.objectContaining({ expectedVersion: SPECS_VERSION }),
+    ]);
+    expect(recorded.compat).toEqual([
+      expect.objectContaining({ expectedVersion: COMPAT_VERSION }),
+    ]);
+    // One read serves both lists.
+    expect(reads).toBe(1);
   });
 
   it("skips the areas the operator left empty", async () => {
@@ -558,5 +615,54 @@ describe("CreateProductView — partial failure", () => {
     expect(
       screen.queryByText(dict.products.createCarryover.heading),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("CreateProductView — leaving a half-filled product (TASK-2538)", () => {
+  function renderGuarded() {
+    return renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* A menu link; its own preventDefault keeps jsdom from navigating
+            once the guard lets a clean form go. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <CreateProductView />
+      </UnsavedChangesProvider>,
+    );
+  }
+
+  it("lets an untouched form go and asks once something is typed", async () => {
+    arrange();
+    const user = userEvent.setup();
+    renderGuarded();
+    await screen.findByLabelText(dict.productForm.name);
+
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(
+      screen.queryByText(dict.canon.unsavedLeaveTitle),
+    ).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(dict.productForm.name), "Чохол");
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("asks for a staged area alone — a photo is a draft too", async () => {
+    arrange();
+    const user = userEvent.setup();
+    renderGuarded();
+    await screen.findByLabelText(dict.productForm.name);
+
+    dropFiles([makeFile("a.png")]);
+    await screen.findByText("a.png");
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
   });
 });

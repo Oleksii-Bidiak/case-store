@@ -10,11 +10,14 @@ import {
   ProductGroupForm,
   placeProductGroupSaveError,
   productGroupFormValuesToDto,
+  type ProductGroupFormLock,
   type ProductGroupFormSetError,
   type ProductGroupFormInput,
   type ProductGroupFormValues,
+  type ProductGroupSaveLock,
 } from "@/features/product-group-form";
 import {
+  fetchFreshProductGroup,
   getProductGroupControllerFindAllQueryKey,
   getProductGroupControllerFindByIdQueryKey,
   useProductGroupControllerFindById,
@@ -64,12 +67,34 @@ export function EditProductGroupView({ groupId }: EditProductGroupViewProps) {
 
   const group = data?.data;
 
+  // TASK-2537: the version the form is judged against, and the way back to
+  // the server's one when a colleague saved first.
+  const lock: ProductGroupFormLock | undefined = group
+    ? {
+        current: group.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshProductGroup(queryClient, groupId);
+          return {
+            version: fresh.updatedAt,
+            values: mapGroupToFormValues(fresh),
+          };
+        },
+      }
+    : undefined;
+
   const handleSubmit = (
     values: ProductGroupFormValues,
     setError: ProductGroupFormSetError,
+    save: ProductGroupSaveLock,
   ) => {
     update.mutate(
-      { id: groupId, data: productGroupFormValuesToDto(values) },
+      {
+        id: groupId,
+        data: {
+          ...productGroupFormValuesToDto(values),
+          expectedUpdatedAt: save.expectedUpdatedAt,
+        },
+      },
       {
         onSuccess: () => {
           void queryClient.invalidateQueries({
@@ -84,6 +109,8 @@ export function EditProductGroupView({ groupId }: EditProductGroupViewProps) {
         // TASK-1984 Rule 6b: under the field when it is about one; a refusal
         // no field takes in the server's own words.
         onError: (error) => {
+          // A colleague saved first: the panel in the bar, not a toast.
+          if (save.onSaveError(error)) return;
           if (placeProductGroupSaveError(error, setError)) return;
           toast.error(refusalMessage(error) ?? g.toastUpdateFailed);
         },
@@ -125,6 +152,7 @@ export function EditProductGroupView({ groupId }: EditProductGroupViewProps) {
         <ProductGroupForm
           id={groupId}
           defaultValues={mapGroupToFormValues(group)}
+          lock={lock}
           positions={group.positions}
           onSubmit={handleSubmit}
           isPending={update.isPending}

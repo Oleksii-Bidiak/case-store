@@ -11,9 +11,11 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/shared/ui/toast";
 import type { SectionSaveController } from "@/shared/lib/section-save";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import { cn } from "@/shared/lib/utils";
 import {
   Button,
+  StaleWritePanel,
   Input,
   Label,
   Select,
@@ -24,6 +26,7 @@ import {
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
 import {
+  fetchFreshProduct,
   useUpdateProductSpecs,
   getProductControllerFindByIdQueryKey,
   type ProductSpecEntity,
@@ -50,6 +53,13 @@ interface ProductSpecsEditorProps {
   /** The product's currently-saved spec values, used to seed the inputs. */
   initialSpecs?: ProductSpecEntity[];
   /**
+   * TASK-2537 — the product's `specsVersion` as loaded: this section's own
+   * lock token, sent as `expectedVersion`. The product's fields and its
+   * compatibility carry tokens of their own, so the page's one «Зберегти»
+   * writing all three from a single load never refuses itself.
+   */
+  version?: string;
+  /**
    * STAGED mode: the exact payload `PUT /products/:id/specs` will receive once
    * the product exists. Emitted whenever it changes — including when a live
    * category switch changes which definitions are in scope, which is why this is
@@ -70,6 +80,41 @@ interface ProductSpecsEditorProps {
 
 const NO_SPECS: ProductSpecEntity[] = [];
 
+/** Values keyed by definition KEY, as the inputs hold them. */
+type SpecDraft = Record<string, string>;
+
+function draftOf(specs: readonly ProductSpecEntity[]): SpecDraft {
+  const draft: SpecDraft = {};
+  for (const spec of specs) draft[spec.key] = spec.value;
+  return draft;
+}
+
+/**
+ * forms.md Rule 2a for this section (TASK-2537): when the saved specs move (a
+ * refetch, «Залишити мої зміни»), every value the operator has NOT changed
+ * follows the server; the ones they did change stay theirs. Without it
+ * «Залишити мої зміни» would write the whole set back and silently undo a
+ * colleague's value in a field this operator never touched.
+ */
+function followSaved(
+  draft: SpecDraft,
+  before: readonly ProductSpecEntity[],
+  after: readonly ProductSpecEntity[],
+): SpecDraft {
+  const was = draftOf(before);
+  const now = draftOf(after);
+  const next = { ...draft };
+  let changed = false;
+  for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if ((draft[key] ?? "").trim() !== (was[key] ?? "").trim()) continue;
+    if ((draft[key] ?? "") === (now[key] ?? "")) continue;
+    changed = true;
+    if (now[key] === undefined) delete next[key];
+    else next[key] = now[key];
+  }
+  return changed ? next : draft;
+}
+
 /**
  * Structured-spec value editor for a product (TASK-191). Renders one typed input
  * per EFFECTIVE definition of the product's (live-selected) category, seeded
@@ -88,6 +133,7 @@ export function ProductSpecsEditor({
   productId,
   categoryId,
   initialSpecs = NO_SPECS,
+  version,
   onStage,
   controllerRef,
   onDirtyChange,
@@ -127,6 +173,16 @@ export function ProductSpecsEditor({
     setValues(seeded);
     seededForRef.current = { id: productId };
   }, [productId, initialSpecs]);
+
+  // Rule 2a (see `followSaved`), render-time — forms.md Rule 1a. Edit mode
+  // only: the staged editor has no saved specs to follow.
+  const [syncedSpecs, setSyncedSpecs] = useState(initialSpecs);
+  if (syncedSpecs !== initialSpecs) {
+    setSyncedSpecs(initialSpecs);
+    if (productId) {
+      setValues((draft) => followSaved(draft, syncedSpecs, initialSpecs));
+    }
+  }
 
   const setValue = (key: string, value: string) =>
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -187,6 +243,24 @@ export function ProductSpecsEditor({
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
 
+  // TASK-2537: a colleague's specs save in between is a 409, and the panel
+  // shows HERE — in this section, over the draft it is about — not in the
+  // page's bar, which speaks for the product's fields.
+  const stale = useStaleWriteGuard<SpecDraft>({
+    isDirty,
+    current: version ?? "",
+    fetchFresh: async () => {
+      if (!productId) throw new Error("A staged editor has no saved specs");
+      const fresh = await fetchFreshProduct(queryClient, productId);
+      return {
+        version: fresh.specsVersion ?? "",
+        values: draftOf(fresh.specs),
+      };
+    },
+    resetTo: (fresh) => setValues(fresh.values ?? {}),
+  });
+  const { token, onSaveError, rebaseAfterSave } = stale;
+
   // The controller reads the LATEST payload at call time (it is called from an
   // async save chain that outlives renders), hence the refs.
   const saveRef = useRef<() => Promise<void>>(async () => {});
@@ -195,17 +269,25 @@ export function ProductSpecsEditor({
   useEffect(() => {
     saveRef.current = async () => {
       if (!productId) return;
-      await mutateAsync({ id: productId, data: { specs } });
+      let response;
+      try {
+        response = await mutateAsync({
+          id: productId,
+          data: { specs, expectedVersion: token },
+        });
+      } catch (error) {
+        // Stale: the panel in this section; the page's chain still stops.
+        onSaveError(error);
+        throw error;
+      }
+      // Hold the new version until the refetch below marks the section clean.
+      rebaseAfterSave(response.data.specsVersion);
       await queryClient.invalidateQueries({
         queryKey: getProductControllerFindByIdQueryKey(productId),
       });
     };
-    discardRef.current = () => {
-      const seeded: Record<string, string> = {};
-      for (const spec of initialSpecs) seeded[spec.key] = spec.value;
-      setValues(seeded);
-    };
-  }, [initialSpecs, mutateAsync, productId, queryClient, specs]);
+    discardRef.current = () => setValues(draftOf(initialSpecs));
+  });
   useImperativeHandle(
     controllerRef,
     () => ({
@@ -218,15 +300,19 @@ export function ProductSpecsEditor({
   const handleSave = () => {
     if (!productId) return;
     mutation.mutate(
-      { id: productId, data: { specs } },
+      { id: productId, data: { specs, expectedVersion: token } },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          rebaseAfterSave(response.data.specsVersion);
           void queryClient.invalidateQueries({
             queryKey: getProductControllerFindByIdQueryKey(productId),
           });
           toast.success(d.toastSaved);
         },
-        onError: () => toast.error(d.toastError),
+        onError: (error) => {
+          if (onSaveError(error)) return;
+          toast.error(d.toastError);
+        },
       },
     );
   };
@@ -243,6 +329,8 @@ export function ProductSpecsEditor({
           <p className="text-sm text-muted-foreground">{d.description}</p>
         </div>
       )}
+
+      {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
 
       {definitionsQuery.isError ? (
         <p role="alert" className="text-sm text-destructive">
@@ -267,7 +355,7 @@ export function ProductSpecsEditor({
               <Button
                 type="button"
                 onClick={handleSave}
-                disabled={mutation.isPending}
+                disabled={mutation.isPending || stale.conflict}
               >
                 {mutation.isPending ? d.saving : d.save}
               </Button>

@@ -198,6 +198,12 @@ export type ProductFormInput = z.input<typeof productSchema>;
 export type ProductFormValues = z.output<typeof productSchema>;
 
 /**
+ * The update payload without its lock token: the page adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type ProductUpdateFields = Omit<UpdateProductDto, "expectedUpdatedAt">;
+
+/**
  * Map parsed form values to a create/update payload, dropping blank optional
  * strings so the backend treats them as "not provided" (e.g. an empty slug is
  * auto-generated rather than failing the slug-format validator).
@@ -215,11 +221,11 @@ export function productFormValuesToDto(
 export function productFormValuesToDto(
   values: ProductFormValues,
   options: { isUpdate: true },
-): UpdateProductDto;
+): ProductUpdateFields;
 export function productFormValuesToDto(
   values: ProductFormValues,
   options: { isUpdate?: boolean } = {},
-): CreateProductDto | UpdateProductDto {
+): CreateProductDto | ProductUpdateFields {
   const slug = values.slug?.trim();
   const description = values.description?.trim();
   const hasDescription = Boolean(description) && !isBlankRichText(description!);

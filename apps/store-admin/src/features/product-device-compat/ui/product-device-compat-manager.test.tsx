@@ -18,6 +18,7 @@ jest.mock("sonner", () => ({
 }));
 
 const PRODUCT_ID = "prod-1";
+const COMPAT_VERSION = "c".repeat(64);
 
 function stubDevices() {
   server.use(
@@ -61,7 +62,12 @@ describe("ProductDeviceCompatManager — save button (TASK-726)", () => {
       ),
     );
 
-    renderWithProviders(<ProductDeviceCompatManager productId={PRODUCT_ID} />);
+    renderWithProviders(
+      <ProductDeviceCompatManager
+        productId={PRODUCT_ID}
+        version={COMPAT_VERSION}
+      />,
+    );
 
     const save = await screen.findByRole("button", {
       name: dict.productCompat.save,
@@ -78,7 +84,11 @@ describe("ProductDeviceCompatManager — save button (TASK-726)", () => {
     expect(
       await screen.findByRole("button", { name: dict.common.saving }),
     ).toBeInTheDocument();
-    await waitFor(() => expect(bodies).toEqual([{ deviceModelIds: ["m-1"] }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { deviceModelIds: ["m-1"], expectedVersion: COMPAT_VERSION },
+      ]),
+    );
 
     release();
 
@@ -223,6 +233,7 @@ describe("ProductDeviceCompatManager — by series (TASK-1955)", () => {
       <ProductDeviceCompatManager
         productId={PRODUCT_ID}
         initialModelIds={["m-1"]}
+        version={COMPAT_VERSION}
         controllerRef={controller}
         onDirtyChange={onDirtyChange}
       />,
@@ -242,6 +253,95 @@ describe("ProductDeviceCompatManager — by series (TASK-1955)", () => {
     await act(async () => {
       await controller.current?.save();
     });
-    expect(bodies).toEqual([{ deviceModelIds: ["m-1", "m-3"] }]);
+    expect(bodies).toEqual([
+      { deviceModelIds: ["m-1", "m-3"], expectedVersion: COMPAT_VERSION },
+    ]);
+  });
+});
+
+describe("ProductDeviceCompatManager — «Застосувати до всіх позицій групи» refused as stale (TASK-2537)", () => {
+  const GROUP_ID = "group-1";
+  const GROUP_VERSION = "9".repeat(64);
+  const FRESH_GROUP_VERSION = "8".repeat(64);
+
+  it("shows the panel in the section, no toast; «Залишити мої зміни» applies against the fresh group version", async () => {
+    stubDevices();
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.put(
+        `*/api/products/group/${GROUP_ID}/device-compat`,
+        async ({ request }) => {
+          bodies.push((await request.json()) as Record<string, unknown>);
+          if (bodies.length === 1) {
+            return HttpResponse.json(
+              { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          return HttpResponse.json({
+            data: {
+              updatedCount: 3,
+              deviceCompatVersion: COMPAT_VERSION,
+              groupDeviceCompatVersion: "7".repeat(64),
+            },
+          });
+        },
+      ),
+      // A sibling joined the group meanwhile: only the group's version moved.
+      http.get(`*/api/products/admin/${PRODUCT_ID}`, () =>
+        HttpResponse.json({
+          data: {
+            id: PRODUCT_ID,
+            compatibleDeviceModels: [],
+            deviceCompatVersion: COMPAT_VERSION,
+            groupDeviceCompatVersion: FRESH_GROUP_VERSION,
+          },
+        }),
+      ),
+    );
+    renderWithProviders(
+      <ProductDeviceCompatManager
+        productId={PRODUCT_ID}
+        groupId={GROUP_ID}
+        version={COMPAT_VERSION}
+        groupVersion={GROUP_VERSION}
+      />,
+    );
+
+    await userEvent.click(await screen.findByLabelText("iPhone 15"));
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.productCompat.applyToGroup }),
+    );
+
+    expect(
+      await screen.findByText(dict.canon.staleWriteTitle),
+    ).toBeInTheDocument();
+    expect(bodies[0]).toEqual({
+      deviceModelIds: ["m-1"],
+      expectedVersion: GROUP_VERSION,
+    });
+    expect(sonnerToast.error).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("iPhone 15")).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: dict.productCompat.applyToGroup }),
+    ).toBeDisabled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.canon.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText(dict.canon.staleWriteTitle),
+      ).not.toBeInTheDocument(),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.productCompat.applyToGroup }),
+    );
+
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({
+      deviceModelIds: ["m-1"],
+      expectedVersion: FRESH_GROUP_VERSION,
+    });
   });
 });

@@ -12,11 +12,13 @@ import {
   placeProductSaveError,
   productSaveErrorMessage,
   type ProductFormInput,
+  type ProductFormLock,
   type ProductFormSubmitContext,
   type ProductFormSubmitResult,
   type ProductFormValues,
 } from "@/features/product-form";
 import {
+  fetchFreshProduct,
   getProductControllerAdminFindAllQueryKey,
   getProductControllerFindByIdQueryKey,
   useProductControllerFindById,
@@ -47,7 +49,7 @@ import { formatKeywords } from "@/shared/lib/seo";
 import type { SectionSaveController } from "@/shared/lib/section-save";
 import type { FormSubmitController } from "@/shared/lib/form-submit-controller";
 import { dict, STOREFRONT_URL } from "@/shared/config";
-import { formatDate } from "@/shared/lib";
+import { formatDate, isStaleWriteError } from "@/shared/lib";
 import {
   clearCreateCarryover,
   readCreateCarryover,
@@ -84,6 +86,13 @@ interface SaveFailure {
  * No redirect: `ProductForm` re-seeds through `values` + `keepDirtyValues`
  * (forms.md Rule 2a) and marks itself pristine once its part is written; the
  * spec and compat sections compare against the refetched product.
+ *
+ * ── A colleague saved first (TASK-2537) ─────────────────────────────────────
+ * Three writes, three tokens: the fields go with `updatedAt` (`lock`, the
+ * panel in the bar), the specs with `specsVersion` and the compatibility with
+ * `deviceCompatVersion` (each section's own guard and panel). No write moves
+ * another's token, so the chain never refuses its own earlier step; a stale
+ * step stops it like any failure, but its panel speaks instead of the alert.
  *
  * ── The address of a live product (TASK-285, Ф4) ────────────────────────────
  * Changed only through the form's «Змінити адресу товару?» dialog — the
@@ -131,9 +140,30 @@ export function EditProductView({ productId }: EditProductViewProps) {
 
   const product = data?.data;
 
+  // TASK-2537: the version the product's FIELDS are judged against. The
+  // specs and the compatibility sections hold their own (`version` below).
+  const lock: ProductFormLock | undefined = product
+    ? {
+        current: product.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshProduct(queryClient, productId);
+          return {
+            version: fresh.updatedAt,
+            values: mapProductToFormValues(fresh),
+          };
+        },
+      }
+    : undefined;
+
   const handleSubmit = async (
     values: ProductFormValues,
-    { mainDirty, mainSections, setError }: ProductFormSubmitContext,
+    {
+      mainDirty,
+      mainSections,
+      setError,
+      expectedUpdatedAt,
+      onSaveError,
+    }: ProductFormSubmitContext,
   ): Promise<ProductFormSubmitResult> => {
     setSaving(true);
     setFailure(null);
@@ -149,14 +179,20 @@ export function EditProductView({ productId }: EditProductViewProps) {
       if (writeMain) {
         await update.mutateAsync({
           id: productId,
-          data: productFormValuesToDto(values, { isUpdate: true }),
+          data: {
+            ...productFormValuesToDto(values, { isUpdate: true }),
+            expectedUpdatedAt,
+          },
         });
         mainSaved = true;
         saved.push(...mainSections);
         void queryClient.invalidateQueries({
           queryKey: getProductControllerAdminFindAllQueryKey(),
         });
-        void queryClient.invalidateQueries({
+        // Awaited (TASK-2537): the form turns pristine once this returns, and
+        // its next edit takes the token from the cache — which must already
+        // carry the `updatedAt` this save produced, or it would refuse itself.
+        await queryClient.invalidateQueries({
           queryKey: getProductControllerFindByIdQueryKey(productId),
         });
       }
@@ -173,6 +209,14 @@ export function EditProductView({ productId }: EditProductViewProps) {
       complete = true;
       toast.success(dict.products.toastUpdated);
     } catch (saveError) {
+      // TASK-2537: a colleague saved first. The product's own write → the
+      // panel in the bar; a section's → that section has already opened its
+      // own panel. Either way no toast and no «не вдалося» alert — what did
+      // land is off the bar's unsaved list already.
+      if (!mainSaved && writeMain && onSaveError(saveError)) {
+        return { mainSaved, complete };
+      }
+      if (isStaleWriteError(saveError)) return { mainSaved, complete };
       // TASK-1984 Rule 6b: the product's own write refused about one field
       // (slug / SKU taken, a 400 on a field) — said under that field and only
       // there. Nothing was saved yet, so there is no «saved partly» to report.
@@ -358,6 +402,7 @@ export function EditProductView({ productId }: EditProductViewProps) {
           id={productId}
           controllerRef={formRef}
           defaultValues={mapProductToFormValues(product)}
+          lock={lock}
           onSubmit={handleSubmit}
           isPending={isSaving}
           submitLabel={dict.common.save}
@@ -396,6 +441,7 @@ export function EditProductView({ productId }: EditProductViewProps) {
               productId={productId}
               categoryId={categoryId}
               initialSpecs={product.specs}
+              version={product.specsVersion}
               controllerRef={specsRef}
               onDirtyChange={setSpecsDirty}
             />
@@ -408,6 +454,8 @@ export function EditProductView({ productId }: EditProductViewProps) {
               initialModelIds={(product.compatibleDeviceModels ?? []).map(
                 (model) => model.id,
               )}
+              version={product.deviceCompatVersion}
+              groupVersion={product.groupDeviceCompatVersion ?? null}
               controllerRef={compatRef}
               onDirtyChange={setCompatDirty}
             />

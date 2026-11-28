@@ -15,10 +15,18 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { EditProductGroupView } from "./edit-product-group-view";
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
+const toastError = jest.fn();
+jest.mock("@/shared/ui/toast", () => ({
+  toast: {
+    success: jest.fn(),
+    error: (...args: unknown[]) => toastError(...args),
+  },
+}));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mockReplace, push: mockPush }),
   usePathname: () => "/product-groups/g1/edit",
@@ -50,10 +58,13 @@ const sibling = (
   positionOrder: 0,
 });
 
+const GROUP_UPDATED_AT = "2026-01-01T00:00:00.000Z";
+
 const GROUP = {
   id: GROUP_ID,
   name: "Смартфон Apple iPhone 16 Pro",
   isActive: true,
+  updatedAt: GROUP_UPDATED_AT,
   axes: [
     { name: "Пам'ять", sortOrder: 0 },
     { name: "Колір", sortOrder: 1 },
@@ -250,6 +261,7 @@ describe("EditProductGroupView (wave 198)", () => {
             { name: "Колір", sortOrder: 1 },
           ],
           isActive: true,
+          expectedUpdatedAt: GROUP_UPDATED_AT,
         },
       ]),
     );
@@ -295,5 +307,138 @@ describe("EditProductGroupView (wave 198)", () => {
     await waitFor(() =>
       expect(mockReplace).toHaveBeenCalledWith("/product-groups"),
     );
+  });
+});
+
+describe("EditProductGroupView — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const FRESH_AT = "2026-01-02T12:00:00.000Z";
+  const c = dict.canon;
+
+  /** GET serves `served.current`; the first PATCH is refused as stale. */
+  function stubStale() {
+    const served = { current: GROUP as typeof GROUP };
+    const patches: Record<string, unknown>[] = [];
+    server.use(
+      http.get("*/api/product-groups/:id", () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+      http.patch("*/api/product-groups/:id", async ({ request }) => {
+        patches.push((await request.json()) as Record<string, unknown>);
+        if (patches.length === 1) {
+          // The colleague switched the group off.
+          served.current = { ...GROUP, isActive: false, updatedAt: FRESH_AT };
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({ data: served.current });
+      }),
+    );
+    return patches;
+  }
+
+  function renderGuarded() {
+    return renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* A menu link; its own preventDefault keeps jsdom from navigating
+            once the guard lets a clean form go. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <EditProductGroupView groupId={GROUP_ID} />
+      </UnsavedChangesProvider>,
+      OWNER,
+    );
+  }
+
+  const nameInput = () => screen.getByRole("textbox", { name: f.name });
+  const activeSwitch = () => screen.getByRole("switch", { name: f.active });
+
+  async function typeAndSave(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole("heading", { name: GROUP.name });
+    await user.type(nameInput(), " (2024)");
+    await user.click(screen.getByRole("button", { name: f.submit }));
+  }
+
+  beforeEach(() => toastError.mockClear());
+
+  it("shows the panel instead of a toast and keeps what was typed", async () => {
+    const user = userEvent.setup();
+    const patches = stubStale();
+    renderGuarded();
+    await typeAndSave(user);
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(patches[0]).toMatchObject({ expectedUpdatedAt: GROUP_UPDATED_AT });
+    expect(nameInput()).toHaveValue(`${GROUP.name} (2024)`);
+    expect(screen.getByRole("button", { name: f.submit })).toBeDisabled();
+    expect(toastError).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("«Перечитати» drops the draft and shows the colleague's version", async () => {
+    const user = userEvent.setup();
+    stubStale();
+    renderGuarded();
+    await typeAndSave(user);
+
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(nameInput()).toHaveValue(GROUP.name));
+    expect(activeSwitch()).not.toBeChecked();
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the draft against the fresh version, with the colleague's untouched flag", async () => {
+    const user = userEvent.setup();
+    const patches = stubStale();
+    renderGuarded();
+    await typeAndSave(user);
+
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(nameInput()).toHaveValue(`${GROUP.name} (2024)`);
+    await waitFor(() => expect(activeSwitch()).not.toBeChecked());
+
+    await user.click(screen.getByRole("button", { name: f.submit }));
+
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1]).toMatchObject({
+      expectedUpdatedAt: FRESH_AT,
+      name: `${GROUP.name} (2024)`,
+      isActive: false,
+    });
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith("/product-groups"),
+    );
+  });
+
+  it("asks before the menu or «Скасувати» drops a draft, and lets a clean form go", async () => {
+    const user = userEvent.setup();
+    renderGuarded();
+    await screen.findByRole("heading", { name: GROUP.name });
+
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
+
+    await user.type(nameInput(), " (2024)");
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: c.unsavedLeaveStay }));
+    await waitFor(() =>
+      expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("link", { name: dict.common.cancel }));
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });
