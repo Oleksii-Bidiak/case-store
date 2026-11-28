@@ -10,6 +10,7 @@ export {
   apiErrorStatus,
   apiErrorCode,
   apiErrorBlockers,
+  isStaleWriteError,
 } from "./api-error-message";
 export {
   PASSWORD_MIN_LENGTH,

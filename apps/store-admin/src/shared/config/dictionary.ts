@@ -7843,6 +7843,21 @@ export const dict = {
     treeNestInto: (name: string) => `Вкласти в «${name}»`,
     treePlaceBefore: (name: string) => `Поставити перед «${name}»`,
     treePlaceAfter: (name: string) => `Поставити після «${name}»`,
+    // StaleWritePanel — a save refused as stale (409 STALE_WRITE, TASK-2537).
+    staleWriteTitle: "Запис змінився",
+    staleWriteBody:
+      "Цей запис змінив інший співробітник, поки ви редагували. Ваші зміни не збережено.",
+    staleWriteReload: "Перечитати",
+    staleWriteReloadHint:
+      "«Перечитати» покаже збережену версію, ваші правки буде відкинуто.",
+    staleWriteKeepMine: "Залишити мої зміни",
+    staleWriteFetchFailed:
+      "Не вдалося завантажити свіжу версію — спробуйте ще раз",
+    // Unsaved-changes guard — leaving a dirty form (TASK-2538).
+    unsavedLeaveTitle: "Вийти без збереження?",
+    unsavedLeaveBody: "Зміни на цій сторінці не збережено.",
+    unsavedLeaveConfirm: "Вийти",
+    unsavedLeaveStay: "Залишитися",
   },
 
   // Спільний редактор тексту (`shared/ui/rich-text-editor`) — картинки в тексті

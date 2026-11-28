@@ -1,8 +1,15 @@
+"use client";
+
 import * as React from "react";
 
 import { cn } from "@/shared/lib/utils";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 import { Button } from "./button";
+import {
+  StaleWritePanel,
+  type StaleWritePanelProps,
+} from "./stale-write-panel";
 
 /**
  * FormActionsBar — sticky submit-row wrapper for long admin forms (TASK-258).
@@ -54,6 +61,19 @@ interface StickyBarProps {
   formId?: string;
   isSaving?: boolean;
   saveDisabled?: boolean;
+  /**
+   * Opt-in (TASK-2538): while `dirtySections` is non-empty, guard the page —
+   * an in-app link or closing the tab asks «Вийти без збереження?» first
+   * (`useUnsavedChangesGuard`). Off by default so existing forms are
+   * unchanged until they are wired.
+   */
+  guardUnsaved?: boolean;
+  /**
+   * A save refused as stale (TASK-2537): pass `useStaleWriteGuard().panel`.
+   * Non-null renders `StaleWritePanel` at the top of the bar and disables
+   * the save button until the operator answers.
+   */
+  conflict?: StaleWritePanelProps | null;
 }
 
 type FormActionsBarProps = React.ComponentProps<"div"> &
@@ -84,12 +104,15 @@ function StickyFormActionsBar({
   formId,
   isSaving = false,
   saveDisabled = false,
+  guardUnsaved = false,
+  conflict = null,
   className,
   children,
   ...rest
 }: React.ComponentProps<"div"> & StickyBarProps) {
   void _variant;
   const dirty = dirtySections.length > 0;
+  useUnsavedChangesGuard(guardUnsaved && dirty);
   const line =
     summary ??
     (dirty ? dict.canon.unsavedChanges(dirtySections.join(", ")) : null);
@@ -103,6 +126,9 @@ function StickyFormActionsBar({
       )}
       {...rest}
     >
+      {conflict ? (
+        <StaleWritePanel {...conflict} className="basis-full" />
+      ) : null}
       {line ? (
         <p className="flex min-w-0 items-center gap-2 text-sm text-foreground">
           <span
@@ -128,7 +154,7 @@ function StickyFormActionsBar({
           <Button
             type="submit"
             form={formId}
-            disabled={isSaving || saveDisabled}
+            disabled={isSaving || saveDisabled || conflict !== null}
           >
             {saveLabel}
           </Button>

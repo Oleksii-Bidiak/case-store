@@ -202,6 +202,11 @@ export {
   type StaleDraftPanelProps,
   type StaleDraftRow,
 } from "./stale-draft-panel";
+// TASK-2537: a save refused as stale — reload or keep the draft.
+export {
+  StaleWritePanel,
+  type StaleWritePanelProps,
+} from "./stale-write-panel";
 export { ErrorState, type ErrorStateProps } from "./error-state";
 export { PasswordInput } from "./password-input";
 export {

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "@/entities/session";
 import { ErrorState } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { AdminSidebar } from "./admin-sidebar";
 import { SessionExpiredDialog } from "./session-expired-dialog";
 import { MobileNavDrawer } from "./mobile-nav-drawer";
@@ -61,34 +62,40 @@ export function AdminShell({ children }: { children: ReactNode }) {
   // become shrinkable flex columns, so the box gets exactly the height left
   // and <main> has nothing to scroll. <main> keeps overflow-y-auto: it is the
   // fallback when the box hits its floor on a very short window.
+  //
+  // TASK-2538. UnsavedChangesProvider wraps the whole shell — the sidebar and
+  // the drawer hold the links a dirty form must be guarded from — and renders
+  // its single «Вийти без збереження?» dialog.
   return (
-    <div className="flex h-screen overflow-clip">
-      <AdminSidebar />
-      <MobileNavDrawer open={mobileNavOpen} onOpenChange={setMobileNavOpen} />
-      <div className="flex min-w-0 flex-1 flex-col overflow-clip">
-        <AdminHeader
-          mobileNavOpen={mobileNavOpen}
-          onOpenMobileNav={() => setMobileNavOpen(true)}
-        />
-        <main className="relative flex-1 overflow-y-auto p-4 md:has-[[data-registry-fill]]:flex md:has-[[data-registry-fill]]:flex-col md:[&_:has([data-registry-fill])]:flex md:[&_:has([data-registry-fill])]:min-h-0 md:[&_:has([data-registry-fill])]:flex-col lg:p-6">
-          {permissionsFailed ? (
-            // TASK-1014 (П6). Without permissions every section answers "no"
-            // — the owner's too — so the page itself would render a refusal
-            // or nothing. Say what happened and offer the one way out.
-            <ErrorState
-              variant="card"
-              title={dict.header.permissionsErrorTitle}
-              message={dict.header.permissionsErrorBody}
-              onRetry={retryPermissions}
-              isRetrying={isRetryingPermissions}
-              className="max-w-xl"
-            />
-          ) : (
-            children
-          )}
-        </main>
+    <UnsavedChangesProvider>
+      <div className="flex h-screen overflow-clip">
+        <AdminSidebar />
+        <MobileNavDrawer open={mobileNavOpen} onOpenChange={setMobileNavOpen} />
+        <div className="flex min-w-0 flex-1 flex-col overflow-clip">
+          <AdminHeader
+            mobileNavOpen={mobileNavOpen}
+            onOpenMobileNav={() => setMobileNavOpen(true)}
+          />
+          <main className="relative flex-1 overflow-y-auto p-4 md:has-[[data-registry-fill]]:flex md:has-[[data-registry-fill]]:flex-col md:[&_:has([data-registry-fill])]:flex md:[&_:has([data-registry-fill])]:min-h-0 md:[&_:has([data-registry-fill])]:flex-col lg:p-6">
+            {permissionsFailed ? (
+              // TASK-1014 (П6). Without permissions every section answers "no"
+              // — the owner's too — so the page itself would render a refusal
+              // or nothing. Say what happened and offer the one way out.
+              <ErrorState
+                variant="card"
+                title={dict.header.permissionsErrorTitle}
+                message={dict.header.permissionsErrorBody}
+                onRetry={retryPermissions}
+                isRetrying={isRetryingPermissions}
+                className="max-w-xl"
+              />
+            ) : (
+              children
+            )}
+          </main>
+        </div>
+        <SessionExpiredDialog />
       </div>
-      <SessionExpiredDialog />
-    </div>
+    </UnsavedChangesProvider>
   );
 }
