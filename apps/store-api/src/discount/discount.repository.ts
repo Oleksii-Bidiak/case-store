@@ -3,6 +3,7 @@ import { Prisma, Discount, DiscountRedemption } from '@prisma/client';
 import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import type { UserDiscountRedemption } from './discount.types';
+import { claimRedemptionSlot } from './redemption-counter';
 
 /**
  * Fields accepted when creating a discount. Money values arrive as Prisma
@@ -233,20 +234,12 @@ export class DiscountRepository {
    * Side effect the redeem flow depends on: the UPDATE takes a row lock on the
    * discount that is held until the transaction ends, which serializes concurrent
    * redemptions of the same code.
+   *
+   * The claim does NOT move `updatedAt` (TASK-2656): that column is the admin form's edit
+   * version, and a customer's checkout is not an edit — see {@link claimRedemptionSlot}.
    */
-  async tryIncrementRedeemed(discountId: string, tx?: Prisma.TransactionClient): Promise<number> {
-    const client = tx ?? this.prisma;
-    const { count } = await client.discount.updateMany({
-      where: {
-        id: discountId,
-        OR: [
-          { maxRedemptions: null },
-          { redeemedCount: { lt: this.prisma.discount.fields.maxRedemptions } },
-        ],
-      },
-      data: { redeemedCount: { increment: 1 } },
-    });
-    return count;
+  tryIncrementRedeemed(discountId: string, tx?: Prisma.TransactionClient): Promise<number> {
+    return claimRedemptionSlot(tx ?? this.prisma, discountId);
   }
 
   /**

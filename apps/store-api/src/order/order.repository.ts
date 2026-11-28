@@ -68,7 +68,12 @@ import { PRE_SHIPMENT_STATUSES } from './order.constants';
 import { confirmsPaymentOfLiveOrder } from './shop-order-ping';
 // TASK-771: a revive that cannot re-claim its promo slot fails with the same
 // stable codes the checkout uses, so the admin sees the reason it already knows.
-import { DiscountErrorCode, conflictDiscount } from '../discount';
+import {
+  DiscountErrorCode,
+  claimRedemptionSlot,
+  conflictDiscount,
+  releaseRedemptionSlots,
+} from '../discount';
 
 /**
  * Shared Prisma include clause for order queries. Always fetches the order
@@ -2509,7 +2514,8 @@ export class OrderRepository {
    *
    * The counter is decremented by the rows ACTUALLY deleted, and only while it
    * can absorb that (`redeemedCount >= n`), so a counter that drifted below the
-   * row count is left at its value rather than pushed negative.
+   * row count is left at its value rather than pushed negative. Like every counter write
+   * it leaves the code's edit version (`updatedAt`) alone (TASK-2656).
    */
   private async releaseRedemption(tx: Prisma.TransactionClient, orderId: string): Promise<void> {
     const redemption = await tx.discountRedemption.findUnique({
@@ -2521,10 +2527,7 @@ export class OrderRepository {
     const { count } = await tx.discountRedemption.deleteMany({ where: { id: redemption.id } });
     if (count === 0) return;
 
-    await tx.discount.updateMany({
-      where: { id: redemption.discountId, redeemedCount: { gte: count } },
-      data: { redeemedCount: { decrement: count } },
-    });
+    await releaseRedemptionSlots(tx, redemption.discountId, count);
   }
 
   /**
@@ -2580,17 +2583,8 @@ export class OrderRepository {
       );
     }
 
-    // Same predicate as DiscountRepository.tryIncrementRedeemed.
-    const { count: claimed } = await tx.discount.updateMany({
-      where: {
-        id: discount.id,
-        OR: [
-          { maxRedemptions: null },
-          { redeemedCount: { lt: this.prisma.discount.fields.maxRedemptions } },
-        ],
-      },
-      data: { redeemedCount: { increment: 1 } },
-    });
+    // The same claim as DiscountRepository.tryIncrementRedeemed (TASK-2656: no `updatedAt`).
+    const claimed = await claimRedemptionSlot(tx, discount.id);
     if (claimed === 0) {
       throw conflictDiscount(
         DiscountErrorCode.MAX_REDEMPTIONS_REACHED,

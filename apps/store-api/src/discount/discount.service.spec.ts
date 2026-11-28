@@ -501,17 +501,19 @@ describe('DiscountService.redeem — concurrent redemptions (TOCTOU)', () => {
   function makeFakeTx(row: Discount) {
     const redemptions: { discountId: string; userId: string; orderId: string }[] = [];
     const tx = {
+      // The claim is a raw conditional UPDATE (TASK-2656 — it must not move
+      // `updated_at`); its only parameter is the discount id.
+      $executeRaw: (_sql: TemplateStringsArray, id: string) => {
+        if (id !== row.id) return Promise.resolve(0);
+        if (row.maxRedemptions !== null && row.redeemedCount >= row.maxRedemptions) {
+          return Promise.resolve(0);
+        }
+        row.redeemedCount += 1;
+        return Promise.resolve(1);
+      },
       discount: {
         findUnique: ({ where }: { where: { id: string } }) =>
           Promise.resolve(where.id === row.id ? { ...row } : null),
-        updateMany: ({ where }: { where: { id: string } }) => {
-          if (where.id !== row.id) return Promise.resolve({ count: 0 });
-          if (row.maxRedemptions !== null && row.redeemedCount >= row.maxRedemptions) {
-            return Promise.resolve({ count: 0 });
-          }
-          row.redeemedCount += 1;
-          return Promise.resolve({ count: 1 });
-        },
         // Unconditional increment — what a read-then-write implementation would
         // reach for. Kept faithful so this suite fails loudly if the service
         // regresses to it.
