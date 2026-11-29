@@ -35,10 +35,15 @@ const NARROW_SCREEN_CSS = `@media only screen and (max-width:480px) {
  * Tables, not a `<div>`, because desktop Outlook renders with Word: it ignores
  * `max-width` on a div, so the card stretched across the whole window. The
  * `<!--[if mso]>` ghost table pins Outlook to 600 px; everyone else gets a
- * fluid `width:100%;max-width:600px` table. `_options` is accepted now so every
- * builder passes it; the shell starts using it with the shop-name header.
+ * fluid `width:100%;max-width:600px` table. With `options.shopName` the card
+ * opens with the shop's name — until TASK-2649 no letter said which shop it was
+ * from anywhere but the sender line.
  */
-export function renderLayout(innerHtml: string, _options: MailRenderOptions = {}): string {
+export function renderLayout(innerHtml: string, options: MailRenderOptions = {}): string {
+  const header = options.shopName
+    ? `<p style="margin:0 0 24px;padding:0 0 16px;border-bottom:1px solid #e2e8f0;font-size:15px;font-weight:bold;color:#0f172a;">${escapeHtml(options.shopName)}</p>
+`
+    : '';
   return `<!DOCTYPE html>
 <html lang="uk">
 <head>
@@ -56,7 +61,7 @@ ${NARROW_SCREEN_CSS}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">
 <tr>
 <td class="mail-card" style="background:#ffffff;padding:32px;border-radius:12px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
-${innerHtml}
+${header}${innerHtml}
 </td>
 </tr>
 </table>
@@ -66,6 +71,11 @@ ${innerHtml}
 </table>
 </body>
 </html>`;
+}
+
+/** The plain-text part, opened with the shop's name like the HTML card is. */
+export function renderTextLayout(text: string, options: MailRenderOptions = {}): string {
+  return options.shopName ? `${options.shopName}\n\n${text}` : text;
 }
 
 /** Placement of a {@link renderButton} block. */

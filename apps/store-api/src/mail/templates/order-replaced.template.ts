@@ -12,7 +12,7 @@
 
 import type { MailTemplate } from './order-shipped.template';
 import type { MailRenderOptions } from './mail-render-options';
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
 /** Plain data object consumed by {@link buildOrderReplacedEmail}. */
 export interface OrderReplacedParams {
@@ -94,6 +94,6 @@ export function buildOrderReplacedEmail(
   return {
     subject: `Замовлення #${orderNumber(params.oldOrderId)} замінено на #${orderNumber(params.newOrderId)}`,
     html: renderHtml(params, options),
-    text: renderText(params, options),
+    text: renderTextLayout(renderText(params, options), options),
   };
 }

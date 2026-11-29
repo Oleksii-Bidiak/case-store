@@ -19,7 +19,7 @@
  */
 
 import type { MailRenderOptions } from './mail-render-options';
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
 /** The rendered email parts handed to the transport. */
 export interface MailTemplate {
@@ -204,12 +204,12 @@ export function buildOrderShippedEmail(
     return {
       subject: `Замовлення #${orderNumber(params.order.id)} готове до видачі`,
       html: renderPickupHtml(params, options),
-      text: renderPickupText(params, options),
+      text: renderTextLayout(renderPickupText(params, options), options),
     };
   }
   return {
     subject: `Замовлення #${orderNumber(params.order.id)} відправлено`,
     html: renderHtml(params, options),
-    text: renderText(params, options),
+    text: renderTextLayout(renderText(params, options), options),
   };
 }

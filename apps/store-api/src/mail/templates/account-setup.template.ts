@@ -11,7 +11,8 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
+import type { MailRenderOptions } from './mail-render-options';
 
 /**
  * JSON-safe payload for the setup letter, as stored in a `NotificationOutbox` row.
@@ -28,7 +29,7 @@ export interface AccountSetupMailPayload {
   expiresInHuman: string;
 }
 
-function renderHtml(payload: AccountSetupMailPayload): string {
+function renderHtml(payload: AccountSetupMailPayload, options: MailRenderOptions): string {
   const url = escapeHtml(payload.setupUrl);
   const expires = escapeHtml(payload.expiresInHuman);
 
@@ -51,6 +52,7 @@ function renderHtml(payload: AccountSetupMailPayload): string {
       Посилання дійсне ${expires}. Якщо ви не оформлювали замовлення в нашому
       магазині, просто проігноруйте цей лист.
     </p>`,
+    options,
   );
 }
 
@@ -72,10 +74,13 @@ function renderText(payload: AccountSetupMailPayload): string {
 }
 
 /** Build the account-setup email parts (subject, HTML, plain text). */
-export function buildAccountSetupEmail(payload: AccountSetupMailPayload): MailTemplate {
+export function buildAccountSetupEmail(
+  payload: AccountSetupMailPayload,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
     subject: 'Задайте пароль до акаунта',
-    html: renderHtml(payload),
-    text: renderText(payload),
+    html: renderHtml(payload, options),
+    text: renderTextLayout(renderText(payload), options),
   };
 }

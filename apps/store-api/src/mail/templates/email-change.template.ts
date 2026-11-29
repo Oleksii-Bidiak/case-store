@@ -14,7 +14,8 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
+import type { MailRenderOptions } from './mail-render-options';
 
 /** JSON-safe payload of the letter to the NEW address. */
 export interface EmailChangeConfirmMailPayload {
@@ -38,10 +39,6 @@ export interface EmailChangeNoticeMailPayload {
   revertExpiresInHuman: string;
 }
 
-function layout(inner: string): string {
-  return renderLayout(inner);
-}
-
 function button(url: string, label: string): string {
   return `    ${renderButton(url, label, { spacing: '24px 0' })}
     <p style="margin:0 0 16px;color:#475569;">
@@ -53,11 +50,15 @@ function button(url: string, label: string): string {
 const CONFIRM_SUBJECT = 'Підтвердьте нову адресу для входу';
 
 /** The letter to the NEW address: "confirm this is yours". */
-export function buildEmailChangeConfirmEmail(payload: EmailChangeConfirmMailPayload): MailTemplate {
+export function buildEmailChangeConfirmEmail(
+  payload: EmailChangeConfirmMailPayload,
+  options: MailRenderOptions = {},
+): MailTemplate {
   const url = escapeHtml(payload.confirmUrl);
   const expires = escapeHtml(payload.expiresInHuman);
 
-  const html = layout(`    <h1 style="margin:0 0 8px;font-size:22px;">${CONFIRM_SUBJECT}</h1>
+  const html = renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">${CONFIRM_SUBJECT}</h1>
     <p style="margin:0 0 16px;color:#475569;">
       У нашому магазині попросили зробити цю адресу адресою для входу в обліковий
       запис. Вона почне діяти лише після того, як ви натиснете кнопку нижче.
@@ -67,7 +68,9 @@ ${button(url, 'Підтвердити адресу')}
       Посилання дійсне ${expires}. Після підтвердження ми завершимо всі сеанси — увійдіть
       знову з новою адресою. Якщо ви нічого не змінювали, просто проігноруйте цей лист:
       без підтвердження адреса не зміниться.
-    </p>`);
+    </p>`,
+    options,
+  );
 
   const text = [
     CONFIRM_SUBJECT,
@@ -82,18 +85,22 @@ ${button(url, 'Підтвердити адресу')}
     'проігноруйте цей лист: без підтвердження адреса не зміниться.',
   ].join('\n');
 
-  return { subject: CONFIRM_SUBJECT, html, text };
+  return { subject: CONFIRM_SUBJECT, html, text: renderTextLayout(text, options) };
 }
 
 const NOTICE_SUBJECT = 'Запит на зміну адреси для входу';
 
 /** The warning to the OLD address, with the way back. */
-export function buildEmailChangeNoticeEmail(payload: EmailChangeNoticeMailPayload): MailTemplate {
+export function buildEmailChangeNoticeEmail(
+  payload: EmailChangeNoticeMailPayload,
+  options: MailRenderOptions = {},
+): MailTemplate {
   const url = escapeHtml(payload.revertUrl);
   const newEmail = escapeHtml(payload.newEmail);
   const expires = escapeHtml(payload.revertExpiresInHuman);
 
-  const html = layout(`    <h1 style="margin:0 0 8px;font-size:22px;">${NOTICE_SUBJECT}</h1>
+  const html = renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">${NOTICE_SUBJECT}</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Для вашого облікового запису попросили змінити адресу для входу на
       <strong>${newEmail}</strong>. Якщо це були ви — нічого робити не треба.
@@ -105,7 +112,9 @@ export function buildEmailChangeNoticeEmail(payload: EmailChangeNoticeMailPayloa
 ${button(url, 'Це був не я — скасувати зміну')}
     <p style="margin:16px 0 0;color:#94a3b8;font-size:13px;">
       Посилання дійсне ${expires}. Після скасування радимо змінити пароль.
-    </p>`);
+    </p>`,
+    options,
+  );
 
   const text = [
     NOTICE_SUBJECT,
@@ -121,5 +130,5 @@ ${button(url, 'Це був не я — скасувати зміну')}
     `Посилання дійсне ${payload.revertExpiresInHuman}. Після скасування радимо змінити пароль.`,
   ].join('\n');
 
-  return { subject: NOTICE_SUBJECT, html, text };
+  return { subject: NOTICE_SUBJECT, html, text: renderTextLayout(text, options) };
 }

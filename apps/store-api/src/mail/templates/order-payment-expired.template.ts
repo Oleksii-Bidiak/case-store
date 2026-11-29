@@ -15,7 +15,7 @@
 
 import type { MailTemplate } from './order-shipped.template';
 import type { MailRenderOptions } from './mail-render-options';
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
 /** Plain data object consumed by {@link buildOrderPaymentExpiredEmail}. */
 export interface OrderPaymentExpiredParams {
@@ -110,6 +110,6 @@ export function buildOrderPaymentExpiredEmail(
   return {
     subject: `Замовлення #${orderNumber(params.order.id)} скасовано: оплату не отримано`,
     html: renderHtml(params, options),
-    text: renderText(params, options),
+    text: renderTextLayout(renderText(params, options), options),
   };
 }

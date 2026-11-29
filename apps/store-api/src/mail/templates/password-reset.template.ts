@@ -8,7 +8,8 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
+import type { MailRenderOptions } from './mail-render-options';
 
 /**
  * JSON-safe payload for a password-reset email, as stored in a `NotificationOutbox` row.
@@ -24,7 +25,7 @@ export interface PasswordResetMailPayload {
   expiresInHuman: string;
 }
 
-function renderHtml(payload: PasswordResetMailPayload): string {
+function renderHtml(payload: PasswordResetMailPayload, options: MailRenderOptions): string {
   const url = escapeHtml(payload.resetUrl);
   const expires = escapeHtml(payload.expiresInHuman);
 
@@ -43,6 +44,7 @@ function renderHtml(payload: PasswordResetMailPayload): string {
       Посилання дійсне ${expires}. Якщо ви не надсилали цей запит, просто
       проігноруйте цей лист — ваш пароль залишиться незмінним.
     </p>`,
+    options,
   );
 }
 
@@ -64,10 +66,13 @@ function renderText(payload: PasswordResetMailPayload): string {
  * Build the password-reset email parts (subject, HTML, plain text) from a plain
  * payload object.
  */
-export function buildPasswordResetEmail(payload: PasswordResetMailPayload): MailTemplate {
+export function buildPasswordResetEmail(
+  payload: PasswordResetMailPayload,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
     subject: 'Скидання пароля',
-    html: renderHtml(payload),
-    text: renderText(payload),
+    html: renderHtml(payload, options),
+    text: renderTextLayout(renderText(payload), options),
   };
 }

@@ -7,7 +7,7 @@
  */
 import type { DeliveryMethod } from '@prisma/client';
 import type { MailRenderOptions } from './mail-render-options';
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
 /**
  * Snapshotted shipping address as stored on the order. Mirrors `AddressDto`:
@@ -566,6 +566,6 @@ export function buildOrderConfirmationEmail(
   return {
     subject: `Замовлення #${orderNumber(params.order.id)} підтверджено`,
     html: renderHtml(params, options),
-    text: renderText(params, options),
+    text: renderTextLayout(renderText(params, options), options),
   };
 }

@@ -1,8 +1,60 @@
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
+import { mailboxDisplayName } from './mail-render-options';
 import { buildAccountSetupEmail } from './account-setup.template';
 import { buildEmailChangeNoticeEmail } from './email-change.template';
 import { buildOrderConfirmationEmail } from './order-confirmation.template';
 import { buildOrderShippedEmail } from './order-shipped.template';
+import { buildPasswordResetEmail } from './password-reset.template';
+
+/** TASK-2649 A1: no letter used to say which shop it came from. */
+describe('shop-name header', () => {
+  it('opens the card and the text part with the shop name', () => {
+    expect(renderLayout('<p>Hi</p>', { shopName: 'CaseStore' })).toMatch(
+      /class="mail-card"[^>]*>\n<p [^>]*>CaseStore<\/p>\n<p>Hi<\/p>/,
+    );
+    expect(renderTextLayout('Hi', { shopName: 'CaseStore' })).toBe('CaseStore\n\nHi');
+  });
+
+  it('escapes the name in HTML only', () => {
+    expect(renderLayout('', { shopName: `Мар'яна & Co` })).toContain('Мар&#39;яна &amp; Co');
+    expect(renderTextLayout('', { shopName: `Мар'яна & Co` })).toBe(`Мар'яна & Co\n\n`);
+  });
+
+  it('is left out without a name', () => {
+    expect(renderLayout('<p>Hi</p>')).toMatch(/class="mail-card"[^>]*>\n<p>Hi<\/p>/);
+    expect(renderTextLayout('Hi')).toBe('Hi');
+  });
+
+  it('reaches the letters through their render options', () => {
+    const { html, text } = buildPasswordResetEmail(
+      { to: 'a@x.test', resetUrl: 'https://x.test/r', expiresInHuman: '1 годину' },
+      { shopName: 'CaseStore' },
+    );
+
+    expect(html).toContain('>CaseStore</p>');
+    expect(text.startsWith('CaseStore\n\n')).toBe(true);
+  });
+});
+
+describe('mailboxDisplayName', () => {
+  it.each([
+    ['CaseStore <no-reply@x.test>', 'CaseStore'],
+    ['"Case Store" <no-reply@x.test>', 'Case Store'],
+    ['  Магазин   <no-reply@x.test>  ', 'Магазин'],
+  ])('%p → %p', (mailbox, name) => {
+    expect(mailboxDisplayName(mailbox)).toBe(name);
+  });
+
+  it.each([
+    ['no-reply@x.test'],
+    ['<no-reply@x.test>'],
+    ['"" <no-reply@x.test>'],
+    [''],
+    [undefined],
+  ])('gives no name for %p', (mailbox) => {
+    expect(mailboxDisplayName(mailbox)).toBeUndefined();
+  });
+});
 
 /**
  * TASK-2649: the letters had never been opened in a mail client. Desktop Outlook

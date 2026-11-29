@@ -9,7 +9,7 @@ import {
   type OrderConfirmationParams,
   type OrderConfirmationMailPayload,
 } from './templates/order-confirmation.template';
-import type { MailRenderOptions } from './templates/mail-render-options';
+import { mailboxDisplayName, type MailRenderOptions } from './templates/mail-render-options';
 import {
   buildPasswordResetEmail,
   type PasswordResetMailPayload,
@@ -111,7 +111,11 @@ export class MailService {
     this.from = this.config.get<string>('MAIL_FROM');
     // Compose passes `${MAIL_REPLY_TO:-}`, so "unset" arrives as "".
     this.replyTo = this.config.get<string>('MAIL_REPLY_TO')?.trim() || undefined;
-    this.renderOptions = { canReply: this.replyTo !== undefined };
+    this.renderOptions = {
+      canReply: this.replyTo !== undefined,
+      // TASK-2649: the letters name the shop, as the sender line already does.
+      shopName: mailboxDisplayName(this.from),
+    };
   }
 
   /** Whether SMTP sending is enabled (`MAIL_ENABLED === "true"`). The outbox
@@ -177,7 +181,7 @@ export class MailService {
       return;
     }
 
-    const template = buildPasswordResetEmail(payload);
+    const template = buildPasswordResetEmail(payload, this.renderOptions);
 
     await this.send(payload.to, template);
   }
@@ -194,7 +198,7 @@ export class MailService {
       return;
     }
 
-    const template = buildAccountLockedEmail(payload);
+    const template = buildAccountLockedEmail(payload, this.renderOptions);
 
     await this.send(payload.to, template);
   }
@@ -211,7 +215,7 @@ export class MailService {
       return;
     }
 
-    const template = buildEmailVerificationEmail(payload);
+    const template = buildEmailVerificationEmail(payload, this.renderOptions);
 
     await this.send(payload.to, template);
   }
@@ -228,7 +232,7 @@ export class MailService {
       return;
     }
 
-    const template = buildAccountSetupEmail(payload);
+    const template = buildAccountSetupEmail(payload, this.renderOptions);
 
     await this.send(payload.to, template);
   }
@@ -243,7 +247,7 @@ export class MailService {
       return;
     }
 
-    const template = buildEmailChangeConfirmEmail(payload);
+    const template = buildEmailChangeConfirmEmail(payload, this.renderOptions);
 
     await this.send(payload.to, template);
   }
@@ -258,7 +262,7 @@ export class MailService {
       return;
     }
 
-    const template = buildEmailChangeNoticeEmail(payload);
+    const template = buildEmailChangeNoticeEmail(payload, this.renderOptions);
 
     await this.send(payload.to, template);
   }

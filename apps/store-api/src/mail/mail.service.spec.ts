@@ -351,4 +351,13 @@ describe('MailService — Reply-To (TASK-2647)', () => {
       expect(without.text).not.toContain(REPLY_PHRASE);
     },
   );
+
+  // TASK-2649 A1: the header carries the display name of MAIL_FROM.
+  it.each(senders)('%s: opens with the shop name from MAIL_FROM', async (_name, _asks, send) => {
+    await send(service());
+
+    const [message] = sendMail.mock.calls[0];
+    expect(message.html).toContain('>CaseStore</p>');
+    expect(message.text.startsWith('CaseStore\n\n')).toBe(true);
+  });
 });

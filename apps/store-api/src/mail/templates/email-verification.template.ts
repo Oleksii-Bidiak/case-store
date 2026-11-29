@@ -6,7 +6,8 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
+import type { MailRenderOptions } from './mail-render-options';
 
 /**
  * JSON-safe payload for a verification email, as stored in a `NotificationOutbox` row.
@@ -25,7 +26,7 @@ export interface EmailVerificationMailPayload {
   expiresInHuman: string;
 }
 
-function renderHtml(payload: EmailVerificationMailPayload): string {
+function renderHtml(payload: EmailVerificationMailPayload, options: MailRenderOptions): string {
   const url = escapeHtml(payload.verifyUrl);
   const expires = escapeHtml(payload.expiresInHuman);
 
@@ -44,6 +45,7 @@ function renderHtml(payload: EmailVerificationMailPayload): string {
       Посилання дійсне ${expires}. Якщо ви не створювали обліковий запис у нашому
       магазині, просто проігноруйте цей лист.
     </p>`,
+    options,
   );
 }
 
@@ -62,10 +64,13 @@ function renderText(payload: EmailVerificationMailPayload): string {
 }
 
 /** Build the verification email parts (subject, HTML, plain text). */
-export function buildEmailVerificationEmail(payload: EmailVerificationMailPayload): MailTemplate {
+export function buildEmailVerificationEmail(
+  payload: EmailVerificationMailPayload,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
     subject: 'Підтвердьте вашу пошту',
-    html: renderHtml(payload),
-    text: renderText(payload),
+    html: renderHtml(payload, options),
+    text: renderTextLayout(renderText(payload), options),
   };
 }

@@ -11,4 +11,21 @@ export interface MailRenderOptions {
    * lost — the builders leave that sentence out unless this is true.
    */
   canReply?: boolean;
+  /**
+   * The shop's name for the letter's header (TASK-2649) — the display name of
+   * `MAIL_FROM`, the one place a deployment already names its shop to mail
+   * clients. Absent → no header.
+   */
+  shopName?: string;
+}
+
+/**
+ * The display name of an RFC 5322 mailbox: `"CaseStore <no-reply@x>"` →
+ * `CaseStore`, `CaseStore <no-reply@x>` → `CaseStore`. A bare address, an empty
+ * name or no value at all → `undefined`.
+ */
+export function mailboxDisplayName(mailbox: string | undefined): string | undefined {
+  const match = /^\s*(.*?)\s*<[^<>]*>\s*$/.exec(mailbox ?? '');
+  const name = match?.[1].replace(/^"(.*)"$/, '$1').trim();
+  return name || undefined;
 }

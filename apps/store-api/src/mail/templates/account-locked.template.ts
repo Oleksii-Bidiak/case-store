@@ -14,7 +14,8 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
-import { escapeHtml, renderButton, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
+import type { MailRenderOptions } from './mail-render-options';
 
 /**
  * JSON-safe payload for an account-locked notice, as stored in a `NotificationOutbox`
@@ -28,7 +29,7 @@ export interface AccountLockedMailPayload {
   supportUrl: string;
 }
 
-function renderHtml(payload: AccountLockedMailPayload): string {
+function renderHtml(payload: AccountLockedMailPayload, options: MailRenderOptions): string {
   const url = escapeHtml(payload.supportUrl);
 
   return renderLayout(
@@ -50,6 +51,7 @@ function renderHtml(payload: AccountLockedMailPayload): string {
       Якщо цю спробу входу робили не ви — ваш пароль може бути відомий стороннім особам.
       Не використовуйте його на інших сайтах і повідомте підтримку.
     </p>`,
+    options,
   );
 }
 
@@ -73,10 +75,13 @@ function renderText(payload: AccountLockedMailPayload): string {
  * Build the account-locked notice email parts (subject, HTML, plain text) from a
  * plain payload object.
  */
-export function buildAccountLockedEmail(payload: AccountLockedMailPayload): MailTemplate {
+export function buildAccountLockedEmail(
+  payload: AccountLockedMailPayload,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
     subject: 'Вхід до облікового запису недоступний',
-    html: renderHtml(payload),
-    text: renderText(payload),
+    html: renderHtml(payload, options),
+    text: renderTextLayout(renderText(payload), options),
   };
 }
