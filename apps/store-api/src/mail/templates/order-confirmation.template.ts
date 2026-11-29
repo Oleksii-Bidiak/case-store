@@ -7,7 +7,7 @@
  */
 import type { DeliveryMethod } from '@prisma/client';
 import type { MailRenderOptions } from './mail-render-options';
-import { escapeHtml, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout } from './mail-layout';
 
 /**
  * Snapshotted shipping address as stored on the order. Mirrors `AddressDto`:
@@ -403,9 +403,7 @@ function renderStatusLinkHtml(orderStatusUrl?: string, orderLookupUrl?: string):
   const keepNote = orderLookupUrl
     ? 'Збережіть цей лист — за посиланням замовлення відкривається одразу, без номера й телефону.'
     : 'Збережіть цей лист — це єдиний спосіб відкрити ваше замовлення без реєстрації.';
-  return `<p style="margin:24px 0 0;text-align:center;">
-  <a href="${href}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Переглянути статус замовлення</a>
-</p>
+  return `${renderButton(href, 'Переглянути статус замовлення', { spacing: '24px 0 0', align: 'center' })}
 <p style="margin:12px 0 0;color:#94a3b8;font-size:13px;text-align:center;">
   ${keepNote}
 </p>`;

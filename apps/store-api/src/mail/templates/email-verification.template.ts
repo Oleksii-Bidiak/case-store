@@ -6,7 +6,7 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
-import { escapeHtml, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout } from './mail-layout';
 
 /**
  * JSON-safe payload for a verification email, as stored in a `NotificationOutbox` row.
@@ -35,11 +35,7 @@ function renderHtml(payload: EmailVerificationMailPayload): string {
       Щоб ми могли надсилати вам статуси замовлень і відновлення пароля,
       підтвердьте, будь ласка, що ця адреса ваша.
     </p>
-    <p style="margin:24px 0;">
-      <a href="${url}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;">
-        Підтвердити пошту
-      </a>
-    </p>
+    ${renderButton(url, 'Підтвердити пошту', { spacing: '24px 0' })}
     <p style="margin:0 0 16px;color:#475569;">
       Або скопіюйте це посилання у браузер:<br />
       <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>

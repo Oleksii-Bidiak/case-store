@@ -8,7 +8,7 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
-import { escapeHtml, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout } from './mail-layout';
 
 /**
  * JSON-safe payload for a password-reset email, as stored in a `NotificationOutbox` row.
@@ -34,11 +34,7 @@ function renderHtml(payload: PasswordResetMailPayload): string {
       Ми отримали запит на скидання пароля для вашого облікового запису. Натисніть
       кнопку нижче, щоб установити новий пароль.
     </p>
-    <p style="margin:24px 0;">
-      <a href="${url}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;">
-        Скинути пароль
-      </a>
-    </p>
+    ${renderButton(url, 'Скинути пароль', { spacing: '24px 0' })}
     <p style="margin:0 0 16px;color:#475569;">
       Або скопіюйте це посилання у браузер:<br />
       <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>

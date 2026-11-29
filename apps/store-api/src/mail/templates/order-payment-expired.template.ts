@@ -15,7 +15,7 @@
 
 import type { MailTemplate } from './order-shipped.template';
 import type { MailRenderOptions } from './mail-render-options';
-import { escapeHtml, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout } from './mail-layout';
 
 /** Plain data object consumed by {@link buildOrderPaymentExpiredEmail}. */
 export interface OrderPaymentExpiredParams {
@@ -67,9 +67,7 @@ function renderHtml(params: OrderPaymentExpiredParams, options: MailRenderOption
     : '';
   const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
   const button = params.reorderUrl
-    ? `<p style="margin:24px 0 0;">
-  <a href="${escapeHtml(params.reorderUrl)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Оформити знову</a>
-</p>`
+    ? `${renderButton(escapeHtml(params.reorderUrl), 'Оформити знову', { spacing: '24px 0 0' })}`
     : '';
 
   return renderLayout(

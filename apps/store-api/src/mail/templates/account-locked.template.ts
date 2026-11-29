@@ -14,7 +14,7 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
-import { escapeHtml, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout } from './mail-layout';
 
 /**
  * JSON-safe payload for an account-locked notice, as stored in a `NotificationOutbox`
@@ -41,11 +41,7 @@ function renderHtml(payload: AccountLockedMailPayload): string {
       Щоб зʼясувати причину та відновити доступ, звертайтеся до нашої підтримки — ми
       допоможемо.
     </p>
-    <p style="margin:24px 0;">
-      <a href="${url}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;">
-        Звʼязатися з підтримкою
-      </a>
-    </p>
+    ${renderButton(url, 'Звʼязатися з підтримкою', { spacing: '24px 0' })}
     <p style="margin:0 0 16px;color:#475569;">
       Або скопіюйте це посилання у браузер:<br />
       <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>

@@ -19,7 +19,7 @@
  */
 
 import type { MailRenderOptions } from './mail-render-options';
-import { escapeHtml, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout } from './mail-layout';
 
 /** The rendered email parts handed to the transport. */
 export interface MailTemplate {
@@ -94,9 +94,7 @@ function renderTrackingHtml(trackingNumber?: string | null): string {
 </p>`;
   if (!url) return number;
   return `${number}
-<p style="margin:16px 0 0;">
-  <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Відстежити посилку</a>
-</p>`;
+${renderButton(escapeHtml(url), 'Відстежити посилку', { spacing: '16px 0 0' })}`;
 }
 
 function renderStatusLinkHtml(orderStatusUrl?: string): string {

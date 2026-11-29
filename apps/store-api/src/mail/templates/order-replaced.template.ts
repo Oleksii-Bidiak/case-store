@@ -12,7 +12,7 @@
 
 import type { MailTemplate } from './order-shipped.template';
 import type { MailRenderOptions } from './mail-render-options';
-import { escapeHtml, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout } from './mail-layout';
 
 /** Plain data object consumed by {@link buildOrderReplacedEmail}. */
 export interface OrderReplacedParams {
@@ -57,9 +57,7 @@ function renderHtml(params: OrderReplacedParams, options: MailRenderOptions): st
     ? `${escapeHtml(params.customerName)}, ваше замовлення замінено`
     : 'Ваше замовлення замінено';
   const button = params.orderStatusUrl
-    ? `<p style="margin:24px 0 0;">
-  <a href="${escapeHtml(params.orderStatusUrl)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Переглянути нове замовлення</a>
-</p>`
+    ? `${renderButton(escapeHtml(params.orderStatusUrl), 'Переглянути нове замовлення', { spacing: '24px 0 0' })}`
     : '';
 
   return renderLayout(

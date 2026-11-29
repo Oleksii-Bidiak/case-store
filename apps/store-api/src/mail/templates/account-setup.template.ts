@@ -11,7 +11,7 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
-import { escapeHtml, renderLayout } from './mail-layout';
+import { escapeHtml, renderButton, renderLayout } from './mail-layout';
 
 /**
  * JSON-safe payload for the setup letter, as stored in a `NotificationOutbox` row.
@@ -38,11 +38,7 @@ function renderHtml(payload: AccountSetupMailPayload): string {
       Під час оформлення замовлення ми створили для вас акаунт на цю пошту.
       Задайте пароль, щоб надалі входити з будь-якого пристрою.
     </p>
-    <p style="margin:24px 0;">
-      <a href="${url}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;">
-        Задати пароль
-      </a>
-    </p>
+    ${renderButton(url, 'Задати пароль', { spacing: '24px 0' })}
     <p style="margin:0 0 16px;color:#475569;">
       Перехід за посиланням заодно підтвердить, що ця пошта ваша, — і ми додамо
       до акаунта ваші попередні замовлення без реєстрації.
