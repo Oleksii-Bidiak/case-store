@@ -187,7 +187,7 @@ S/M тут, за зразком SR1/MR1, з місцем у «Порядку» (
 обіцянку «дайте відповідь на цей лист». Чіпає лише `apps/store-api/src/mail` і доки пошти — паралельно з будь-якою хвилею.
 
 ```
-Створи worktree fix-2647-mail-reply-to і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2647-mail-reply-to -b worktree-fix-2647-mail-reply-to develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2647 і 2649 у BACKLOG.md, apps/store-api/src/mail/mail.service.ts, усі шаблони в apps/store-api/src/mail/templates, docs/deploy/02-domain-dns.md §5 і docs/deploy/04a-env-matrix.md (розділ пошти). Спершу перегляд: напиши в scratchpad (не в репозиторій) скрипт, який викликає кожен із 9 шаблонів з реалістичними даними — замовлення з трьома товарами, промокодом і доставкою Новою Поштою; самовивіз; довга назва товару; ім'я з апострофом — і зберігає HTML і текстову версію кожного листа окремими файлами в scratchpad. Дай мені повні шляхи до файлів — я відкрию їх у браузері. Разом із файлами — твій список: чого бракує (назва магазину, футер з контактами, текстова версія), що поїде в Outlook і на телефоні шириною 360 px, де лист обіцяє те, чого код не робить. Чекай мого перегляду й рішення по кожному пункту.
 
@@ -199,7 +199,7 @@ S/M тут, за зразком SR1/MR1, з місцем у «Порядку» (
 ### SK1 — тексти вітрини (TASK-2646; після SL1; будь-коли після MP2, до останнього D перед staging)
 
 ```
-Створи worktree fix-2646-storefront-copy і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2646-storefront-copy -b worktree-fix-2646-storefront-copy develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2646 і TASK-283 у BACKLOG.md. Агентом general-purpose на моделі sonnet (лише читання) пройди тексти вітрини: apps/store-client/src/shared/config/dictionary.ts, шаблони листів apps/store-api/src/mail/templates, порожні стани, сторінки 404 і помилок, тексти чекауту й кабінету. Знахідки згрупуй: (1) помилки й русизми; (2) одне поняття різними словами; (3) канцелярит і задовгі фрази; (4) текст обіцяє те, чого код не робить — звір із кодом. Для кожної: було → пропоную → де. Описи товарів, контентні сторінки й банери не чіпай — їх пише замовник. Показуй список по групі за раз і чекай мого рішення по кожній знахідці.
 
@@ -273,7 +273,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SF
 
 ```
-Створи worktree fix-1987-qa-fixes і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-1987-qa-fixes -b worktree-fix-1987-qa-fixes develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у BACKLOG.md секцію «Цикл 3», підсекцію «F» — рядки TASK-1987…2002 без позначки post-release — і наявні рядки, які вона перелічує: TASK-1032, 1639, 1628, 1677, 1661, 1670, 546, 565, 1641, 609. Для кожної задачі — відповідний запис у docs/reviews/2026-08-27-demo-run.md (блок 2026-10-26…28). Спершу відтвори по коду кожен дефект і назви корінь (файл:рядок); для TASK-1988 (логотип падає на заглушку) — знайди, чому ревалідація банерів і груп товарів скидає логотип, а не лише де стоїть заглушка. Склади план за кластерами: F-вітрина-навігація (1991, 1992, 1996, 1995), F-чекаут і гість (1997, 1998, 1999, 1661), F-бренд і контент (1988, 546, 1639, 1628, 1677, 2000, 2001 — лише аудит і список для обговорення, без правки), F-адмінка-форми (1989, 1990, 1993, 1994, 2002), F-доставка і каталог (1987, 1032). Порядок: спершу [🔴 кандидат] — 1987, 1988, 1989. Для кожного кластера випиши файли й перевір, що кластери не перетинаються. Покажи план, чекай схвалення.
 
@@ -293,7 +293,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SR1
 
 ```
-Створи worktree feature-1961-returns і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-1961-returns -b worktree-feature-1961-returns develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у docs/plans/178-brainstorms.md «Рішення (B-12)» (сценарії повернення) — якщо розділу немає, зупинись і скажи мені: SR1 іде лише після B-12. Прочитай підсекцію «R1» секції «Цикл 3» у BACKLOG.md (TASK-1961…1966 і рядки, додані B-12), docs/reviews/2026-10-admin-audit.md (розділ «Повернення» і «Знахідки з ручного QA»), docs/user-stories.md (П4.3–П4.5, E-12) і модуль apps/store-api/src/returns. Склади план за кластерами: R1-API (причина рішення, обов'язкова при відмові; дати; автор заявки; дія «Оформити повернення» з позиціями — окремий ендпоінт, а не побічний ефект статусу замовлення), R1-адмінка (/returns/id, картка замовлення, діалог «Оформити повернення», мапер помилок TASK-1966), R1-вітрина (історія заяв у кабінеті й на confirmation, бейдж-підсумок, діалог заяви TASK-1964, гостьова сторінка TASK-1965). Для міграції — бекфіл наявних заяв (причина для вже відхилених — порожня з позначкою «до B-12»), підрахунок рядків до й після. Покажи план, чекай схвалення.
 
@@ -313,7 +313,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SR2
 
 ```
-Створи worktree feature-1967-payment-control і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-1967-payment-control -b worktree-feature-1967-payment-control develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай «Рішення (B-12)» у docs/plans/178-brainstorms.md (сценарії оплати) — якщо розділу немає, зупинись і скажи мені. Прочитай підсекцію «R2» секції «Цикл 3» у BACKLOG.md (TASK-1967…1970 і рядки, додані B-12) і наявні рядки TASK-1807, 951, 1500, 620; docs/payments-liqpay.md повністю; у docs/reviews/2026-10-admin-audit.md записи AD-ORD-61 і AD-RET-17. Спершу намалюй мені поточну машину станів оплати й замовлення (усі переходи, хто їх робить: оператор, вебхук LiqPay, заявка повернення, планувальник) і де кожен перехід викликається в адмінці — це база для «одного місця». Склади план: P-API (один журнал повернених грошей замість двох — TASK-951; гроші за заявкою рухають статус оплати; часткове повернення лише з сумою й причиною; «Повернення коштів» лише для оплачених і шлях назад зі слідом у журналі), P-адмінка (одне місце керування оплатою зі сценаріями B-12; текст післяплати за способом доставки TASK-1807; «Борг» і «з N ₴» за реальною ситуацією; шапка «Скасовано · кошти повернено»). Для міграції — бекфіл наявних рефандів з підрахунком рядків і звіркою сум до й після. Покажи план, чекай схвалення.
 
@@ -333,7 +333,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SR3
 
 ```
-Створи worktree feature-1972-operator-orders і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-1972-operator-orders -b worktree-feature-1972-operator-orders develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай «Рішення (B-12)» у docs/plans/178-brainstorms.md (сценарії замовлення, «Створити копію», «Доставлено ≠ забрав») — якщо розділу немає, зупинись і скажи мені. Прочитай підсекцію «R3» секції «Цикл 3» у BACKLOG.md (TASK-1972…1979 без позначки post-release і рядки, додані B-12) і наявні рядки TASK-1019, 1808, 1806, 1020, 341, 786; у docs/reviews/2026-10-admin-audit.md розділ «Замовлення» і записи AD-ORD-39/63/67/86. Для TASK-1972 спершу відтвори конфлікт двох операторів тестом (дві версії, 409, повторне «Зберегти») і поясни мені, чому «Оновити» в тості нічого не робить. Склади план за кластерами: O-конфлікт (1972: свіжа версія поруч із чернеткою, повторне збереження лише після перегляду), O-телефонне замовлення (1973 разом з 1019, 1808: deliveryMethod у DTO, вибір способу у формі, зміна способу в наявному, ручна вартість «Іншої доставки»), O-картка (1974, 1975, 1977, 1979), O-пошук і підказки (1976, 1978). Для кожного кластера випиши файли й перевір, що кластери не перетинаються. Покажи план, чекай схвалення.
 
@@ -353,7 +353,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SR5
 
 ```
-Створи worktree feature-2010-checkout-signup і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2010-checkout-signup -b worktree-feature-2010-checkout-signup develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у docs/plans/178-brainstorms.md «Рішення (B-12)», тема 2 (реєстрація покупця і промокод для гостя), і «Рішення (B-13)» (сценарії чекауту) — якщо будь-якого з розділів немає, зупинись і скажи мені. Прочитай підсекцію «R5» секції «Цикл 3» у BACKLOG.md (TASK-2010 і рядки, додані B-12), рядки TASK-485, 402, 731, 1999, docs/user-stories.md (персони гість і покупець), модулі apps/store-api/src/auth і apps/store-api/src/order, у вітрині — чекаут і гостьову сторінку замовлення. Правило власника 2026-10-29: промокод — лише для акаунтів; реєстрація має стати настільки легкою, щоб це правило не відлякувало. Спершу намалюй мені поточні шляхи: /register, вхід через Google, гостьове замовлення, перенесення гостьових замовлень після підтвердження пошти — і де в кожному з них покупець може застосувати промокод. Склади план: S5-API (акаунт створюється в межах оформлення замовлення; що з неперевіреною поштою; той самий ліміт промокоду на акаунт; існуюча пошта — вхід, а не другий акаунт; rate limit), S5-вітрина (чекаут: «створити акаунт» без окремої сторінки, промокод для гостя показує шлях до акаунта замість відмови, гостьова сторінка після оформлення). Покажи план, чекай схвалення.
 
@@ -373,7 +373,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SR4
 
 ```
-Створи worktree fix-1984-forms-audit і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-1984-forms-audit -b worktree-fix-1984-forms-audit develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай підсекцію «R4» секції «Цикл 3» у BACKLOG.md (TASK-1984, 1985, 2398 — `/orders/new` з однослівним іменем, галочка «Одержувач — той самий клієнт» і дублювання полів, а також автозаповнення, дописане в TASK-1984) і наявні рядки TASK-407, 744, 794, 402; docs/conventions/forms.md повністю; запис SF-ACC-36 у docs/reviews/2026-08-27-demo-run.md. Спершу аудит (лише читання): агентами Explore по групах (вітрина: чекаут, кабінет, auth, звернення, повернення; адмінка: замовлення, товари, налаштування, персонал, контент) збери таблицю всіх форм — файл схеми zod · відповідний DTO class-validator · поля телефону, пошти, сум, дат · чи правила збігаються клієнт ↔ сервер · де помилка показується (під полем / тост) · маска. Покажи мені таблицю і проєкт розділу стандарту для docs/conventions/forms.md (спільний валідатор і маска телефону UA в shared обох застосунків, той самий регулярний вираз, що в DTO; помилки сервера мапляться на поля; тост — лише для помилок без поля). Чекай схвалення.
 
@@ -398,7 +398,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SQ1 — виліт сесії і перевірка бекапу (TASK-2405, 2380)
 
 ```
-Створи worktree fix-2405-session-refresh і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2405-session-refresh -b worktree-fix-2405-session-refresh develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2405 і TASK-2380, скіл auth-security, apps/store-api/src/auth/auth.service.ts (ротація refresh і «Token reuse detected»), refreshSession в apps/store-admin/src/shared/api/instance.ts і його відповідник у вітрині, scripts/backup.sh і docs/deploy/08-backup-restore.md. Спершу відтвори виліт тестом: дві вкладки з одним refresh-cookie одночасно викликають POST /api/auth/refresh після закінчення access-токена — друга отримує 401 «Token reuse detected» і закриваються всі сесії (на стенді підтверджено логами 2026-11-09). Запропонуй рішення й поясни мені компроміс безпеки: координація вкладок (navigator.locks або BroadcastChannel) в адмінці й вітрині та/або короткий одноразовий grace-період на API, у який повторне подання щойно ротованого токена отримує ту саму нову пару, а пізніший повтор, як і раніше, закриває всі сесії. Для TASK-2380 — що саме ламає перевірку дампу і як перевіряти бекап без stdin. Покажи план, чекай схвалення.
 
@@ -416,7 +416,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SQ2 — каталог і пристрої (TASK-2421, 2410, 2414, 1959)
 
 ```
-Створи worktree feature-2421-device-catalog і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2421-device-catalog -b worktree-feature-2421-device-catalog develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2421, 2410, 2414, 1959 (і для контексту 2077, 2074, 2076, 2196), чеки SF-CAT-80, 96…107 і SF-HOME-35…37, 59…61 у docs/qa-recheck.md, apps/store-client/src/entities/my-devices, features/device-fit, widgets/product-list/ui/product-list-view.tsx (applyFilters, setView), скрипт теми до першого малювання в apps/store-client/src/app/layout.tsx і злиття гостьового стану apps/store-api/src/auth/guest-state-merge.service.ts. Склади план за кластерами: P-перше малювання (2421 — каталог зі збереженим пристроєм не показує нефільтрований список; 2410 — порожній слот мітки сумісності без пристрою і зайвий відступ однорядкової мітки; обидва — прапорець пристрою на <html> до першого малювання, як у теми, без персоналізації кешованого HTML, SF-CAT-87), P-фільтри (2414 — після кліку на фільтр прокрутка лишається на місці, а якщо блок фільтра пішов з екрана, мʼяко доводимо до початку цього блоку), P-акаунт (1959 — «Мої пристрої» за логікою кошика й обраного: гість у localStorage, при реєстрації чи вході — перенос в акаунт, залогінений читає й пише з бази разом із підписами, активним пристроєм і налаштуваннями каталогу; модель Prisma, API, злиття, вітрина). Для кожного кластера випиши файли й перевір, що вони не перетинаються. Покажи план, чекай схвалення.
 
@@ -434,7 +434,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SQ3 — статуси замовлення і «Створити копію» (TASK-2052, 2048; після MR4)
 
 ```
-Створи worktree feature-2052-order-statuses і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2052-order-statuses -b worktree-feature-2052-order-statuses develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2052, 1883, 2048 і рішення B-12 (теми 6 і 7) у docs/plans/178-brainstorms.md — якщо розділу немає, зупинись і скажи мені. Знайди, де показується статус замовлення: адмінка (список, картка, фільтри, меню статусу), кабінет, гостьова сторінка, листи. Склади план за кластерами: S-назви (2052 — без нового значення enum: для самовивозу SHIPPED показується «Готово до видачі», DELIVERED скрізь — «Отримано покупцем», в усіх знайдених місцях, листи теж), S-копія (2048 — «Створити копію» на картці замовлення веде в /orders/new з передзаповненими покупцем, доставкою й позиціями за поточними цінами; кнопка є і на скасованому, і поруч із помилкою вичерпаного промокоду). Перевір, що кластери не перетинаються. Покажи план, чекай схвалення.
 
@@ -452,7 +452,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SQ4 — звіт «Рух коштів» (TASK-2395; після MR4)
 
 ```
-Створи worktree feature-2395-money-report і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2395-money-report -b worktree-feature-2395-money-report develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у BACKLOG.md рядок TASK-2395, журнал грошей R2 (order_money_entries, apps/store-api/src/order/order-money.*), модуль звітів apps/store-api/src/analytics (sales.repository.ts, sales-base.ts) і чеки AD-ANL у docs/qa-recheck.md. Зміст звіту вирішує власник: спершу постав мені питання по одному (які суми й розрізи потрібні бухгалтерії: надходження за способами, повернення, переплати й борги, період, експорт), з рекомендацією до кожного, і лише після відповідей склади план (API звіту з журналу, сторінка в «Звітах», експорт CSV). Окремо покажи, де поточні звіти продажів розходяться з журналом грошей. Покажи план, чекай схвалення.
 
@@ -470,7 +470,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SQ5 — медіатека (TASK-1029, 1730, 1731, 1746, 2041, 2042; після MR4)
 
 ```
-Створи worktree feature-1730-media-library і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-1730-media-library -b worktree-feature-1730-media-library develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-1029, 1730, 1731, 1746, 2041, 2042 і плани, на які вони посилаються, модуль медіа в apps/store-api/src і розділ медіатеки в адмінці, чеки AD-CNT про медіатеку в docs/qa-recheck.md. Склади план за кластерами: M-API (1730 — фільтри «не використовується» / «без опису» і лічильники, 1731 — оригінальна назва файлу й пошук за нею, з міграцією), M-адмінка (1746 — aria-label плитки, 2041 — логотип через медіатеку, 2042 — завантаження редактором без media:write), M-сід (1029 — фото каталогу в медіатеці; лише для нових сідів, на стенді й проді базу не пересівають). Перевір, що кластери не перетинаються. Покажи план, чекай схвалення.
 
@@ -495,7 +495,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SA1 — подвійне замовлення і таймаути (TASK-2521, 2523)
 
 ```
-Створи worktree fix-2521-order-once і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2521-order-once -b worktree-fix-2521-order-once develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2521 і TASK-2523, у docs/reviews/2026-11-18-project-audit.md блокери 2 і 4, скіл tdd, створення замовлення з кошика в apps/store-api/src/order/order.service.ts і транзакцію в order.repository.ts (читання кошика до транзакції, cartItem.deleteMany без перевірки кількості), apps/store-api/src/delivery/nova-poshta.client.ts, apps/store-api/src/payment/adapters/liqpay/liqpay.adapter.ts, apps/store-api/src/mail/mail.service.ts і воркер outbox. Для TASK-2521 спершу відтвори дефект тестом на справжній базі (npm run test:int): два одночасні запити створення замовлення з одного кошика дають два замовлення. Запропонуй рішення й поясни мені компроміс: блокування рядка кошика в транзакції (SELECT … FOR UPDATE) проти перевірки, що очищення справді видалило рядки, з відкатом і 409; що бачить покупець при другому запиті (те саме замовлення чи помилка) і як це узгоджується з наявним захистом залишку й ліміту промокоду. Для TASK-2523 — таблиця «виклик → таймаут зараз → пропоную → що станеться при спрацюванні» для кожного зовнішнього виклику API (не лише трьох названих: знайди всі fetch і транспорти). Покажи план, чекай схвалення.
 
@@ -513,7 +513,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SA2 — вразливі залежності (TASK-2522)
 
 ```
-Створи worktree chore-2522-deps і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/chore-2522-deps -b worktree-chore-2522-deps develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у BACKLOG.md рядок TASK-2522 і блокер 3 у docs/reviews/2026-11-18-project-audit.md, apps/store-client/AGENTS.md (про документацію Next у node_modules) і docs/dev-traps.md. Запусти npm audit --omit=dev --json і склади таблицю для критичних і високих: пакет · хто його тягне (прямий чи транзитивний, npm ls) · у якому застосунку · виправлена версія · це патч, мінор чи мажор · чи досяжна вразливість у нашій конфігурації (одне речення з посиланням на опис). Помірні — одним рядком із кількістю. Згрупуй оновлення в кроки від найбезпечнішого: патчі й мінори → next і @sentry/nextjs (прочитай нотатки про зміни між нашою і цільовою версією) → мажори, якщо без них критичне не закрити. Для кожного мажору — що ламається і чи варто його робити до релізу. Покажи таблицю й план, чекай схвалення.
 
@@ -531,7 +531,7 @@ Code пише через MCP claude-design (перед першим записо
 ### SA3 — бандли вітрини (TASK-2524; після MA2)
 
 ```
-Створи worktree perf-2524-storefront-bundles і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/perf-2524-storefront-bundles -b worktree-perf-2524-storefront-bundles develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай у BACKLOG.md рядок TASK-2524, частину 3 у docs/reviews/2026-11-18-project-audit.md, скіли nextjs-app-router і observability, apps/store-client/AGENTS.md, apps/store-client/src/app/layout.tsx і providers.tsx, шапку з міні-кошиком, пошуком і пікером пристрою, конфіги Sentry вітрини і next.config.ts. Спершу виміряй: npm run build -w apps/store-client і скрипт, що для /, /login, /cart, /checkout, /categories і сторінки товару рахує JavaScript у gzip за тегами script у зібраному HTML (поклади його в scripts/ як bundle-size з порогом із TASK-2524 і ненульовим кодом виходу при перевищенні). Потім знайди причину: які модулі потрапляють у спільні файли і хто їх імпортує — аналізатор бандла, якщо він працює з нашою версією Next, інакше пошук по вмісту файлів і по ланцюжках імпортів від layout і providers (бочкові index.ts у shared, widgets і features; словник; zod-схеми чекауту; Sentry Replay; devtools React Query). Покажи мені таблицю «що важить → чому вантажиться всюди → як прибрати → скільки зекономить» і план за кроками від найдешевшого; для кожного кроку — ризик (блимання, зсув розмітки, SEO першого HTML, ISR). Чекай схвалення.
 
@@ -570,7 +570,7 @@ worktree додає «Вести мене» — закріплену панел�
 ### SO1 — сценарії в довідці і запобіжник (TASK-2526, 2527; після B-14, MA2 і MN3)
 
 ```
-Створи worktree feature-2526-admin-scenarios і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2526-admin-scenarios -b worktree-feature-2526-admin-scenarios develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай «Рішення (B-14)» у docs/plans/178-brainstorms.md — якщо розділу немає, зупинись і скажи мені: SO1 іде лише після B-14. Кроки, позначені там «звірити в SO1», перепиши за кодом після хвилі N, а не за текстом рішень. Прочитай рядки TASK-2526, 2527, 2570, 2404 у BACKLOG.md, скіли fsd-component і frontend-testing, apps/store-admin/src/widgets/admin-shell (help-content.ts, section-help-sheet.tsx, admin-header.tsx і їхні тести), наявні e2e адмінки в e2e/ (як вони входять, сідять дані й на яку базу дивляться) і playwright-конфіг. Склади план: (1) модель сценарію — тип і місце файлів за FSD так, щоб опис лежав поруч із фічею, а оболонка збирала їх без імпортів угору; кожен крок: маршрут, назва елемента через ключ словника (не рядком), що має статись, необов'язкове право; модель має витримати закріплення сценарію з SO1b (TASK-2570) — поточний крок визначається за маршрутом; (2) вкладка «Сценарії» в «Довідці розділу»: сценарії, що проходять через поточний екран, першими, далі всі; крок веде на свій екран; клавіатура й скрінрідер; співробітник без права на крок бачить це словами («потрібне право … — попросіть власника»); власник і адмін бачать однаково; довідка нічого не відкриває сама; (3) запобіжник: один Playwright-файл, що читає ті самі описи й для кожного сценарію з B-14 проходить кроки на сіді (екран відкрився, названий елемент існує і доступний, результат кроку настав), плюс jest-перевірка «маршрут існує, ключ словника існує»; порахуй час прогону й скажи мені, якщо він понад 3 хвилини. Покажи план, чекай схвалення.
 
@@ -596,7 +596,7 @@ worktree додає «Вести мене» — закріплену панел�
 ### SO2 — список «Запуск магазину» на дашборді (TASK-2528; після MO1)
 
 ```
-Створи worktree feature-2528-launch-checklist і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2528-launch-checklist -b worktree-feature-2528-launch-checklist develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай «Рішення (B-14)» у docs/plans/178-brainstorms.md (кроки списку) і рядок TASK-2528 у BACKLOG.md — якщо B-14 зняв із нього [🔴 запуск], зупинись і скажи мені. Прочитай скіли nestjs-module, api-contract і fsd-component, модуль дашборда в apps/store-api і його віджети в apps/store-admin, описи сценаріїв із SO1 і те, як дашборд ховає блоки без прав. Склади план: S-API — один ендпоінт стану запуску для власника й адміна: вісім кроків із «Рішення (B-14)», кожен «виконано / ні» з реальних даних (контакти відмінні від значень сіду; назва магазину й логотип; юридичні сторінки опубліковані й без заглушок «[…]» — детектор store-client/src/widgets/info-support/model/unfilled-placeholders.ts перенести або повторити на сервері; хоч один увімкнений спосіб доставки, а для самовивозу — активна точка; видима категорія; опублікований товар із фото й залишком; хоч одне замовлення; другий співробітник); оплата — не крок, а рядок-примітка «при отриманні — завжди, картку підключає розробник», без нових таблиць, крім прапорця «сховати список» у наявних налаштуваннях; запити — лічильники, без вибірки рядків; S-адмінка — блок на дашборді: кроки з посиланням на екран і на сценарій із SO1, прогрес, «Сховати» (один на магазин) з поверненням через «Довідку розділу» дашборда, сам зникає, коли все виконано; нічого не відкривається саме; §21 docs/admin-guide.md — вказівка на список. Для кожного кроку випиши запит, яким він перевіряється, і покажи мені — я підтверджую, що саме це означає «виконано». Покажи план, чекай схвалення.
 
@@ -636,7 +636,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SP1 — вітрина: каталог з пристроєм і прев'ю (TASK-2564, 2536, 2558)
 
 ```
-Створи worktree fix-2564-storefront-first-paint і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2564-storefront-first-paint -b worktree-fix-2564-storefront-first-paint develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2564, 2536, 2558 і 2421 у BACKLOG.md і записи про ці чеки в docs/reviews/2026-08-27-demo-run.md (🐞 за 2026-11-23…24), скіли nextjs-app-router, fsd-component і frontend-testing, git log --grep=2421 (що саме зробив попередній фікс і чому його не вистачило), widgets/product-list і сторінки `/categories/[slug]` та `/products` у apps/store-client, сховище пристроїв покупця, widgets/product-detail/ui/product-detail-view.tsx (гілка preview), widgets/preview-bar, утиліту bottom-above-mobile-bar у app/globals.css і widgets/product-detail/ui/mobile-atc-bar.tsx. Склади план. TASK-2564: спершу відтвори — Playwright із повільною мережею й записом кадрів має показати нефільтровані картки перед відфільтрованими (власник бачив: скелетон → увесь каталог → завантаження пристроїв → скелетон → фільтр); лише маючи червоний тест, пропонуй фікс — фільтр за пристроєм має бути відомий до першого запиту товарів, а не після нього; назви, чому фікс TASK-2421 цього не закрив. TASK-2536: у прев'ю браузер не має токена, тож будь-яке перечитування товару дає 404 — перелічи всі причини перечитування (інвалідація, повторний монтаж, фокус) і обери одне з двох: не читати товар із браузера в прев'ю взагалі або вести це читання через маршрут вітрини, що додає токен; окремо знайди, що валить сторінку в «Щось пішло не так». TASK-2558: смужка прев'ю не перекриває панель «Купити» на 768–1023 px. Покажи план, чекай схвалення.
 
@@ -654,7 +654,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SP2 — вітрина: чекаут, кабінет, пароль (TASK-2543, 2544, 2541; після MP1)
 
 ```
-Створи worktree fix-2543-storefront-messages і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2543-storefront-messages -b worktree-fix-2543-storefront-messages develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2543, 2544, 2541 у BACKLOG.md і записи про ці чеки в docs/reviews/2026-08-27-demo-run.md (🐞 за 2026-11-23…24), скіли fsd-component і frontend-testing, docs/conventions/forms.md, features/checkout/model/use-checkout.ts, блок помилок промокоду в shared/config/dictionary.ts вітрини, усі коди відмов `POST /orders` в apps/store-api (grep DISCOUNT_), widgets/order-detail/ui/order-detail-view.tsx (`showPanel`), сторінку гостьового замовлення guest-order-view.tsx і сторінку підтвердження, features/auth/ui/forgot-password-form.tsx і features/return-request/model/use-return-request-source.ts (як там закрито офлайн). Склади план. TASK-2543: таблиця «код відмови сервера → текст для покупця» для кожного коду промокоду на оформленні, без жодного загального «Щось пішло не так». TASK-2544: де й як покупець бачить «Сплачено X з Y ₴» і залишок для замовлення з оплатою при отриманні — у кабінеті й за гостьовим посиланням; покажи мені варіант розмітки до реалізації. TASK-2541: помилка мережі під полем у «Відновленні пароля» в офлайні, і перелік інших форм вітрини, що обіцяють таку помилку, з позначкою, які з них теж зависають. Покажи план, чекай схвалення.
 
@@ -672,7 +672,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SP3 — адмінка й API: гілка категорій, порядок блоків, імпорт (TASK-2551, 2547, 2552, 2545)
 
 ```
-Створи worktree fix-2551-admin-stale-writes і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2551-admin-stale-writes -b worktree-fix-2551-admin-stale-writes develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2551, 2547, 2552, 2545 і 2537 (лише щоб не зайти в її обсяг) у BACKLOG.md і записи про ці чеки в docs/reviews/2026-08-27-demo-run.md (🐞 за 2026-11-23…24), скіли nestjs-module, tdd і fsd-component, apps/store-api/src/category (category.repository.ts — видалення гілки й TREE_STALE, dto/delete-category.dto.ts), apps/store-api/src/common/reorder/flat-reorder.util.ts і всі місця, що ним користуються, у адмінці хук use-home-block-reorder і діалог видалення категорії, widgets/catalog-import-view/model (plan-summary.ts, use-import-decisions.ts). Склади план. TASK-2551: діалог видалення передає склад гілки, який бачив оператор, сервер відмовляє, якщо гілка змінилась (додали чи прибрали підкатегорію або товари), — спершу падаючий тест на варіант «додали підкатегорію». TASK-2547: порядок блоків головної у двох вкладках — друга не перетирає першу мовчки; після відмови список справді перечитується з сервера, а тост називає правильний блок; перевір, чи той самий дефект мають інші списки на flat-reorder (сторінки, банери, FAQ, бренди пристроїв), і скажи мені. TASK-2552: примітка про товари під прихованою категорією каже правду. TASK-2545: товар, у якого знято всі поля, не рахується як оновлення ні на панелі, ні в діалозі, ні в журналі імпорту. Покажи план, чекай схвалення.
 
@@ -690,7 +690,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SP4 — адмінка: фокус, кнопка на телефоні, причина в журналі (TASK-2546, 2555, 2562; після MP3)
 
 ```
-Створи worktree fix-2546-admin-small і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2546-admin-small -b worktree-fix-2546-admin-small develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2546, 2555, 2562 і 2534 (лише щоб не зайти в її обсяг) у BACKLOG.md і записи про ці чеки в docs/reviews/2026-08-27-demo-run.md (🐞 за 2026-11-23…24), скіли fsd-component і frontend-testing, features/carousel-to-home/ui/add-carousel-to-home-dialog.tsx, shared/ui/copy-button.tsx і features/site-preview/ui/site-preview-button.tsx, apps/store-api/src/user/user.controller.ts (запис журналу `user.changeEmail`) і widgets/audit-log/model/audit-sentence.ts. Склади план. TASK-2546: після Esc і «Скасувати» фокус повертається на кнопку, що відкрила діалог; знайди інші діалоги реєстрів, які відкриваються станом без тригера, і дай перелік. TASK-2555: кнопка копіювання на ширині до 768 px не нижча за 44 px усюди, де вона стоїть. TASK-2562: причина зміни email видна в «Журналі дій» словами; знайди інші записи журналу, де поле пишеться не парою «було/стало», і дай перелік. Покажи план, чекай схвалення.
 
@@ -708,7 +708,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SP5 — адмінка й API: публікація товару і посилка, що повернулась (TASK-2573, 2574, 2575; після MP4)
 
 ```
-Створи worktree fix-2573-publish-and-returned-parcel і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2573-publish-and-returned-parcel -b worktree-fix-2573-publish-and-returned-parcel develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2573, 2574, 2575 і 2537, 2539 (лише щоб не зайти в їхній обсяг) у BACKLOG.md і «Рішення (B-14)» у docs/plans/178-brainstorms.md (Сц2 і Сц4 — як ці екрани має описати онбординг), скіли nestjs-module, tdd і fsd-component, apps/store-api/src/product (product.service.ts — зміна статусу й масові дії, product-visibility.ts), у адмінці features/product-publish-panel (model/readiness.ts), features/product-status-toggle і масову панель admin-product-table.tsx, apps/store-api/src/order (order-state-machine.ts, скасування в order.service.ts і order.repository.ts — повернення залишку) і features/return-create. Склади план. TASK-2573: блокувальні умови готовності (назва, категорія, ціна більша за 0, хоча б одне фото) перевіряє сервер на кожному шляху показу — одиночний, масовий, панель «Публікація»; одне джерело правил для сервера й панелі; масова дія показує, які товари не показано і чому; спершу падаючі тести на «без фото» і «ціна 0» для одиночного й масового шляху. TASK-2574: панель «Публікація» показує, що товар прихований через приховану категорію чи її батька, з посиланням на неї — тим самим правилом, що й вітрина (product-visibility.ts). TASK-2575: для скасованого відправленого замовлення — дія «Посилку повернуто на склад»: повертає залишок один раз, лишає слід в історії замовлення й у «Журналі дій», доступна з правом orders:write; спершу падаючий тест «повертає залишок рівно один раз». Покажи план, чекай схвалення.
 
@@ -726,7 +726,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SP6 — імпорт каталогу: зняте поле не пишеться (TASK-2608, 2609, 2626; після MP5)
 
 ```
-Створи worktree fix-2608-import-unticked-fields і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2608-import-unticked-fields -b worktree-fix-2608-import-unticked-fields develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2608, 2609, 2626 і 2545 (уже зроблена в SP3 — не переробляти) у BACKLOG.md, скіли nestjs-module, tdd і fsd-component, apps/store-api/src/catalog-import (catalog-import.service.ts — applyChunk, applyRow, updateProduct, writeSpecs, writeCompat, recordImported, isRowAuthorised; catalog-plan.ts — поля змін і fingerprintOf; catalog-import.repository.ts — ledger) і в адмінці widgets/catalog-import-view (plan-summary.ts, run-result, import-history). Склади план. TASK-2608: поле, з якого оператор зняв галочку (зокрема «Характеристики» й «Сумісність»), не пишеться ні в товар, ні в характеристики, ні в сумісність, а ledger не запамʼятовує зняте значення як імпортоване — наступний імпорт того самого файла знову його пропонує; спершу падаючі тести «знята сумісність лишається такою, як була» і «зняте поле пропонується знову». TASK-2609: історія імпорту після застосування показує, скільки товарів справді створено й знято з продажу, без рядків, які оператор виключив. TASK-2626: рядок, що впав у applyChunk, не рахується в updateCount / appliedRows, а оператор бачить, які товари не записано і чому; спершу падаючий тест «рядок, що впав, не рахується записаним». Покажи план, чекай схвалення.
 
@@ -752,7 +752,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SG1 — оновлення сіду (TASK-2569, 2563)
 
 ```
-Створи worktree feature-2569-demo-seed і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2569-demo-seed -b worktree-feature-2569-demo-seed develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2569 і 2563 у BACKLOG.md, docs/seed-guide.md повністю, docs/demo-script.md, docs/presentation.md, docs/user-stories.md (пʼять персон і стани готовності), скіл prisma-migration і весь apps/store-api/prisma/seed. Агентами Explore склади таблицю «фіча → що в сіді є → чого бракує» за схемою Prisma і git log --since=2026-09-28 -- apps/store-api/prisma/schema.prisma: кожна модель і кожне значення enum, яких сід не створює, — кандидат. Обовʼязкові рядки таблиці: замовлення з явним способом доставки (Нова Пошта з містом і відділенням, самовивіз із точкою, курʼєр, «Інша»); точки самовивозу; оплати (часткова, переказ, оплата на точці, залік на копію, повернення коштів); копії замовлень; повернення в кожному стані з рішеннями, відмовою з причиною і ремонтом по кроках; промокоди (ліміт загальний і на покупця, прострочений, запланований, на сторінці «Акції»); пристрої, серії й сумісність, збережені пристрої покупця; додаткові послуги з шаблонами категорій і винятками товарів; блоки головної, каруселі, банери й промо-плитки; медіатека з логотипом і описами; відгуки (на модерації, з відповіддю магазину, прихований автор, сигнал накрутки); підписники з різних джерел; звернення в різних статусах; співробітники з шаблоном прав; головна стаття блогу й запланована публікація. Покажи мені таблицю і запитай по одному: що з бракуючого потрібно для демонстрації, а що зайве. Потім план. Покажи, чекай схвалення.
 
@@ -787,7 +787,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SN1 — запис без втрат (TASK-2537, 2538)
 
 ```
-Створи worktree feature-2537-admin-safe-writes і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2537-admin-safe-writes -b worktree-feature-2537-admin-safe-writes develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2537, 2538, 1906, 2463, 1745, 2517, 2606, 2607, 2612 у BACKLOG.md, docs/conventions/forms.md, скіли nestjs-module, api-contract, fsd-component і tdd. Агентами Explore збери два переліки за кодом: (1) кожен маршрут запису адмінки — чи перевіряє він версію або updatedAt і що відповідає на застарілий запис; (2) кожна форма адмінки — чи попереджає про незбережені зміни при виході. Склади план: один спільний механізм версії в API (409 зі стабільним кодом помилки) і одна спільна реакція форми («дані змінив хтось інший» і «перечитати»), один спільний запобіжник незбережених змін; порядок — від сутностей із грошима й правами до контенту. Покажи обидва переліки й план, чекай схвалення.
 
