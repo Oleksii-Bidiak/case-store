@@ -1,5 +1,7 @@
 "use client";
 
+import { Fragment, useId, useState } from "react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { toAuditEntry, useGetAuditLog } from "@/entities/audit";
 import { PERM } from "@/entities/permission";
 import { useAuth } from "@/entities/session";
@@ -15,6 +17,11 @@ import {
 import { formatDateTime } from "@/shared/lib";
 import { OPERATIONAL_STALE_MS } from "@/shared/lib/query-freshness";
 import { dict } from "@/shared/config";
+import {
+  AuditEntryDetails,
+  AuditEntrySentence,
+  auditSentenceText,
+} from "@/features/audit-entry";
 
 const d = dict.products;
 
@@ -56,6 +63,15 @@ interface ProductHistoryPanelProps {
 export function ProductHistoryPanel({ productId }: ProductHistoryPanelProps) {
   const { can } = useAuth();
   const canReadLog = can(PERM.auditRead);
+  const panelPrefix = useId();
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const { data, isLoading, isError } = useGetAuditLog(
     { entityId: productId, limit: HISTORY_LIMIT },
@@ -94,28 +110,58 @@ export function ProductHistoryPanel({ productId }: ProductHistoryPanelProps) {
             <TableHead>{d.historyColWhen}</TableHead>
             <TableHead>{d.historyColWho}</TableHead>
             <TableHead>{d.historyColWhat}</TableHead>
+            <TableHead>
+              <span className="sr-only">{d.historyColDetails}</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {entries.map((entry) => (
-            <TableRow key={entry.id}>
-              <TableCell className="whitespace-nowrap text-muted-foreground">
-                {formatDateTime(entry.createdAt)}
-              </TableCell>
-              <TableCell>
-                {entry.actorEmail ??
-                  (entry.actorId
-                    ? d.historyUnknownActor
-                    : dict.auditLog.systemActor)}
-              </TableCell>
-              <TableCell>
-                {/* The raw verb, as the owner's own log screen shows it: the set
-                    of actions is not closed, and a half-translated list would
-                    quietly render new ones as blanks. */}
-                <code className="text-xs">{entry.action}</code>
-              </TableCell>
-            </TableRow>
-          ))}
+          {entries.map((entry) => {
+            const open = expanded.has(entry.id);
+            const panelId = `${panelPrefix}-${entry.id}`;
+            const Icon = open ? ChevronDownIcon : ChevronRightIcon;
+            return (
+              <Fragment key={entry.id}>
+                <TableRow className="align-top">
+                  <TableCell className="whitespace-nowrap text-muted-foreground">
+                    {formatDateTime(entry.createdAt)}
+                  </TableCell>
+                  <TableCell>
+                    {entry.actorEmail ??
+                      (entry.actorId
+                        ? d.historyUnknownActor
+                        : dict.auditLog.systemActor)}
+                  </TableCell>
+                  <TableCell className="whitespace-normal">
+                    {/* The shared sentence (TASK-2535): an action it cannot
+                        name still comes back as the raw key, never a blank. */}
+                    <AuditEntrySentence entry={entry} />
+                  </TableCell>
+                  <TableCell className="w-10">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-controls={open ? panelId : undefined}
+                      aria-label={dict.common.registry.expandRowAria(
+                        auditSentenceText(entry),
+                      )}
+                      onClick={() => toggle(entry.id)}
+                      className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                    >
+                      <Icon aria-hidden="true" className="size-4" />
+                    </button>
+                  </TableCell>
+                </TableRow>
+                {open ? (
+                  <TableRow id={panelId}>
+                    <TableCell colSpan={4} className="whitespace-normal">
+                      <AuditEntryDetails entry={entry} />
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+              </Fragment>
+            );
+          })}
         </TableBody>
       </Table>
     </div>

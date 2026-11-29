@@ -184,3 +184,90 @@ describe('AuditRepository — findLatestActors (TASK-1830)', () => {
     expect(prismaMock.user.findMany).not.toHaveBeenCalled();
   });
 });
+
+describe('AuditRepository — findRefNames (TASK-2534)', () => {
+  let repository: AuditRepository;
+  const refPrisma = {
+    ...prismaMock,
+    product: { findMany: jest.fn() },
+    carousel: { findMany: jest.fn() },
+    order: { findMany: jest.fn() },
+    user: { findUnique: jest.fn(), findMany: jest.fn() },
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [AuditRepository, { provide: PrismaService, useValue: refPrisma }],
+    }).compile();
+    repository = module.get(AuditRepository);
+  });
+
+  it('reads one type in ONE query and keeps soft-deleted records — the name survives', async () => {
+    refPrisma.product.findMany.mockResolvedValue([
+      { id: 'p1', name: 'Чохол Silicone', deletedAt: null },
+      { id: 'p2', name: 'Скло 9H', deletedAt: new Date() },
+    ]);
+
+    const rows = await repository.findRefNames('product', ['p1', 'p2']);
+
+    expect(refPrisma.product.findMany).toHaveBeenCalledTimes(1);
+    // No `deletedAt` filter: what happened to a deleted product is exactly what
+    // the log is opened for.
+    expect(refPrisma.product.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['p1', 'p2'] } },
+      select: { id: true, name: true, deletedAt: true },
+    });
+    expect(rows).toEqual([
+      { id: 'p1', name: 'Чохол Silicone', deleted: false },
+      { id: 'p2', name: 'Скло 9H', deleted: true },
+    ]);
+  });
+
+  it('names a carousel by its title, an order by its short number', async () => {
+    refPrisma.carousel.findMany.mockResolvedValue([{ id: 'k1', title: 'Новинки' }]);
+    refPrisma.order.findMany.mockResolvedValue([
+      { id: '7c1e4b2a-0000-4000-8000-000000000000', deletedAt: null },
+    ]);
+
+    await expect(repository.findRefNames('carousel', ['k1', 'k-gone'])).resolves.toEqual([
+      { id: 'k1', name: 'Новинки', deleted: false },
+    ]);
+    await expect(
+      repository.findRefNames('order', ['7c1e4b2a-0000-4000-8000-000000000000']),
+    ).resolves.toEqual([
+      { id: '7c1e4b2a-0000-4000-8000-000000000000', name: '#7C1E4B2A', deleted: false },
+    ]);
+  });
+
+  it('names a person by name, else by the readable email of a deleted account', async () => {
+    refPrisma.user.findMany.mockResolvedValue([
+      {
+        id: 'u1',
+        firstName: 'Олена',
+        lastName: 'Коваль',
+        email: 'o@store.com',
+        originalEmail: null,
+        deletedAt: null,
+      },
+      {
+        id: 'u2',
+        firstName: null,
+        lastName: ' ',
+        email: 'deleted:u2:max@store.com',
+        originalEmail: 'max@store.com',
+        deletedAt: new Date(),
+      },
+    ]);
+
+    await expect(repository.findRefNames('staff', ['u1', 'u2'])).resolves.toEqual([
+      { id: 'u1', name: 'Олена Коваль', deleted: false },
+      { id: 'u2', name: 'max@store.com', deleted: true },
+    ]);
+  });
+
+  it('asks nothing for no ids', async () => {
+    await expect(repository.findRefNames('product', [])).resolves.toEqual([]);
+    expect(refPrisma.product.findMany).not.toHaveBeenCalled();
+  });
+});

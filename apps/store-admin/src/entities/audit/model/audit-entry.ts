@@ -28,6 +28,24 @@ export interface AuditEntry {
   summary: string | null;
   diff: Record<string, AuditDiffValue> | null;
   createdAt: string;
+  /**
+   * Names of the records the entry refers to — its own entity and the ids in
+   * `diff` (TASK-2534). An id missing here has no name to show.
+   */
+  refs: AuditRef[];
+}
+
+/**
+ * A referenced record by name, resolved by the API when the log is read. `name`
+ * is null when the record is gone from the database; `deleted` is also true for
+ * a soft-deleted one, whose name is kept.
+ */
+export interface AuditRef {
+  id: string;
+  /** `AuditRefType` on the wire — kept a string so a new type degrades, not breaks. */
+  type: string;
+  name: string | null;
+  deleted: boolean;
 }
 
 /**
@@ -60,5 +78,14 @@ export function toAuditEntry(row: AuditLogEntity): AuditEntry {
     summary: asString(row.summary),
     diff: asDiff(row.diff),
     createdAt: row.createdAt,
+    // Defensive like the rest: an older API (or a test fixture) sends no refs.
+    refs: Array.isArray(row.refs)
+      ? row.refs.map((ref) => ({
+          id: ref.id,
+          type: ref.type,
+          name: asString(ref.name),
+          deleted: ref.deleted === true,
+        }))
+      : [],
   };
 }

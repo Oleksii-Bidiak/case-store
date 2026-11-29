@@ -393,6 +393,101 @@ describe("AuditLogView — the opened entry (Ж2)", () => {
   });
 });
 
+/* ── Records by name (TASK-2534) ────────────────────────────────────────── */
+
+describe("AuditLogView — records by name, ids in the technical details (TASK-2534)", () => {
+  const GROUP_ID = "3f2e9a10-55b1-4c6d-9e0f-1234567890ab";
+  const P2 = "7a1c0e2d-3b4a-4c5d-8e9f-abcdef012345";
+
+  const bulkGroup = () =>
+    makeEntry({
+      action: "product.setGroupMany",
+      entityType: "product",
+      entityId: null,
+      summary: "PATCH /api/products/group",
+      diff: { ids: { to: [PRODUCT_ID, P2] }, groupId: { to: GROUP_ID } },
+      refs: [
+        { id: PRODUCT_ID, type: "product", name: "Чохол A", deleted: false },
+        { id: P2, type: "product", name: "Чохол B", deleted: false },
+        {
+          id: GROUP_ID,
+          type: "productGroup",
+          name: "Чохли MagSafe",
+          deleted: false,
+        },
+      ],
+    });
+
+  it("counts a bulk action's products and names its group with a link", async () => {
+    const user = userEvent.setup();
+    stubLog([bulkGroup()]);
+    renderWithProviders(<AuditLogView />);
+
+    expect(await screen.findByText(/· 2 товари/)).toBeInTheDocument();
+    expect(screen.getByText(/Група → Чохли MagSafe/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Деталі: / }));
+    const table = screen.getByRole("table", { name: d.diffCaption });
+    const rows = within(table).getAllByRole("row");
+    // The header and «Група» only: `ids` is not a row any more.
+    expect(rows).toHaveLength(2);
+    expect(
+      within(rows[1]).getByRole("link", { name: "Чохли MagSafe" }),
+    ).toHaveAttribute("href", `/product-groups/${GROUP_ID}/edit`);
+    expect(table.textContent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/);
+
+    // The raw ids are still one click away, in the technical details.
+    const technical = screen.getByLabelText(d.technicalFieldsCaption);
+    expect(within(technical).getByText("ids")).toBeInTheDocument();
+    expect(technical.textContent).toContain(PRODUCT_ID);
+  });
+
+  it("names the object of the sentence and marks a deleted one without a link", async () => {
+    stubLog([
+      makeEntry({
+        id: "a",
+        refs: [
+          {
+            id: PRODUCT_ID,
+            type: "product",
+            name: "Чохол Silicone",
+            deleted: false,
+          },
+        ],
+      }),
+      makeEntry({
+        id: "b",
+        action: "carousel.update",
+        entityType: "carousel",
+        entityId: GROUP_ID,
+        refs: [{ id: GROUP_ID, type: "carousel", name: null, deleted: true }],
+      }),
+    ]);
+    renderWithProviders(<AuditLogView />);
+
+    expect(
+      await screen.findByRole("link", { name: "товар «Чохол Silicone»" }),
+    ).toHaveAttribute("href", `/products/${PRODUCT_ID}`);
+    expect(
+      screen.getByText(d.refDeletedName("карусель #3F2E9A10")),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /карусель/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the full id only in the technical details", async () => {
+    const user = userEvent.setup();
+    stubLog([makeEntry()]);
+    renderWithProviders(<AuditLogView />);
+
+    await user.click(await screen.findByRole("button", { name: /^Деталі: / }));
+    const details = screen.getByText(d.technicalDetails).closest("details");
+    expect(details).not.toBeNull();
+    expect(within(details as HTMLElement).getByText(PRODUCT_ID)).toBeTruthy();
+  });
+});
+
 /* ── Sorting ────────────────────────────────────────────────────────────── */
 
 /**

@@ -43,6 +43,7 @@ describe('Admin audit log — sorting (e2e)', () => {
     create: jest.fn(),
     findActorSnapshot: jest.fn(),
     findMany: jest.fn(),
+    findRefNames: jest.fn(),
   };
 
   const authRepositoryMock = {
@@ -258,6 +259,68 @@ describe('Admin audit log — sorting (e2e)', () => {
         entityType: 'order',
       }),
     );
+  });
+
+  // ─── names of referenced records (TASK-2534) ───────────────────────────────
+
+  it('names the group of a bulk «У групу…» and marks a hard-deleted carousel as deleted', async () => {
+    const P1 = '0b9d2f4e-1c2a-4b3d-9e8f-123456789abc';
+    const G1 = '3f2e9a10-55b1-4c6d-9e0f-1234567890ab';
+    const K1 = 'c0ffee00-1111-4222-8333-444455556666';
+    const base = {
+      actorId: owner.id,
+      actorEmail: 'owner@store.com',
+      actorRole: 'ADMIN',
+      summary: null,
+      ip: null,
+      userAgent: null,
+      createdAt: new Date('2026-11-20T10:00:00.000Z'),
+    };
+    auditRepositoryMock.findMany.mockResolvedValue({
+      entries: [
+        {
+          ...base,
+          id: 'a1',
+          action: 'product.setGroupMany',
+          entityType: 'product',
+          entityId: null,
+          diff: { ids: { to: [P1] }, groupId: { to: G1 } },
+        },
+        {
+          ...base,
+          id: 'a2',
+          action: 'carousel.update',
+          entityType: 'carousel',
+          entityId: K1,
+          diff: { title: { to: 'Новинки' } },
+        },
+      ],
+      total: 2,
+    });
+    auditRepositoryMock.findRefNames.mockImplementation((type: string) =>
+      Promise.resolve(
+        type === 'product'
+          ? [{ id: P1, name: 'Чохол Silicone', deleted: false }]
+          : type === 'productGroup'
+            ? [{ id: G1, name: 'Чохли MagSafe', deleted: false }]
+            : [],
+      ),
+    );
+
+    const response = await request(app.getHttpServer())
+      .get('/api/admin/audit-log')
+      .set('Authorization', auth(owner.id, owner.role))
+      .expect(200);
+
+    expect(response.body.data[0].refs).toEqual([
+      { type: 'product', id: P1, name: 'Чохол Silicone', deleted: false },
+      { type: 'productGroup', id: G1, name: 'Чохли MagSafe', deleted: false },
+    ]);
+    expect(response.body.data[1].refs).toEqual([
+      { type: 'carousel', id: K1, name: null, deleted: true },
+    ]);
+    // One lookup per type for the page.
+    expect(auditRepositoryMock.findRefNames).toHaveBeenCalledTimes(3);
   });
 
   it('still refuses a MANAGER, sort parameters or not — @OwnerOnly runs before validation', async () => {

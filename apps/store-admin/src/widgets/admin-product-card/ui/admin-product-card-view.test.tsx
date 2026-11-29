@@ -1,5 +1,11 @@
 import { http, HttpResponse } from "msw";
-import { renderWithProviders, screen, waitFor } from "@/shared/test/render";
+import {
+  renderWithProviders,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { dict } from "@/shared/config";
@@ -128,8 +134,19 @@ function stubCard(
             entityType: "product",
             entityId: PRODUCT_ID,
             summary: `PUT /api/products/${PRODUCT_ID}`,
-            diff: null,
+            diff: {
+              name: { to: "Чохол MagSafe Pro" },
+              expectedUpdatedAt: { to: "2026-06-02T08:59:00.000Z" },
+            },
             createdAt: "2026-06-02T09:00:00.000Z",
+            refs: [
+              {
+                id: PRODUCT_ID,
+                type: "product",
+                name: "Чохол MagSafe",
+                deleted: false,
+              },
+            ],
           },
         ],
         meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
@@ -219,8 +236,40 @@ describe("AdminProductCardView — change history (TASK-427)", () => {
     renderCard({ isOwner: true });
     await screen.findByText("Чохол MagSafe");
 
-    expect(await screen.findByText("product.update")).toBeInTheDocument();
-    expect(screen.getByText("owner@example.com")).toBeInTheDocument();
+    expect(await screen.findByText("owner@example.com")).toBeInTheDocument();
+  });
+
+  // TASK-2535: the shared human format, not the raw action key.
+  it("reads an entry as a sentence and opens it into the change table", async () => {
+    const user = userEvent.setup();
+    stubCard();
+    renderCard({ isOwner: true });
+
+    const sentence = await screen.findByText("товар «Чохол MagSafe»");
+    expect(sentence).toBeInTheDocument();
+    expect(screen.getByText(/Назва → Чохол MagSafe Pro/)).toBeInTheDocument();
+    expect(screen.queryByText("product.update")).toBeNull();
+
+    const toggle = screen.getByRole("button", { name: /^Деталі: / });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    const table = screen.getByRole("table", {
+      name: dict.auditLog.diffCaption,
+    });
+    expect(
+      within(table).getByText(dict.auditLog.fieldLabels.name),
+    ).toBeInTheDocument();
+    // The key and the version token are in the technical details only.
+    const technical = screen
+      .getByText(dict.auditLog.technicalDetails)
+      .closest("details") as HTMLElement;
+    expect(within(technical).getByText("product.update")).toBeInTheDocument();
+    expect(
+      within(technical).getByText("expectedUpdatedAt"),
+    ).toBeInTheDocument();
+    expect(table.textContent).not.toContain("expectedUpdatedAt");
   });
 
   it("tells a manager whose history it is, and never asks the server", async () => {

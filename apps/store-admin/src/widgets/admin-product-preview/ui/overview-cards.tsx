@@ -6,6 +6,7 @@ import { CircleCheckIcon, CircleHelpIcon, CircleXIcon } from "lucide-react";
 import type { ProductEntity, ProductSiblingEntity } from "@/entities/product";
 import type { ProductGroupAxisEntity } from "@/entities/product-group";
 import { toAuditEntry, useGetAuditLog } from "@/entities/audit";
+import { AuditEntrySentence } from "@/features/audit-entry";
 import { useSeoSettingsControllerGetSettings } from "@/entities/seo-settings";
 import { Badge, SeoSnippetPreview, Skeleton } from "@/shared/ui";
 import { cn, formatCurrency, formatDateTime } from "@/shared/lib";
@@ -368,9 +369,9 @@ export function HistoryCard({ productId }: { productId: string }) {
                   entry.actorEmail ?? dict.auditLog.systemActor,
                 ].join(" · ")}
               </span>
-              <span className="text-foreground">
-                {entry.summary ?? entry.action}
-              </span>
+              {/* The shared sentence and changes line (TASK-2535) — never the
+                  request line, which is an HTTP verb and a uuid. */}
+              <AuditEntrySentence entry={entry} />
             </li>
           ))}
         </ol>

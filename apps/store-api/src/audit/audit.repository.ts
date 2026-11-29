@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AuditLog, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma';
 import { AUDIT_LOG_SORT_FIELDS } from './dto/audit-log-query.dto';
+import type { AuditRefType } from './audit-refs';
 
 /** Row shape written to `audit_log`. Every field except `action` is optional —
  *  a system action has no actor, a login has no entity, a delete has no diff. */
@@ -29,6 +30,29 @@ export interface LatestAuditActor {
   firstName: string | null;
   lastName: string | null;
 }
+
+/** A referenced record's display name (TASK-2534). */
+export interface AuditRefName {
+  id: string;
+  name: string;
+  /** Soft-deleted — the name is kept. */
+  deleted: boolean;
+}
+
+const NAME = { id: true, name: true } as const;
+const TITLE = { id: true, title: true } as const;
+const titleAsName = (row: { id: string; title: string }) => ({ id: row.id, name: row.title });
+
+function personName(firstName: string | null, lastName: string | null): string | null {
+  const full = [firstName, lastName]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(' ');
+  return full || null;
+}
+
+/** `#7C1E4B2A` — an order's (and a return's) number as the panel prints it. */
+const shortNumber = (id: string) => `#${id.slice(0, 8).toUpperCase()}`;
 
 /** Filters for the admin log viewer. */
 export interface FindAuditLogsParams {
@@ -172,6 +196,113 @@ export class AuditRepository {
       });
     }
     return result;
+  }
+
+  /**
+   * Display names for `ids` of one `type` (TASK-2534) — ONE query, whatever the
+   * number of ids; the service calls it once per type for a whole page.
+   *
+   * Never filtered by `deletedAt`: the log is read exactly when someone asks what
+   * happened to a record, and a soft-deleted product keeps its name — it comes
+   * back with `deleted: true`. An id missing from the result is gone from the
+   * database (a hard-deleted carousel); the service marks it so.
+   */
+  async findRefNames(type: AuditRefType, ids: string[]): Promise<AuditRefName[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const where = { id: { in: ids } };
+    const live = (rows: { id: string; name: string }[]) =>
+      rows.map((row) => ({ id: row.id, name: row.name, deleted: false }));
+
+    switch (type) {
+      case 'product':
+        return (
+          await this.prisma.product.findMany({
+            where,
+            select: { id: true, name: true, deletedAt: true },
+          })
+        ).map((row) => ({ id: row.id, name: row.name, deleted: row.deletedAt !== null }));
+      case 'category':
+        return (
+          await this.prisma.category.findMany({
+            where,
+            select: { id: true, name: true, deletedAt: true },
+          })
+        ).map((row) => ({ id: row.id, name: row.name, deleted: row.deletedAt !== null }));
+      case 'productGroup':
+        return live(await this.prisma.productGroup.findMany({ where, select: NAME }));
+      case 'brand':
+        return live(await this.prisma.brand.findMany({ where, select: NAME }));
+      case 'blogCategory':
+        return live(await this.prisma.blogCategory.findMany({ where, select: NAME }));
+      case 'deviceModel':
+        return live(await this.prisma.deviceModel.findMany({ where, select: NAME }));
+      case 'deviceBrand':
+        return live(await this.prisma.deviceBrand.findMany({ where, select: NAME }));
+      case 'addonService':
+        return live(await this.prisma.addonService.findMany({ where, select: NAME }));
+      case 'pickupPoint':
+        return live(await this.prisma.pickupPoint.findMany({ where, select: NAME }));
+      case 'attributeDefinition':
+        return (
+          await this.prisma.attributeDefinition.findMany({
+            where,
+            select: { id: true, label: true },
+          })
+        ).map((row) => ({ id: row.id, name: row.label, deleted: false }));
+      case 'blogPost':
+        return live(
+          (await this.prisma.blogPost.findMany({ where, select: TITLE })).map(titleAsName),
+        );
+      case 'banner':
+        return live((await this.prisma.banner.findMany({ where, select: TITLE })).map(titleAsName));
+      case 'carousel':
+        return live(
+          (await this.prisma.carousel.findMany({ where, select: TITLE })).map(titleAsName),
+        );
+      case 'discount':
+        return (
+          await this.prisma.discount.findMany({ where, select: { id: true, code: true } })
+        ).map((row) => ({ id: row.id, name: row.code, deleted: false }));
+      case 'user':
+      case 'staff':
+        return (
+          await this.prisma.user.findMany({
+            where,
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              originalEmail: true,
+              deletedAt: true,
+            },
+          })
+        ).map((row) => ({
+          id: row.id,
+          // A soft-deleted user's `email` is mangled to `deleted:<id>:<address>`;
+          // `originalEmail` holds the readable one (see findActorSnapshot).
+          name: personName(row.firstName, row.lastName) ?? row.originalEmail ?? row.email,
+          deleted: row.deletedAt !== null,
+        }));
+      case 'order':
+        // An order has no number column: its number IS the short id, as the
+        // storefront and the admin print it.
+        return (
+          await this.prisma.order.findMany({ where, select: { id: true, deletedAt: true } })
+        ).map((row) => ({
+          id: row.id,
+          name: shortNumber(row.id),
+          deleted: row.deletedAt !== null,
+        }));
+      case 'return':
+        return (await this.prisma.return.findMany({ where, select: { id: true } })).map((row) => ({
+          id: row.id,
+          name: shortNumber(row.id),
+          deleted: false,
+        }));
+    }
   }
 
   async findMany(params: FindAuditLogsParams): Promise<{ entries: AuditLog[]; total: number }> {
