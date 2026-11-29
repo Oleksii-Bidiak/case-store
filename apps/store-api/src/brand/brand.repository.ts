@@ -195,11 +195,12 @@ export class BrandRepository {
 
   /**
    * Toggle a brand's active status (reversible visibility flag).
+   *
+   * `expectedUpdatedAt` (TASK-2673) is the `updatedAt` the list row was loaded with: the
+   * toggle is the same guarded write as {@link update}, so a stale row action is refused
+   * with 409 STALE_WRITE (404 for a brand gone meanwhile).
    */
-  setActive(id: string, isActive: boolean): Promise<Brand> {
-    return this.prisma.brand.update({
-      where: { id },
-      data: { isActive },
-    });
+  setActive(id: string, isActive: boolean, expectedUpdatedAt: string): Promise<Brand> {
+    return this.update(id, { isActive }, expectedUpdatedAt);
   }
 }

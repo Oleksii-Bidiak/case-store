@@ -173,14 +173,15 @@ export class BrandService {
 
   /**
    * Toggle a brand's active status (admin). Throws NotFoundException when the
-   * brand is missing.
+   * brand is missing, and 409 STALE_WRITE when `expectedUpdatedAt` — the list row's
+   * `updatedAt` — is no longer current (TASK-2673).
    */
-  async setActive(id: string, isActive: boolean): Promise<BrandEntity> {
+  async setActive(id: string, isActive: boolean, expectedUpdatedAt: string): Promise<BrandEntity> {
     const brand = await this.brandRepository.findById(id);
     if (!brand) {
       throw new NotFoundException('Brand not found');
     }
-    const updated = await this.brandRepository.setActive(id, isActive);
+    const updated = await this.brandRepository.setActive(id, isActive, expectedUpdatedAt);
     await this.purgeBrandLists();
     return BrandEntity.fromPrisma(updated);
   }

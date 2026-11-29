@@ -271,16 +271,16 @@ describe('BrandService', () => {
     it('throws NotFoundException when the brand is missing', async () => {
       brandRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.setActive('ghost', false)).rejects.toThrow(NotFoundException);
+      await expect(service.setActive('ghost', false, LOADED_AT)).rejects.toThrow(NotFoundException);
     });
 
     it('toggles the flag through the repository', async () => {
       brandRepositoryMock.findById.mockResolvedValue(mockBrand);
       brandRepositoryMock.setActive.mockResolvedValue({ ...mockBrand, isActive: false });
 
-      const result = await service.setActive('brand-uuid-1', false);
+      const result = await service.setActive('brand-uuid-1', false, LOADED_AT);
 
-      expect(brandRepositoryMock.setActive).toHaveBeenCalledWith('brand-uuid-1', false);
+      expect(brandRepositoryMock.setActive).toHaveBeenCalledWith('brand-uuid-1', false, LOADED_AT);
       expect(result.isActive).toBe(false);
     });
 
@@ -290,7 +290,7 @@ describe('BrandService', () => {
       brandRepositoryMock.findById.mockResolvedValue(mockBrand);
       brandRepositoryMock.setActive.mockResolvedValue({ ...mockBrand, isActive: false });
 
-      await service.setActive('brand-uuid-1', false);
+      await service.setActive('brand-uuid-1', false, LOADED_AT);
 
       expect(cacheServiceMock.delByPrefix).toHaveBeenCalledWith(BRAND_LIST_PREFIX);
     });

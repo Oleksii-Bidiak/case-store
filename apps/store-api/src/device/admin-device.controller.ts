@@ -19,6 +19,7 @@ import {
   ApiProperty,
   ApiExtraModels,
 } from '@nestjs/swagger';
+import { ExpectedUpdatedAtDto } from '../common/concurrency';
 import { DeviceService } from './device.service';
 import {
   CreateDeviceBrandDto,
@@ -240,9 +241,20 @@ export class AdminDeviceController {
     description: 'Device brand activated',
     type: DeviceBrandResponseEnvelope,
   })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Device brand not found' })
-  async activateBrand(@Param('id') id: string): Promise<DeviceBrandResponseEnvelope> {
-    return { data: await this.deviceService.setBrandActive(id, true) };
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the device brand’s `updatedAt`: a ' +
+      'colleague edited or toggled it since the list loaded; nothing was written, reload ' +
+      'the list and retry (TASK-2673)',
+  })
+  async activateBrand(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<DeviceBrandResponseEnvelope> {
+    return { data: await this.deviceService.setBrandActive(id, true, dto.expectedUpdatedAt) };
   }
 
   @Patch('brands/:id/deactivate')
@@ -253,9 +265,20 @@ export class AdminDeviceController {
     description: 'Device brand deactivated',
     type: DeviceBrandResponseEnvelope,
   })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Device brand not found' })
-  async deactivateBrand(@Param('id') id: string): Promise<DeviceBrandResponseEnvelope> {
-    return { data: await this.deviceService.setBrandActive(id, false) };
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the device brand’s `updatedAt`: a ' +
+      'colleague edited or toggled it since the list loaded; nothing was written, reload ' +
+      'the list and retry (TASK-2673)',
+  })
+  async deactivateBrand(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<DeviceBrandResponseEnvelope> {
+    return { data: await this.deviceService.setBrandActive(id, false, dto.expectedUpdatedAt) };
   }
 
   // ─── Device models ────────────────────────────────────────────────────────
@@ -334,9 +357,20 @@ export class AdminDeviceController {
     description: 'Device model activated',
     type: DeviceModelResponseEnvelope,
   })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Device model not found' })
-  async activateModel(@Param('id') id: string): Promise<DeviceModelResponseEnvelope> {
-    return { data: await this.deviceService.setModelActive(id, true) };
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the device model’s `updatedAt`: a ' +
+      'colleague edited or toggled it since the list loaded; nothing was written, reload ' +
+      'the list and retry (TASK-2673)',
+  })
+  async activateModel(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<DeviceModelResponseEnvelope> {
+    return { data: await this.deviceService.setModelActive(id, true, dto.expectedUpdatedAt) };
   }
 
   @Patch('models/:id/deactivate')
@@ -347,8 +381,19 @@ export class AdminDeviceController {
     description: 'Device model deactivated',
     type: DeviceModelResponseEnvelope,
   })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Device model not found' })
-  async deactivateModel(@Param('id') id: string): Promise<DeviceModelResponseEnvelope> {
-    return { data: await this.deviceService.setModelActive(id, false) };
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the device model’s `updatedAt`: a ' +
+      'colleague edited or toggled it since the list loaded; nothing was written, reload ' +
+      'the list and retry (TASK-2673)',
+  })
+  async deactivateModel(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<DeviceModelResponseEnvelope> {
+    return { data: await this.deviceService.setModelActive(id, false, dto.expectedUpdatedAt) };
   }
 }

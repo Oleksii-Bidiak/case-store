@@ -255,12 +255,22 @@ export class AdminAddonServiceController {
   @ApiOperation({ summary: 'Toggle add-on service active status (admin)' })
   @ApiParam({ name: 'id', description: 'Add-on service UUID' })
   @ApiResponse({ status: 200, description: 'Status updated', type: AddonServiceResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Add-on service not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the service’s `updatedAt`: a ' +
+      'colleague edited or toggled it since the list loaded; nothing was written, reload ' +
+      'the list and retry (TASK-2673)',
+  })
   async setStatus(
     @Param('id') id: string,
     @Body() dto: UpdateAddonServiceStatusDto,
   ): Promise<AddonServiceResponseEnvelope> {
-    return { data: await this.addonServiceService.setActive(id, dto.isActive) };
+    return {
+      data: await this.addonServiceService.setActive(id, dto.isActive, dto.expectedUpdatedAt),
+    };
   }
 
   // ─── Category templates ───────────────────────────────────────────────────

@@ -180,13 +180,21 @@ export class AdminBrandController {
   @ApiOperation({ summary: 'Toggle brand active status (admin)' })
   @ApiParam({ name: 'id', description: 'Brand UUID' })
   @ApiResponse({ status: 200, description: 'Brand status updated', type: BrandResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Brand not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the brand’s `updatedAt`: a ' +
+      'colleague edited or toggled it since the list loaded; nothing was written, reload ' +
+      'the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async setStatus(
     @Param('id') id: string,
     @Body() dto: UpdateBrandStatusDto,
   ): Promise<BrandResponseEnvelope> {
-    const brand = await this.brandService.setActive(id, dto.isActive);
+    const brand = await this.brandService.setActive(id, dto.isActive, dto.expectedUpdatedAt);
     return { data: brand };
   }
 }

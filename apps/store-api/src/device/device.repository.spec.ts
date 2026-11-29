@@ -72,17 +72,17 @@ describe('DeviceRepository', () => {
     const guardedWhere = { id: 'model-1', updatedAt: new Date(LOADED_AT) };
     const withBrand = { include: { brand: { select: { name: true } } } };
 
-    it('writes directly — no transaction, no ledger row — for the status toggle (no form, no token)', async () => {
-      prismaMock.deviceModel.update.mockResolvedValue({ id: 'model-1' });
+    it('guards the status toggle by the list row’s version too — no ledger row (TASK-2673)', async () => {
+      txDeviceModel.updateMany.mockResolvedValue({ count: 1 });
+      txDeviceModel.findUniqueOrThrow.mockResolvedValue({ id: 'model-1', isActive: false });
 
-      await repo.updateModel('model-1', { isActive: false }, undefined, null);
+      await repo.updateModel('model-1', { isActive: false }, undefined, LOADED_AT);
 
-      expect(prismaMock.deviceModel.update).toHaveBeenCalledWith({
-        where: { id: 'model-1' },
+      expect(txDeviceModel.updateMany).toHaveBeenCalledWith({
+        where: guardedWhere,
         data: { isActive: false },
-        ...withBrand,
       });
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(prismaMock.deviceModel.update).not.toHaveBeenCalled();
       expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
     });
 

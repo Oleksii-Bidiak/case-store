@@ -167,13 +167,20 @@ export class DeviceService {
     };
   }
 
-  /** Toggle a brand's visibility (admin). */
-  async setBrandActive(id: string, isActive: boolean): Promise<DeviceBrandEntity> {
+  /**
+   * Toggle a brand's visibility (admin). 409 STALE_WRITE when `expectedUpdatedAt` — the
+   * list row's `updatedAt` — is no longer current (TASK-2673).
+   */
+  async setBrandActive(
+    id: string,
+    isActive: boolean,
+    expectedUpdatedAt: string,
+  ): Promise<DeviceBrandEntity> {
     const brand = await this.deviceRepository.findBrandById(id);
     if (!brand) {
       throw new NotFoundException('Device brand not found');
     }
-    const updated = await this.deviceRepository.updateBrand(id, { isActive }, null);
+    const updated = await this.deviceRepository.updateBrand(id, { isActive }, expectedUpdatedAt);
     return DeviceBrandEntity.fromPrisma(updated);
   }
 
@@ -290,13 +297,25 @@ export class DeviceService {
     return DeviceModelEntity.fromPrisma(updated);
   }
 
-  /** Toggle a model's visibility (admin). */
-  async setModelActive(id: string, isActive: boolean): Promise<DeviceModelEntity> {
+  /**
+   * Toggle a model's visibility (admin). 409 STALE_WRITE when `expectedUpdatedAt` — the
+   * list row's `updatedAt` — is no longer current (TASK-2673).
+   */
+  async setModelActive(
+    id: string,
+    isActive: boolean,
+    expectedUpdatedAt: string,
+  ): Promise<DeviceModelEntity> {
     const model = await this.deviceRepository.findModelById(id);
     if (!model) {
       throw new NotFoundException('Device model not found');
     }
-    const updated = await this.deviceRepository.updateModel(id, { isActive }, undefined, null);
+    const updated = await this.deviceRepository.updateModel(
+      id,
+      { isActive },
+      undefined,
+      expectedUpdatedAt,
+    );
     // A hidden model's hub must 404, a re-shown one must answer again (TASK-1954).
     await this.purgeDeviceHubs();
     return DeviceModelEntity.fromPrisma(updated);

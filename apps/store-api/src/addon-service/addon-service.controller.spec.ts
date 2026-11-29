@@ -101,11 +101,21 @@ describe('AddonService controllers (TASK-174)', () => {
         { name: 'W2' },
         '2026-01-01T00:00:00.000Z',
       );
-      expect(await adminController.setStatus('svc-a', { isActive: false })).toEqual({
+      expect(
+        await adminController.setStatus('svc-a', {
+          isActive: false,
+          expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+        }),
+      ).toEqual({
         data: { id: 'svc-a', isActive: false },
       });
       expect(await adminController.findById('svc-a')).toEqual({ data: { id: 'svc-a' } });
-      expect(addonServiceService.setActive).toHaveBeenCalledWith('svc-a', false);
+      // TASK-2673: the list row's version reaches the service.
+      expect(addonServiceService.setActive).toHaveBeenCalledWith(
+        'svc-a',
+        false,
+        '2026-01-01T00:00:00.000Z',
+      );
     });
 
     it('builds the paginated { data, meta } envelope from the service page (TASK-806)', async () => {

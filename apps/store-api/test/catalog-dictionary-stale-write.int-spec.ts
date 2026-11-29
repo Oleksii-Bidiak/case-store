@@ -375,4 +375,197 @@ describe('catalog dictionary admin writes — a stale save never overwrites a ne
       expect(iso(saved.updatedAt)).not.toBe(version);
     });
   });
+
+  function expectNotFound(caught: unknown): void {
+    expect(caught).toBeInstanceOf(HttpException);
+    expect((caught as HttpException).getStatus()).toBe(404);
+  }
+
+  // ─── PATCH /admin/brands/:id/status (TASK-2673) ───────────────────────────────
+
+  describe('brand status toggle from the list row', () => {
+    const load = async () => iso((await brands.findById(brandId)).updatedAt);
+
+    it('refuses B’s activate over A’s deactivate — 409 STALE_WRITE, the brand stays hidden', async () => {
+      const version = await load();
+
+      await brands.setActive(brandId, false, version);
+      const caught = await brands.setActive(brandId, true, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.brand.findUniqueOrThrow({ where: { id: brandId } });
+      expect(row.isActive).toBe(false);
+    });
+
+    it('lets a toggle from the current version through and moves the version on', async () => {
+      const version = await load();
+
+      const hidden = await brands.setActive(brandId, false, version);
+      expect(hidden.isActive).toBe(false);
+      expect(iso(hidden.updatedAt)).not.toBe(version);
+
+      const shown = await brands.setActive(brandId, true, iso(hidden.updatedAt));
+      expect(shown.isActive).toBe(true);
+      const row = await prisma.brand.findUniqueOrThrow({ where: { id: brandId } });
+      expect(iso(shown.updatedAt)).toBe(iso(row.updatedAt));
+    });
+
+    it('a brand deleted meanwhile is a 404, not a 409', async () => {
+      const version = await load();
+      await prisma.brand.delete({ where: { id: brandId } });
+
+      expectNotFound(await brands.setActive(brandId, false, version).catch((e: unknown) => e));
+    });
+  });
+
+  // ─── PATCH /admin/addon-services/:id/status (TASK-2673) ───────────────────────
+
+  describe('add-on service status toggle from the list row', () => {
+    const load = async () => iso((await addons.findById(addonServiceId)).updatedAt);
+
+    it('refuses B’s activate over A’s deactivate — 409 STALE_WRITE, the service stays off', async () => {
+      const version = await load();
+
+      await addons.setActive(addonServiceId, false, version);
+      const caught = await addons.setActive(addonServiceId, true, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.addonService.findUniqueOrThrow({ where: { id: addonServiceId } });
+      expect(row.isActive).toBe(false);
+    });
+
+    it('lets a toggle from the current version through and moves the version on', async () => {
+      const version = await load();
+
+      const off = await addons.setActive(addonServiceId, false, version);
+      expect(off.isActive).toBe(false);
+      expect(iso(off.updatedAt)).not.toBe(version);
+
+      const on = await addons.setActive(addonServiceId, true, iso(off.updatedAt));
+      expect(on.isActive).toBe(true);
+      const row = await prisma.addonService.findUniqueOrThrow({ where: { id: addonServiceId } });
+      expect(iso(on.updatedAt)).toBe(iso(row.updatedAt));
+    });
+
+    it('a service deleted meanwhile is a 404, not a 409', async () => {
+      const version = await load();
+      await prisma.addonService.delete({ where: { id: addonServiceId } });
+
+      expectNotFound(
+        await addons.setActive(addonServiceId, false, version).catch((e: unknown) => e),
+      );
+    });
+  });
+
+  // ─── PATCH /admin/devices/brands/:id/activate | /deactivate (TASK-2673) ───────
+
+  describe('device brand activate / deactivate from the list row', () => {
+    const load = async () => iso((await devices.findBrandById(deviceBrandId)).updatedAt);
+
+    it('refuses B’s activate over A’s deactivate — 409 STALE_WRITE, the brand stays hidden', async () => {
+      const version = await load();
+
+      await devices.setBrandActive(deviceBrandId, false, version);
+      const caught = await devices
+        .setBrandActive(deviceBrandId, true, version)
+        .catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.deviceBrand.findUniqueOrThrow({ where: { id: deviceBrandId } });
+      expect(row.isActive).toBe(false);
+    });
+
+    it('refuses B’s deactivate over A’s activate — 409 STALE_WRITE, the brand stays shown', async () => {
+      await prisma.deviceBrand.update({ where: { id: deviceBrandId }, data: { isActive: false } });
+      const version = await load();
+
+      await devices.setBrandActive(deviceBrandId, true, version);
+      const caught = await devices
+        .setBrandActive(deviceBrandId, false, version)
+        .catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.deviceBrand.findUniqueOrThrow({ where: { id: deviceBrandId } });
+      expect(row.isActive).toBe(true);
+    });
+
+    it('lets a toggle from the current version through and moves the version on', async () => {
+      const version = await load();
+
+      const hidden = await devices.setBrandActive(deviceBrandId, false, version);
+      expect(hidden.isActive).toBe(false);
+      expect(iso(hidden.updatedAt)).not.toBe(version);
+
+      const shown = await devices.setBrandActive(deviceBrandId, true, iso(hidden.updatedAt));
+      expect(shown.isActive).toBe(true);
+      const row = await prisma.deviceBrand.findUniqueOrThrow({ where: { id: deviceBrandId } });
+      expect(iso(shown.updatedAt)).toBe(iso(row.updatedAt));
+    });
+
+    it('a device brand deleted meanwhile is a 404, not a 409', async () => {
+      const version = await load();
+      await prisma.deviceModel.deleteMany({ where: { deviceBrandId } });
+      await prisma.deviceBrand.delete({ where: { id: deviceBrandId } });
+
+      expectNotFound(
+        await devices.setBrandActive(deviceBrandId, false, version).catch((e: unknown) => e),
+      );
+    });
+  });
+
+  // ─── PATCH /admin/devices/models/:id/activate | /deactivate (TASK-2673) ───────
+
+  describe('device model activate / deactivate from the list row', () => {
+    const load = async () => iso((await devices.findModelById(deviceModelId)).updatedAt);
+
+    it('refuses B’s activate over A’s deactivate — 409 STALE_WRITE, the model stays hidden', async () => {
+      const version = await load();
+
+      await devices.setModelActive(deviceModelId, false, version);
+      const caught = await devices
+        .setModelActive(deviceModelId, true, version)
+        .catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.deviceModel.findUniqueOrThrow({ where: { id: deviceModelId } });
+      expect(row.isActive).toBe(false);
+    });
+
+    it('refuses B’s deactivate over A’s activate — 409 STALE_WRITE, the model stays shown', async () => {
+      await prisma.deviceModel.update({ where: { id: deviceModelId }, data: { isActive: false } });
+      const version = await load();
+
+      await devices.setModelActive(deviceModelId, true, version);
+      const caught = await devices
+        .setModelActive(deviceModelId, false, version)
+        .catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.deviceModel.findUniqueOrThrow({ where: { id: deviceModelId } });
+      expect(row.isActive).toBe(true);
+    });
+
+    it('lets a toggle from the current version through and moves the version on', async () => {
+      const version = await load();
+
+      const hidden = await devices.setModelActive(deviceModelId, false, version);
+      expect(hidden.isActive).toBe(false);
+      expect(hidden.brandName).toBe(`Apple ${tag}`);
+      expect(iso(hidden.updatedAt)).not.toBe(version);
+
+      const shown = await devices.setModelActive(deviceModelId, true, iso(hidden.updatedAt));
+      expect(shown.isActive).toBe(true);
+      const row = await prisma.deviceModel.findUniqueOrThrow({ where: { id: deviceModelId } });
+      expect(iso(shown.updatedAt)).toBe(iso(row.updatedAt));
+    });
+
+    it('a device model deleted meanwhile is a 404, not a 409', async () => {
+      const version = await load();
+      await prisma.deviceModel.delete({ where: { id: deviceModelId } });
+
+      expectNotFound(
+        await devices.setModelActive(deviceModelId, false, version).catch((e: unknown) => e),
+      );
+    });
+  });
 });
