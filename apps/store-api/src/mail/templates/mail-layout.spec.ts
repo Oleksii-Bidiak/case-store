@@ -1,8 +1,12 @@
 import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 import { mailboxDisplayName } from './mail-render-options';
+import { buildAccountLockedEmail } from './account-locked.template';
 import { buildAccountSetupEmail } from './account-setup.template';
-import { buildEmailChangeNoticeEmail } from './email-change.template';
+import { buildEmailChangeConfirmEmail, buildEmailChangeNoticeEmail } from './email-change.template';
+import { buildEmailVerificationEmail } from './email-verification.template';
 import { buildOrderConfirmationEmail } from './order-confirmation.template';
+import { buildOrderPaymentExpiredEmail } from './order-payment-expired.template';
+import { buildOrderReplacedEmail } from './order-replaced.template';
 import { buildOrderShippedEmail } from './order-shipped.template';
 import { buildPasswordResetEmail } from './password-reset.template';
 
@@ -142,6 +146,79 @@ describe('every letter goes through the shared shell', () => {
       expect(html).not.toMatch(/<a [^>]*display:inline-block;padding/);
     },
   );
+});
+
+/**
+ * `renderButton` trusts its caller to have escaped `href` (review of TASK-2649).
+ * Every letter with a button is fed a URL that would break out of the attribute;
+ * a caller that forgets the escape fails here instead of in an inbox.
+ */
+describe('every button link is escaped by its caller', () => {
+  const EVIL = 'https://x.test/a?b=1&c="><script>';
+  const ESCAPED = 'href="https://x.test/a?b=1&amp;c=&quot;&gt;&lt;script&gt;"';
+  const ID = '550e8400-e29b-41d4-a716-446655440000';
+
+  const letters: Array<[string, string]> = [
+    [
+      'order confirmation',
+      buildOrderConfirmationEmail({
+        orderStatusUrl: EVIL,
+        order: {
+          id: ID,
+          createdAt: new Date('2026-11-30T10:00:00Z'),
+          items: [],
+          subtotal: '0',
+          discount: '0',
+          shippingCost: '0',
+          tax: '0',
+          total: '0',
+          shippingAddress: null,
+        },
+      }).html,
+    ],
+    [
+      'payment expired',
+      buildOrderPaymentExpiredEmail({ order: { id: ID, items: [] }, reorderUrl: EVIL }).html,
+    ],
+    [
+      'order replaced',
+      buildOrderReplacedEmail({ oldOrderId: ID, newOrderId: ID, orderStatusUrl: EVIL }).html,
+    ],
+    [
+      'password reset',
+      buildPasswordResetEmail({ to: 'a@x.test', resetUrl: EVIL, expiresInHuman: '1 годину' }).html,
+    ],
+    [
+      'email verification',
+      buildEmailVerificationEmail({ to: 'a@x.test', verifyUrl: EVIL, expiresInHuman: '1 день' })
+        .html,
+    ],
+    [
+      'account setup',
+      buildAccountSetupEmail({ to: 'a@x.test', setupUrl: EVIL, expiresInHuman: '1 день' }).html,
+    ],
+    ['account locked', buildAccountLockedEmail({ to: 'a@x.test', supportUrl: EVIL }).html],
+    [
+      'email change confirm',
+      buildEmailChangeConfirmEmail({ to: 'a@x.test', confirmUrl: EVIL, expiresInHuman: '1 день' })
+        .html,
+    ],
+    [
+      'email change notice',
+      buildEmailChangeNoticeEmail({
+        to: 'a@x.test',
+        newEmail: 'b@x.test',
+        revertUrl: EVIL,
+        revertExpiresInHuman: '7 днів',
+      }).html,
+    ],
+  ];
+
+  it.each(letters)('%s', (_name, html) => {
+    expect(html).toContain('<td bgcolor="#0f172a"');
+    expect(html).toContain(ESCAPED);
+    expect(html).not.toContain('"><script>');
+  });
 });
 
 describe('escapeHtml', () => {
