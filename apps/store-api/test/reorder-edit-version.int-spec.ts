@@ -1,16 +1,25 @@
 import { HttpException } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
-import { BannerPlacement, HomeBlockType, PageKind, PublishStatus } from '@prisma/client';
+import {
+  BannerPlacement,
+  CarouselSource,
+  HomeBlockType,
+  PageKind,
+  PublishStatus,
+} from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PinoLogger } from 'nestjs-pino';
 import { AttributeDefinitionRepository } from '../src/attribute-definition/attribute-definition.repository';
 import { BannerRepository } from '../src/banners/banners.repository';
 import { BannerService } from '../src/banners/banners.service';
+import { BlogRepository } from '../src/blog/blog.repository';
+import { CarouselRepository } from '../src/carousels/carousels.repository';
 import { CategoryRepository } from '../src/category/category.repository';
 import { CategoryService } from '../src/category/category.service';
 import { DeviceRepository } from '../src/device/device.repository';
 import { DeviceService } from '../src/device/device.service';
+import { PickupPointRepository } from '../src/delivery/pickup-point.repository';
 import { FaqRepository } from '../src/faq/faq.repository';
 import { FaqService } from '../src/faq/faq.service';
 import { HomeBlockRepository } from '../src/home-block/home-block.repository';
@@ -49,6 +58,9 @@ describe('a reorder never moves an edit form’s version token (integration)', (
   let categories: CategoryService;
   let homeBlocks: HomeBlockRepository;
   let attributes: AttributeDefinitionRepository;
+  let blog: BlogRepository;
+  let carousels: CarouselRepository;
+  let pickupPoints: PickupPointRepository;
 
   const tag = randomUUID().slice(0, 8);
 
@@ -74,6 +86,9 @@ describe('a reorder never moves an edit form’s version token (integration)', (
         CategoryRepository,
         HomeBlockRepository,
         AttributeDefinitionRepository,
+        BlogRepository,
+        CarouselRepository,
+        PickupPointRepository,
       ],
     }).compile();
 
@@ -97,6 +112,9 @@ describe('a reorder never moves an edit form’s version token (integration)', (
     );
     homeBlocks = moduleRef.get(HomeBlockRepository);
     attributes = moduleRef.get(AttributeDefinitionRepository);
+    blog = moduleRef.get(BlogRepository);
+    carousels = moduleRef.get(CarouselRepository);
+    pickupPoints = moduleRef.get(PickupPointRepository);
   });
 
   beforeEach(clean);
@@ -113,6 +131,9 @@ describe('a reorder never moves an edit form’s version token (integration)', (
     await prisma.faqItem.deleteMany({ where: { question: { contains: tag } } });
     await prisma.deviceBrand.deleteMany({ where: { slug: { endsWith: `-${tag}` } } });
     await prisma.homeBlock.deleteMany({ where: { title: { endsWith: tag } } });
+    await prisma.blogCategory.deleteMany({ where: { slug: { endsWith: `-${tag}` } } });
+    await prisma.carousel.deleteMany({ where: { title: { endsWith: tag } } });
+    await prisma.pickupPoint.deleteMany({ where: { name: { endsWith: tag } } });
     await prisma.category.deleteMany({
       where: { slug: { endsWith: `-${tag}` }, parentId: { not: null } },
     });
@@ -239,6 +260,68 @@ describe('a reorder never moves an edit form’s version token (integration)', (
 
     const saved = await expectSaved(attributes.update(a.id, { label: 'Склад' }, version));
     expect(saved.label).toBe('Склад');
+  });
+
+  it('blog category: a save from before B’s reorder goes through', async () => {
+    const a = await prisma.blogCategory.create({
+      data: { name: `A ${tag}`, slug: `a-${tag}`, sortOrder: 900 },
+    });
+    const b = await prisma.blogCategory.create({
+      data: { name: `B ${tag}`, slug: `b-${tag}`, sortOrder: 901 },
+    });
+    const version = iso(a.updatedAt);
+
+    const loaded = (await blog.findAllCategories()).map((category) => category.id);
+    const { orderedIds, expectedIds } = swap(loaded, a.id, b.id);
+    await blog.reorderCategories(orderedIds, expectedIds);
+    expect((await prisma.blogCategory.findUniqueOrThrow({ where: { id: a.id } })).sortOrder).toBe(
+      loaded.indexOf(b.id),
+    );
+
+    const saved = await expectSaved(blog.updateCategory(a.id, { name: `From A ${tag}` }, version));
+    expect(saved.name).toBe(`From A ${tag}`);
+  });
+
+  it('carousel: a save from before B’s reorder goes through', async () => {
+    const a = await prisma.carousel.create({
+      data: { title: `A ${tag}`, source: CarouselSource.MANUAL, sortOrder: 900 },
+    });
+    const b = await prisma.carousel.create({
+      data: { title: `B ${tag}`, source: CarouselSource.MANUAL, sortOrder: 901 },
+    });
+    const version = iso(a.updatedAt);
+
+    const loaded = (await carousels.findAllAdmin()).carousels.map((carousel) => carousel.id);
+    const { orderedIds, expectedIds } = swap(loaded, a.id, b.id);
+    await carousels.reorder(orderedIds, expectedIds);
+    expect((await prisma.carousel.findUniqueOrThrow({ where: { id: a.id } })).sortOrder).toBe(
+      loaded.indexOf(b.id),
+    );
+
+    const saved = await expectSaved(carousels.update(a.id, { title: `From A ${tag}` }, version));
+    expect(saved.title).toBe(`From A ${tag}`);
+  });
+
+  it('pickup point: a save from before B’s reorder goes through', async () => {
+    const point = (name: string, sortOrder: number) =>
+      prisma.pickupPoint.create({
+        data: { name: `${name} ${tag}`, city: 'Київ', address: 'вул. Хрещатик, 1', sortOrder },
+      });
+    const a = await point('A', 900);
+    const b = await point('B', 901);
+    const version = iso(a.updatedAt);
+
+    const loaded = (await pickupPoints.listAll()).map((row) => row.id);
+    const { orderedIds, expectedIds } = swap(loaded, a.id, b.id);
+    await pickupPoints.reorderAll(orderedIds, expectedIds);
+    expect((await prisma.pickupPoint.findUniqueOrThrow({ where: { id: a.id } })).sortOrder).toBe(
+      loaded.indexOf(b.id),
+    );
+
+    const saved = await expectSaved(
+      pickupPoints.update(a.id, { address: 'вул. Хрещатик, 2' }, version),
+    );
+    expect(saved.address).toBe('вул. Хрещатик, 2');
   });
 
   // ─── Home blocks: reorder, and the insert that shifts the page ───────────────
