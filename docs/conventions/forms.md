@@ -363,7 +363,10 @@ covered — the App Router cannot cancel popstate. Exempt: immediate-save pieces
 ### 8d. Row actions without a draft
 
 A toggle, publish or move from a list row sends the row's `updatedAt`; on a stale 409 it shows a
-toast («…щойно змінив інший співробітник — список оновлено») and re-reads the list.
+toast («…щойно змінив інший співробітник — список оновлено») and re-reads the list. Covered today:
+the discount status toggle, banner and FAQ moves, the contact-message status, the pickup-point
+status. Not yet: publish / unpublish of pages, home blocks, banners, carousels and blog posts, and
+the brand and add-on service status toggles — they write without a version (TASK-2673).
 
 ---
 
