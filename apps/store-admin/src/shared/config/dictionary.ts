@@ -952,6 +952,8 @@ export const dict = {
     // keeps another employee's email to itself, so the row says who in
     // general rather than which address.
     deletedByUnnamed: "співробітник",
+    // TASK-2535: the «Історія змін» column holding the expand toggle.
+    historyColDetails: "Деталі",
   },
 
   // TASK-360: supplier-catalogue import.

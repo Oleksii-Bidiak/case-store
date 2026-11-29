@@ -337,6 +337,10 @@ describe("AdminProductPreviewView — right column", () => {
   });
 
   it("shows the change history to a reader of the log, with «Уся історія →»", async () => {
+    // A realistic interceptor entry (TASK-2535): the request line and the
+    // uuids must never reach the card — only the sentence and what changed.
+    const ENTRY_PRODUCT = "0b9d2f4e-1c2a-4b3d-9e8f-123456789abc";
+    const ENTRY_CATEGORY = "c0ffee00-1111-4222-8333-444455556666";
     stub({
       audit: [
         {
@@ -346,10 +350,27 @@ describe("AdminProductPreviewView — right column", () => {
           actorRole: "MANAGER",
           action: "product.update",
           entityType: "product",
-          entityId: PRODUCT_ID,
-          summary: "Ціна змінена",
-          diff: null,
+          entityId: ENTRY_PRODUCT,
+          summary: `PATCH /api/products/${ENTRY_PRODUCT}`,
+          diff: {
+            categoryId: { to: ENTRY_CATEGORY },
+            expectedUpdatedAt: { to: "2026-09-28T13:11:00.000Z" },
+          },
           createdAt: "2026-09-28T13:12:00.000Z",
+          refs: [
+            {
+              id: ENTRY_PRODUCT,
+              type: "product",
+              name: "Чохол MagSafe",
+              deleted: false,
+            },
+            {
+              id: ENTRY_CATEGORY,
+              type: "category",
+              name: "Чохли для iPhone",
+              deleted: false,
+            },
+          ],
         },
       ],
     });
@@ -357,8 +378,15 @@ describe("AdminProductPreviewView — right column", () => {
 
     const history = await screen.findByRole("region", { name: o.history });
     expect(
-      await within(history).findByText("Ціна змінена"),
+      await within(history).findByText("товар «Чохол MagSafe»"),
     ).toBeInTheDocument();
+    expect(
+      within(history).getByText(/Категорія → Чохли для iPhone/),
+    ).toBeInTheDocument();
+    expect(history.textContent).not.toContain("PATCH");
+    expect(history.textContent).not.toMatch(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/,
+    );
     expect(
       within(history).getByRole("link", { name: o.historyAll }),
     ).toHaveAttribute("href", `/products/${PRODUCT_ID}`);
