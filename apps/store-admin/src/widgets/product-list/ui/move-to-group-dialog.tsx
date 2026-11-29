@@ -22,7 +22,7 @@
 
 import * as React from "react";
 
-import { useQuickCreateProductGroup } from "@/features/product-group-quick-create";
+import { useQuickCreateProductGroup } from "@/features/product-group-form";
 import {
   Button,
   Combobox,

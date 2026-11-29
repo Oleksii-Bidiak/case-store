@@ -9,7 +9,7 @@ import {
 import {
   placeProductGroupSaveError,
   productGroupNameSchema,
-} from "@/features/product-group-form";
+} from "./product-group-schema";
 import { toast } from "@/shared/ui/toast";
 import { dict } from "@/shared/config";
 import { refusalMessage } from "@/shared/lib/refusal-message";
