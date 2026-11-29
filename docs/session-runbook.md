@@ -805,7 +805,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SN2 — історія змін людською мовою (TASK-2534, 2535; після мержу SN1)
 
 ```
-Створи worktree feature-2534-admin-history і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2534-admin-history -b worktree-feature-2534-admin-history develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2534 і 2535 у BACKLOG.md і скіл fsd-component. Агентом Explore знайди всі місця адмінки, де показано історію змін чи журнал дій (сторінка «Журнал дій», «Огляд товару», картка товару, замовлення, повернення, покупці та інші), і для кожного — що саме бачить працівник: назви полів, значення, сирі ідентифікатори. Склади план: одне спільне форматування запису журналу (назва поля українською, значення замість ідентифікатора з посиланням на сутність, службові поля — у згорнутих «Технічних деталях»), яким користуються всі знайдені місця; чого бракує у відповіді API, щоб показати назву замість ідентифікатора. Покажи перелік місць зі знімками «було» і план, чекай схвалення.
 
@@ -823,7 +823,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SN3 — масові дії й вибір (TASK-2539, 2530, 2540, 2532, 2531; після мержу SN2)
 
 ```
-Створи worktree feature-2539-admin-bulk і працюй у ньому. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2539-admin-bulk -b worktree-feature-2539-admin-bulk develop, потім EnterWorktree з path. Перед першою збіркою виконай у worktree: npm install, npm run db:generate, npm run generate:api.
 
 Увійди в plan mode. Прочитай рядки TASK-2539, 2530, 2540, 2532, 2531 і 837 у BACKLOG.md, скіл fsd-component, apps/store-admin/src/shared/ui/data-registry, features/product-bulk-undo і widgets/product-list. Склади план: (1) скасування останньої масової дії як спільна частина реєстру, а не лише товарів, — перелік реєстрів і дій, які можна й не можна скасувати; (2) вибір рядків, що переживає масову дію й перезавантаження (сховище, термін життя, що робити з рядками, яких уже немає), без зміни поведінки скасування; (3) оновлення відкритих карток після запису й при поверненні у вкладку; (4) створення групи з діалогу «Перемістити до групи». Покажи план, чекай схвалення.
 
