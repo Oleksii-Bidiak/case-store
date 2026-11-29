@@ -10,6 +10,7 @@
 
 import { http, HttpResponse } from "msw";
 import {
+  act,
   renderWithProviders,
   screen,
   userEvent,
@@ -76,6 +77,7 @@ interface Served {
   specsVersion: string;
   deviceModelIds: string[];
   deviceCompatVersion: string;
+  attributes: Record<string, string>;
 }
 
 interface Write {
@@ -85,7 +87,7 @@ interface Write {
 }
 
 /** The product as the server holds it, every write judged by its own token. */
-function stubServer() {
+function stubServer(initial: Partial<Served> = {}) {
   let tick = 0;
   const served: Served = {
     name: "Чохол MagSafe",
@@ -95,6 +97,8 @@ function stubServer() {
     specsVersion: hex(0, "a"),
     deviceModelIds: [],
     deviceCompatVersion: hex(0, "c"),
+    attributes: {},
+    ...initial,
   };
   const writes: Write[] = [];
 
@@ -112,7 +116,7 @@ function stubServer() {
     categoryId: CATEGORY_ID,
     groupId: null,
     brand: null,
-    attributes: {},
+    attributes: served.attributes,
     positionOrder: 0,
     isActive: false,
     metaTitle: null,
@@ -205,6 +209,9 @@ function stubServer() {
       writes.push({ kind: "product", status: 200, body });
       served.name = body.name as string;
       served.sku = (body.sku as string | undefined) ?? null;
+      served.attributes =
+        (body.attributes as Record<string, string> | undefined) ??
+        served.attributes;
       tick += 1;
       served.updatedAt = `2026-06-01T10:00:0${tick}.000Z`;
       return HttpResponse.json({ data: entity() });
@@ -248,7 +255,7 @@ function stubServer() {
 
 async function renderPage() {
   const user = userEvent.setup();
-  renderWithProviders(
+  const { queryClient } = renderWithProviders(
     <UnsavedChangesProvider>
       {/* A menu link; its own preventDefault keeps jsdom from navigating
           once the guard lets a clean page go. */}
@@ -266,7 +273,7 @@ async function renderPage() {
   await waitFor(() =>
     expect(screen.getByLabelText(pf.name)).toHaveValue("Чохол MagSafe"),
   );
-  return user;
+  return Object.assign(user, { queryClient });
 }
 
 const nameInput = () => screen.getByLabelText(pf.name);
@@ -476,5 +483,126 @@ describe("EditProductView — leaving with unsaved edits (TASK-2538)", () => {
     await pageIsClean();
     await user.click(menuLink());
     expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
+  });
+});
+
+describe("EditProductView — a background refetch over a draft (TASK-2540)", () => {
+  const COLLEAGUE_AT = "2026-06-02T12:00:00.000Z";
+  const attrKey = (n: number) => screen.getByLabelText(pf.attrKeyAria(n));
+  const attrValue = (n: number) => screen.getByLabelText(pf.attrValueAria(n));
+
+  it("keeps the typed field and the edited attributes, refreshes a pristine field, and still saves against the version the draft started from", async () => {
+    const { writes, colleague } = stubServer({
+      attributes: { material: "silicone", color: "black" },
+    });
+    const user = await renderPage();
+    await waitFor(() => expect(attrKey(1)).toHaveValue("material"));
+
+    await user.type(nameInput(), " New");
+    await user.clear(attrValue(1));
+    await user.type(attrValue(1), "leather");
+
+    // A colleague's save in another tab: a field this operator did not touch,
+    // and the attributes reordered with a row added.
+    colleague({
+      sku: "COLLEAGUE-1",
+      attributes: { color: "red", material: "silicone", size: "L" },
+      updatedAt: COLLEAGUE_AT,
+    });
+    // What a cross-tab message or a return to the tab does to the open card.
+    await act(() => user.queryClient.refetchQueries({ type: "active" }));
+
+    await waitFor(() => expect(skuInput()).toHaveValue("COLLEAGUE-1"));
+    expect(nameInput()).toHaveValue("Чохол MagSafe New");
+    // The draft's attributes stay exactly as the operator left them — no row
+    // pairs the operator's value with the colleague's key.
+    expect(attrKey(1)).toHaveValue("material");
+    expect(attrValue(1)).toHaveValue("leather");
+    expect(attrKey(2)).toHaveValue("color");
+    expect(attrValue(2)).toHaveValue("black");
+    expect(screen.queryByLabelText(pf.attrKeyAria(3))).not.toBeInTheDocument();
+
+    await user.click(saveButton());
+
+    expect(
+      await within(bar()).findByText(c.staleWriteTitle),
+    ).toBeInTheDocument();
+    expect(writes).toEqual([
+      expect.objectContaining({
+        kind: "product",
+        status: 409,
+        body: expect.objectContaining({
+          expectedUpdatedAt: "2026-06-01T09:00:00.000Z",
+          name: "Чохол MagSafe New",
+        }),
+      }),
+    ]);
+    expect(attrValue(1)).toHaveValue("leather");
+
+    // «Перечитати» lets the held list go: the colleague's rows, as written.
+    await user.click(screen.getByRole("button", { name: c.staleWriteReload }));
+    await waitFor(() => expect(attrKey(3)).toHaveValue("size"));
+    expect(attrKey(1)).toHaveValue("color");
+    expect(attrValue(1)).toHaveValue("red");
+    expect(attrValue(2)).toHaveValue("silicone");
+  });
+
+  it("«Залишити мої зміни» then saves the operator's list as typed, and the card stays on it", async () => {
+    const { writes, colleague } = stubServer({
+      attributes: { material: "silicone", color: "black" },
+    });
+    const user = await renderPage();
+    await waitFor(() => expect(attrKey(1)).toHaveValue("material"));
+    await user.clear(attrValue(1));
+    await user.type(attrValue(1), "leather");
+    colleague({
+      attributes: { color: "red", material: "silicone", size: "L" },
+      updatedAt: COLLEAGUE_AT,
+    });
+    await act(() => user.queryClient.refetchQueries({ type: "active" }));
+    await user.click(saveButton());
+    await within(bar()).findByText(c.staleWriteTitle);
+
+    await user.click(
+      screen.getByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    await user.click(saveButton());
+    await pageIsClean();
+
+    expect(writes[1]).toMatchObject({
+      kind: "product",
+      status: 200,
+      body: {
+        expectedUpdatedAt: COLLEAGUE_AT,
+        attributes: { material: "leather", color: "black" },
+      },
+    });
+    expect(attrKey(1)).toHaveValue("material");
+    expect(attrValue(1)).toHaveValue("leather");
+    expect(attrKey(2)).toHaveValue("color");
+  });
+
+  it("re-seeds the attributes from the server while they are pristine", async () => {
+    const { colleague } = stubServer({
+      attributes: { material: "silicone" },
+    });
+    const user = await renderPage();
+    await waitFor(() => expect(attrKey(1)).toHaveValue("material"));
+
+    await user.type(nameInput(), " New");
+    colleague({
+      attributes: { color: "red", material: "TPU" },
+      updatedAt: COLLEAGUE_AT,
+    });
+    await act(() => user.queryClient.refetchQueries({ type: "active" }));
+
+    await waitFor(() => expect(attrKey(2)).toHaveValue("material"));
+    expect(attrKey(1)).toHaveValue("color");
+    expect(attrValue(1)).toHaveValue("red");
+    expect(attrValue(2)).toHaveValue("TPU");
+    expect(nameInput()).toHaveValue("Чохол MagSafe New");
   });
 });

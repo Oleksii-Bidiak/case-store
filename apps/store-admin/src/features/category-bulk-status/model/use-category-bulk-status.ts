@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getAdminCategoryControllerFindAllWithProductCountQueryKey,
+  getAdminCategoryControllerFindByIdQueryKey,
   getCategoryControllerGetAdminTreeQueryKey,
   useAdminCategoryControllerSetStatusMany,
 } from "@/entities/category";
@@ -60,7 +61,7 @@ export function useCategoryBulkStatus({
     announceDone: (_response, ids, isActive) =>
       t.announce.done(ids.length, isActive),
     announceFailed: t.announce.failed,
-    onWritten: (response) => {
+    onWritten: (response, ids) => {
       queryClient.setQueryData(
         getCategoryControllerGetAdminTreeQueryKey(),
         response,
@@ -68,6 +69,13 @@ export function useCategoryBulkStatus({
       void queryClient.invalidateQueries({
         queryKey: getAdminCategoryControllerFindAllWithProductCountQueryKey(),
       });
+      // TASK-2688: the card of every written category too, as the undo does —
+      // an open category form otherwise shows the old status until a reload.
+      for (const id of new Set(ids)) {
+        void queryClient.invalidateQueries({
+          queryKey: getAdminCategoryControllerFindByIdQueryKey(id),
+        });
+      }
     },
     onSuccess,
   });

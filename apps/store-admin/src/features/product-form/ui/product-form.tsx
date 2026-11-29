@@ -294,6 +294,16 @@ const EMPTY_VALUES: ProductFormInput = {
 
 const SEO_FIELDS = ["metaTitle", "metaDescription", "keywords", "ogImage"];
 
+/** Any `true` leaf in an RHF `dirtyFields` branch (arrays carry `false` rows). */
+function hasDirtyEntry(branch: unknown): boolean {
+  if (branch === true) return true;
+  if (Array.isArray(branch)) return branch.some(hasDirtyEntry);
+  if (branch && typeof branch === "object") {
+    return Object.values(branch).some(hasDirtyEntry);
+  }
+  return false;
+}
+
 /** Create mode has no lock: nothing to refetch, never a stale 409. */
 const NO_FRESH = () =>
   Promise.reject(new Error("A new product has no saved version"));
@@ -344,6 +354,19 @@ export function ProductForm({
   controllerRef,
 }: ProductFormProps) {
   const formId = React.useId();
+  // TASK-2540: `attributes` is a whole-list `useFieldArray`, and
+  // `keepDirtyValues` merges it per INDEX (forms.md Rule 2a note) — a refetch
+  // that reorders or adds rows under a dirty list pairs the operator's value
+  // with a colleague's key. So while the list is dirty it is seeded from the
+  // list it was seeded with when the editing began (held on the first dirty
+  // render, released once pristine — the `useEditLockToken` shape); the other
+  // fields keep refreshing, and the save still meets the 409 panel.
+  const incoming = defaultValues
+    ? { ...EMPTY_VALUES, ...defaultValues }
+    : undefined;
+  const [heldAttributes, setHeldAttributes] = React.useState<
+    ProductFormInput["attributes"] | null
+  >(null);
   const {
     register,
     control,
@@ -356,9 +379,18 @@ export function ProductForm({
   } = useForm<ProductFormInput, unknown, ProductFormValues>({
     resolver: zodResolver(productSchema),
     defaultValues: EMPTY_VALUES,
-    values: defaultValues ? { ...EMPTY_VALUES, ...defaultValues } : undefined,
+    values:
+      incoming && heldAttributes
+        ? { ...incoming, attributes: heldAttributes }
+        : incoming,
     resetOptions: { keepDirtyValues: true },
   });
+  const attributesDirty = hasDirtyEntry(dirtyFields.attributes);
+  if (attributesDirty && heldAttributes === null && incoming) {
+    setHeldAttributes(incoming.attributes);
+  } else if (!attributesDirty && heldAttributes !== null) {
+    setHeldAttributes(null);
+  }
 
   const {
     fields: attributeFields,

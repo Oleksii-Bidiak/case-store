@@ -1,10 +1,17 @@
 "use client";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationCache,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useState } from "react";
 import { AuthProvider } from "@/entities/session";
 import { dict } from "@/shared/config";
+import { announceWrite } from "@/shared/lib/cross-tab-sync";
+import { useCrossTabRefresh } from "@/shared/lib/use-cross-tab-refresh";
+import { useRefetchOnReturn } from "@/shared/lib/use-refetch-on-return";
 import { Toaster } from "@/shared/ui";
 
 /**
@@ -22,10 +29,25 @@ import { Toaster } from "@/shared/ui";
  */
 const TOAST_DURATION_MS = 6000;
 
+/**
+ * Keeps open cards and lists current without a reload (TASK-2540): another
+ * tab's write refreshes this one (`useCrossTabRefresh`), and a return after a
+ * while re-reads what is on screen (`useRefetchOnReturn`). Renders nothing.
+ */
+function QuerySync() {
+  useCrossTabRefresh();
+  useRefetchOnReturn();
+  return null;
+}
+
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
+        // TASK-2540: every successful write tells the other admin tabs. Every
+        // mutation, not a list of "real" ones — a spare refresh costs a round
+        // of GETs, a missed one is a card showing what is no longer true.
+        mutationCache: new MutationCache({ onSuccess: () => announceWrite() }),
         defaultOptions: {
           queries: {
             staleTime: 1000 * 60 * 5, // 5 minutes
@@ -37,6 +59,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <QuerySync />
       <AuthProvider>{children}</AuthProvider>
       {/*
        * `closeButton` renders a dismiss control on every toast. Swipe-to-dismiss
