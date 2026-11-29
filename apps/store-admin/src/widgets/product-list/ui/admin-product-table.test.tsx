@@ -2133,15 +2133,19 @@ describe("AdminProductTable — kept selection (TASK-2530)", () => {
    * The page shows product-1 only; the `ids` re-check answers from `pool`
    * (or fails), honouring the ids it is asked for like the API does.
    */
-  function stubPage(pool: unknown[], options: { failIds?: boolean } = {}) {
+  function stubPage(
+    pool: unknown[],
+    options: { failIds?: boolean; holdIds?: Promise<void> } = {},
+  ) {
     const idQueries: string[] = [];
     const pageRows = [makeProductRow({ isActive: true })];
     server.use(
-      http.get("*/api/products/admin/list", ({ request }) => {
+      http.get("*/api/products/admin/list", async ({ request }) => {
         const params = new URL(request.url).searchParams;
         const ids = params.get("ids");
         if (ids !== null) {
           idQueries.push(ids);
+          if (options.holdIds) await options.holdIds;
           if (options.failIds) {
             return HttpResponse.json({ message: "boom" }, { status: 500 });
           }
@@ -2248,6 +2252,44 @@ describe("AdminProductTable — kept selection (TASK-2530)", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(d.selectionPruned(1))).toBeNull();
     expect(screen.queryByText(d.selectionPruned(2))).toBeNull();
+  });
+
+  it("keeps the bulk actions disabled until the re-check has the kept rows", async () => {
+    storeSelection(["product-9"]);
+    let release: () => void = () => {};
+    const holdIds = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const idQueries = stubPage([OFF_PAGE], { holdIds });
+    renderTable();
+    await screen.findByText(P1);
+    await waitFor(() => expect(idQueries).toEqual(["product-9"]));
+
+    // Without product-9 in the snapshot, a hide now would undo only half.
+    expect(screen.getByRole("button", { name: d.bulkHide })).toBeDisabled();
+
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: d.bulkHide })).toBeEnabled(),
+    );
+  });
+
+  it("«Зняти вибір» clears the stored pick and the line about dropped rows", async () => {
+    storeSelection(["product-8", "product-9"]);
+    stubPage([OFF_PAGE]);
+    renderTable();
+    await screen.findByText(P1);
+    await screen.findByText(d.selectionPruned(1), { selector: "p" });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.common.table.clearSelection }),
+    );
+
+    expect(screen.getByText(d.bulkIdleHint)).toBeInTheDocument();
+    expect(
+      screen.queryByText(d.selectionPruned(1), { selector: "p" }),
+    ).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
   it("ignores a selection kept under another filter", async () => {

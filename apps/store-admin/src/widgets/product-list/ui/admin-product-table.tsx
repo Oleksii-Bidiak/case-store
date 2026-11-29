@@ -369,9 +369,9 @@ function AdminProductTableView() {
       setPrunedCount(ids.length);
       announcePolite(d.selectionPruned(ids.length));
     },
-    [announcePolite, deselect],
+    [announcePolite, deselect, setPrunedCount],
   );
-  useProductSelectionPrune({
+  const isRecheckingSelection = useProductSelectionPrune({
     selectedIds: selection.selectedIds,
     pageIds,
     filter: listFilter,
@@ -449,6 +449,12 @@ function AdminProductTableView() {
     bulkColor.isPending ||
     bulkCompat.isPending ||
     bulkUndo.isPending;
+  // The undo snapshot is read from the rows seen so far (TASK-2530 keeps the
+  // selection across writes and reloads): while the list or the kept-selection
+  // re-check is still reading, it would miss rows or hold their values from
+  // before the last write, and the undo would put back the wrong thing.
+  const isSnapshotStale = isFetching || isRecheckingSelection;
+  const bulkDisabled = isMutating || isSnapshotStale;
   // The toast, the «⋯» item and the click-time staleness check (TASK-2539).
   // Gated on every forward write: an undo replayed while a newer one is in
   // flight would land first and let that write commit an offer that can never
@@ -800,13 +806,15 @@ function AdminProductTableView() {
           overflowWhenIdle: true,
           overflow: [undoItem],
           notice: prunedCount > 0 ? d.selectionPruned(prunedCount) : undefined,
+          // The line is about the selection just cleared — it goes with it.
+          onCleared: () => setPrunedCount(0),
           actions: (
             <>
               {canEditCompat ? (
                 <Button
                   type="button"
                   size="sm"
-                  disabled={isMutating}
+                  disabled={bulkDisabled}
                   onClick={() => {
                     setCompatRows(snapshotRows(selectedIds()));
                     setCompatDialogOpen(true);
@@ -819,7 +827,7 @@ function AdminProductTableView() {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={isMutating}
+                disabled={bulkDisabled}
                 onClick={() => setStatus(true)}
               >
                 {d.bulkShow}
@@ -828,7 +836,7 @@ function AdminProductTableView() {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={isMutating}
+                disabled={bulkDisabled}
                 onClick={() => setStatus(false)}
               >
                 {d.bulkHide}
@@ -839,7 +847,7 @@ function AdminProductTableView() {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={isMutating}
+                disabled={bulkDisabled}
                 onClick={() => setGroupDialogOpen(true)}
               >
                 {d.bulkGroup}
@@ -848,7 +856,7 @@ function AdminProductTableView() {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={isMutating}
+                disabled={bulkDisabled}
                 onClick={() => setColorDialogOpen(true)}
               >
                 {d.bulkColor}

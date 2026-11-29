@@ -127,6 +127,8 @@ export interface DataRegistryProps<T> {
     isPending?: boolean;
     /** A line under the bar (see `RegistryBulkBar.notice`). */
     notice?: React.ReactNode;
+    /** After «Зняти вибір» cleared the selection — e.g. to drop `notice`. */
+    onCleared?: () => void;
   };
 
   /* states */
@@ -318,7 +320,10 @@ export function DataRegistry<T>({
               isPending={bulk.isPending}
               selectionPersisted={selection.isPersisted}
               notice={bulk.notice}
-              onClear={selection.clear}
+              onClear={() => {
+                selection.clear();
+                bulk.onCleared?.();
+              }}
             />
           ) : null}
         </div>

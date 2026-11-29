@@ -54,6 +54,11 @@ function chunk(ids: readonly string[], size: number): string[][] {
  * The queries sit under the admin list key, so the list invalidation after
  * each bulk write re-runs them. Nothing is reported while any of them is
  * loading, refetching or failed: an error must never empty the selection.
+ *
+ * Returns whether a re-check is still in flight. Until it lands the undo
+ * snapshot lacks those rows (or holds their values from before the last write),
+ * so the caller keeps the bulk actions disabled meanwhile. A failed re-check
+ * does not block them: the selection stays, the undo just covers fewer rows.
  */
 export function useProductSelectionPrune({
   selectedIds,
@@ -62,7 +67,7 @@ export function useProductSelectionPrune({
   enabled,
   onRows,
   onPruned,
-}: UseProductSelectionPruneOptions): void {
+}: UseProductSelectionPruneOptions): boolean {
   const offPage = useMemo(() => {
     const onPage = new Set(pageIds);
     // Sorted, so the chunks — and their query keys — do not depend on the
@@ -114,4 +119,10 @@ export function useProductSelectionPrune({
     const missing = answer.offPage.filter((id) => !found.has(id));
     if (missing.length > 0) callbacks.current.onPruned(missing);
   }, [answerKey]);
+
+  // The answer's effect above runs before the next click is handled, so once
+  // nothing is in flight the snapshot already holds every kept row.
+  return (
+    enabled && results.some((result) => result.isPending || result.isFetching)
+  );
 }
