@@ -19,6 +19,7 @@
  */
 
 import type { MailRenderOptions } from './mail-render-options';
+import { escapeHtml, renderLayout } from './mail-layout';
 
 /** The rendered email parts handed to the transport. */
 export interface MailTemplate {
@@ -63,16 +64,6 @@ const ORDER_NUMBER_LENGTH = 8;
 /** Short, human-friendly order number — the first 8 chars of the id, uppercased. */
 function orderNumber(id: string): string {
   return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
-}
-
-/** Escape the few characters that are unsafe in interpolated HTML text. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -138,19 +129,15 @@ function replyNoteHtml(note: string, options: MailRenderOptions): string {
 function renderPickupHtml(params: OrderShippedParams, options: MailRenderOptions): string {
   const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення готове до видачі${greetingName}!</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення готове до видачі${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Замовлення <strong>#${orderNumber(params.order.id)}</strong> чекає на вас у пункті самовивозу.
     </p>
     <p style="margin:16px 0 0;color:#334155;">${PICKUP_BRING_NUMBER}</p>
-    ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PICKUP_REPLY_NOTE, options)}
-  </div>
-</body>
-</html>`;
+    ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PICKUP_REPLY_NOTE, options)}`,
+    options,
+  );
 }
 
 function renderPickupText(params: OrderShippedParams, options: MailRenderOptions): string {
@@ -174,19 +161,15 @@ function renderPickupText(params: OrderShippedParams, options: MailRenderOptions
 function renderHtml(params: OrderShippedParams, options: MailRenderOptions): string {
   const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення відправлено${greetingName}!</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення відправлено${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Замовлення <strong>#${orderNumber(params.order.id)}</strong> передано перевізнику.
     </p>
     ${renderTrackingHtml(params.order.trackingNumber)}
-    ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PARCEL_REPLY_NOTE, options)}
-  </div>
-</body>
-</html>`;
+    ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PARCEL_REPLY_NOTE, options)}`,
+    options,
+  );
 }
 
 function renderText(params: OrderShippedParams, options: MailRenderOptions): string {

@@ -15,6 +15,7 @@
 
 import type { MailTemplate } from './order-shipped.template';
 import type { MailRenderOptions } from './mail-render-options';
+import { escapeHtml, renderLayout } from './mail-layout';
 
 /** Plain data object consumed by {@link buildOrderPaymentExpiredEmail}. */
 export interface OrderPaymentExpiredParams {
@@ -37,15 +38,6 @@ const ORDER_NUMBER_LENGTH = 8;
 
 function orderNumber(id: string): string {
   return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 const LEAD = 'оплату не отримано, тому замовлення скасовано, а товар повернуто в продаж.';
@@ -80,19 +72,15 @@ function renderHtml(params: OrderPaymentExpiredParams, options: MailRenderOption
 </p>`
     : '';
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Оплату не отримано${greetingName}</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Оплату не отримано${greetingName}</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Замовлення <strong>#${orderNumber(params.order.id)}</strong>: ${LEAD}
     </p>
     ${renderItemsHtml(params.order.items)}
-    ${button}${replyNote}
-  </div>
-</body>
-</html>`;
+    ${button}${replyNote}`,
+    options,
+  );
 }
 
 function renderText(params: OrderPaymentExpiredParams, options: MailRenderOptions): string {

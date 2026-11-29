@@ -14,6 +14,7 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
+import { escapeHtml, renderLayout } from './mail-layout';
 
 /** JSON-safe payload of the letter to the NEW address. */
 export interface EmailChangeConfirmMailPayload {
@@ -37,25 +38,8 @@ export interface EmailChangeNoticeMailPayload {
   revertExpiresInHuman: string;
 }
 
-/** Escape the few characters that are unsafe in interpolated HTML text. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function layout(inner: string): string {
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-${inner}
-  </div>
-</body>
-</html>`;
+  return renderLayout(inner);
 }
 
 function button(url: string, label: string): string {

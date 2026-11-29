@@ -7,6 +7,7 @@
  */
 import type { DeliveryMethod } from '@prisma/client';
 import type { MailRenderOptions } from './mail-render-options';
+import { escapeHtml, renderLayout } from './mail-layout';
 
 /**
  * Snapshotted shipping address as stored on the order. Mirrors `AddressDto`:
@@ -122,16 +123,6 @@ const ORDER_NUMBER_LENGTH = 8;
 /** Short, human-friendly order number — the first 8 chars of the id, uppercased. */
 export function orderNumber(id: string): string {
   return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
-}
-
-/** Escape the few characters that are unsafe in interpolated HTML text. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -450,11 +441,8 @@ function renderHtml(params: OrderConfirmationParams, options: MailRenderOptions)
     : '';
   const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Дякуємо за ваше замовлення${greetingName}!</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Дякуємо за ваше замовлення${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Ваше замовлення <strong>#${orderNumber(order.id)}</strong> отримано та обробляється.
     </p>
@@ -477,10 +465,9 @@ ${renderTotalsHtml(order)}
     </table>
     ${renderDeliveryHtml(order)}
     ${renderStatusLinkHtml(params.orderStatusUrl, params.orderLookupUrl)}
-    ${renderLookupLinkHtml(params.orderLookupUrl)}${replyNote}
-  </div>
-</body>
-</html>`;
+    ${renderLookupLinkHtml(params.orderLookupUrl)}${replyNote}`,
+    options,
+  );
 }
 
 // ─── Plain-text rendering ────────────────────────────────────────────────────

@@ -8,6 +8,7 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
+import { escapeHtml, renderLayout } from './mail-layout';
 
 /**
  * JSON-safe payload for a password-reset email, as stored in a `NotificationOutbox` row.
@@ -23,25 +24,12 @@ export interface PasswordResetMailPayload {
   expiresInHuman: string;
 }
 
-/** Escape the few characters that are unsafe in interpolated HTML text. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function renderHtml(payload: PasswordResetMailPayload): string {
   const url = escapeHtml(payload.resetUrl);
   const expires = escapeHtml(payload.expiresInHuman);
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Скидання пароля</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Скидання пароля</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Ми отримали запит на скидання пароля для вашого облікового запису. Натисніть
       кнопку нижче, щоб установити новий пароль.
@@ -58,10 +46,8 @@ function renderHtml(payload: PasswordResetMailPayload): string {
     <p style="margin:16px 0 0;color:#94a3b8;font-size:13px;">
       Посилання дійсне ${expires}. Якщо ви не надсилали цей запит, просто
       проігноруйте цей лист — ваш пароль залишиться незмінним.
-    </p>
-  </div>
-</body>
-</html>`;
+    </p>`,
+  );
 }
 
 function renderText(payload: PasswordResetMailPayload): string {

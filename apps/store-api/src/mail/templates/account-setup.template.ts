@@ -11,6 +11,7 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
+import { escapeHtml, renderLayout } from './mail-layout';
 
 /**
  * JSON-safe payload for the setup letter, as stored in a `NotificationOutbox` row.
@@ -27,25 +28,12 @@ export interface AccountSetupMailPayload {
   expiresInHuman: string;
 }
 
-/** Escape the few characters that are unsafe in interpolated HTML text. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function renderHtml(payload: AccountSetupMailPayload): string {
   const url = escapeHtml(payload.setupUrl);
   const expires = escapeHtml(payload.expiresInHuman);
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Задайте пароль до акаунта</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Задайте пароль до акаунта</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Під час оформлення замовлення ми створили для вас акаунт на цю пошту.
       Задайте пароль, щоб надалі входити з будь-якого пристрою.
@@ -66,10 +54,8 @@ function renderHtml(payload: AccountSetupMailPayload): string {
     <p style="margin:16px 0 0;color:#94a3b8;font-size:13px;">
       Посилання дійсне ${expires}. Якщо ви не оформлювали замовлення в нашому
       магазині, просто проігноруйте цей лист.
-    </p>
-  </div>
-</body>
-</html>`;
+    </p>`,
+  );
 }
 
 function renderText(payload: AccountSetupMailPayload): string {
