@@ -16,6 +16,7 @@ import {
 import { useAuth } from "@/entities/session";
 import { PERM } from "@/entities/permission";
 import { apiErrorCode, apiErrorStatus } from "@/shared/lib";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { cn } from "@/shared/lib/utils";
 import {
   AlertDialog,
@@ -336,6 +337,11 @@ function RestoreConflictDialog({
   const errors = formState.errors;
   const busy = restore.isPending;
   const typedSlug = useWatch({ control, name: "slug" }).trim();
+  // TASK-2538: Esc, a click outside or «Скасувати» with a typed slug / SKU
+  // asks before the draft is dropped.
+  const guardedClose = useDirtyDialogGuard(formState.isDirty, (open) => {
+    if (!open) onClose();
+  });
 
   /** forms.md Rule 4a: a blocked submit moves focus to what blocks it. */
   const onInvalid = (invalid: FieldErrors<RestoreConflictValues>) => {
@@ -422,7 +428,7 @@ function RestoreConflictDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) onClose();
+        if (!open && !busy) guardedClose(false);
       }}
     >
       <DialogContent
@@ -522,7 +528,7 @@ function RestoreConflictDialog({
             type="button"
             variant="outline"
             disabled={busy}
-            onClick={onClose}
+            onClick={() => guardedClose(false)}
             className="max-md:h-11"
           >
             {dict.common.cancel}

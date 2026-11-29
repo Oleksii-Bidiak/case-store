@@ -421,6 +421,142 @@ describe("EditProductGroupView — a colleague saved first (TASK-2537, TASK-2538
     );
   });
 
+  it("«Залишити мої зміни» keeps the operator's axes WHOLE — a colleague's added axis neither merges in nor resurrects a removed one", async () => {
+    // forms.md Rule 2a caveat: `keepDirtyValues` is feared to merge a field
+    // array per INDEX. Pinned here: on RHF 7.83 a dirty `axes` is kept whole
+    // (its top-level key is dirty), so the fresh list of a different length
+    // is not mixed into the draft — a regression guard for the form's 2a seed.
+    const user = userEvent.setup();
+    const patches: Record<string, unknown>[] = [];
+    const served = { current: GROUP as typeof GROUP };
+    server.use(
+      http.get("*/api/product-groups/:id", () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+      http.patch("*/api/product-groups/:id", async ({ request }) => {
+        patches.push((await request.json()) as Record<string, unknown>);
+        if (patches.length === 1) {
+          // The colleague added a third axis and switched the group off.
+          served.current = {
+            ...GROUP,
+            isActive: false,
+            updatedAt: FRESH_AT,
+            axes: [...GROUP.axes, { name: "Об'єм", sortOrder: 2 }],
+          };
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({ data: served.current });
+      }),
+    );
+    renderGuarded();
+    await screen.findByRole("heading", { name: GROUP.name });
+
+    await user.click(screen.getByRole("button", { name: f.removeAxisAria(1) }));
+    await user.click(screen.getByRole("button", { name: f.submit }));
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(activeSwitch()).not.toBeChecked());
+
+    await user.click(screen.getByRole("button", { name: f.submit }));
+
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1]).toMatchObject({
+      expectedUpdatedAt: FRESH_AT,
+      axes: [{ name: "Колір", sortOrder: 0 }],
+      isActive: false,
+    });
+  });
+
+  it("an untouched axes list follows the colleague's save", async () => {
+    const user = userEvent.setup();
+    const patches: Record<string, unknown>[] = [];
+    const served = { current: GROUP as typeof GROUP };
+    server.use(
+      http.get("*/api/product-groups/:id", () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+      http.patch("*/api/product-groups/:id", async ({ request }) => {
+        patches.push((await request.json()) as Record<string, unknown>);
+        if (patches.length === 1) {
+          served.current = {
+            ...GROUP,
+            updatedAt: FRESH_AT,
+            axes: [...GROUP.axes, { name: "Об'єм", sortOrder: 2 }],
+          };
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({ data: served.current });
+      }),
+    );
+    renderGuarded();
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: f.submit }));
+
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1]).toMatchObject({
+      expectedUpdatedAt: FRESH_AT,
+      name: `${GROUP.name} (2024)`,
+      axes: [
+        { name: "Пам'ять", sortOrder: 0 },
+        { name: "Колір", sortOrder: 1 },
+        { name: "Об'єм", sortOrder: 2 },
+      ],
+    });
+  });
+
+  it("«Додати позицію…»: Esc with ticked products asks first, an empty pick closes at once", async () => {
+    const user = userEvent.setup();
+    renderGuarded();
+    await screen.findByRole("heading", { name: GROUP.name });
+
+    await user.click(screen.getByRole("button", { name: g.addPositions }));
+    let dialog = await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: g.addPositions }));
+    dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByRole("searchbox", { name: g.pickerSearchAria }),
+      "iphone 16 pro 1",
+    );
+    await user.click(
+      await within(dialog).findByRole("checkbox", {
+        name: /iPhone 16 Pro 1 ТБ, чорний/,
+      }),
+    );
+    await user.keyboard("{Escape}");
+
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: c.unsavedLeaveStay }));
+    await waitFor(() =>
+      expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument(),
+    );
+    expect(
+      within(screen.getByRole("dialog")).getByText(g.pickerSelected(1)),
+    ).toBeInTheDocument();
+  });
+
   it("asks before the menu or «Скасувати» drops a draft, and lets a clean form go", async () => {
     const user = userEvent.setup();
     renderGuarded();
