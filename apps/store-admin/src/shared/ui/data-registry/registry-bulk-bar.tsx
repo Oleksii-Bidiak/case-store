@@ -25,6 +25,17 @@ export interface RegistryBulkBarProps {
   onClear: () => void;
   /** «Вибір зберігається, коли гортаєте сторінки». Default `true`. */
   showKeptHint?: boolean;
+  /**
+   * The selection is also remembered across a reload and bulk actions
+   * (TASK-2530): the kept hint says so. Default `false`.
+   */
+  selectionPersisted?: boolean;
+  /**
+   * One line under the controls, idle or active — e.g. how many kept rows were
+   * dropped because they left the filter (TASK-2530). Announce it separately:
+   * this line is visual.
+   */
+  notice?: React.ReactNode;
   /** Rarely used bulk actions behind «⋯». */
   overflow?: readonly RowActionItem[];
   /**
@@ -56,6 +67,8 @@ export function RegistryBulkBar({
   onExportSelected,
   onClear,
   showKeptHint = true,
+  selectionPersisted = false,
+  notice,
   overflow,
   overflowWhenIdle = false,
   isPending = false,
@@ -109,7 +122,7 @@ export function RegistryBulkBar({
           ) : null}
           {showKeptHint ? (
             <span className="ml-auto text-xs text-muted-foreground">
-              {r.bulkKeptHint}
+              {selectionPersisted ? r.bulkKeptPersistedHint : r.bulkKeptHint}
             </span>
           ) : null}
         </>
@@ -125,6 +138,14 @@ export function RegistryBulkBar({
           items={overflow}
           className="ml-auto"
         />
+      ) : null}
+      {notice ? (
+        <p
+          data-slot="registry-bulk-notice"
+          className="basis-full text-xs text-muted-foreground"
+        >
+          {notice}
+        </p>
       ) : null}
     </div>
   );

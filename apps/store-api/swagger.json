@@ -2814,6 +2814,16 @@
             }
           },
           {
+            "name": "ids",
+            "required": false,
+            "in": "query",
+            "description": "Narrow the ADMIN listing to these product ids (TASK-2530), at most 100. Comma-separated (`?ids=a,b`); repeated params (`?ids=a&ids=b`) are tolerated too. AND-ed with every other filter, so an id that left the filter (or was deleted, under the live view) is simply absent from the answer — the admin panel prunes a kept selection that way. Ignored by the public listing.",
+            "schema": {
+              "example": "550e8400-e29b-41d4-a716-446655440000,660e8400-e29b-41d4-a716-446655440001",
+              "type": "string"
+            }
+          },
+          {
             "name": "sortBy",
             "required": false,
             "in": "query",
@@ -3077,6 +3087,16 @@
             "description": "Structured spec facet filter (TASK-191, multi-value since TASK-414 / owner decision B-10): `key:v1,v2;key2:v3`. Values INSIDE one facet are OR-ed, facets are AND-ed — \"силікон or TPU, and a case\". The original single-pair form (\"material:Силікон\") stays a valid input so live links keep working. Kept a plain string on the wire so it maps to a normal query param; parsed server-side via parseSpecFilters (malformed chunks are ignored, never rejected). Values may contain \":\" but NOT \",\" or \";\" — those are the separators and there is no escape form.",
             "schema": {
               "example": "material:Силікон,TPU;case-type:Накладка",
+              "type": "string"
+            }
+          },
+          {
+            "name": "ids",
+            "required": false,
+            "in": "query",
+            "description": "Narrow the ADMIN listing to these product ids (TASK-2530), at most 100. Comma-separated (`?ids=a,b`); repeated params (`?ids=a&ids=b`) are tolerated too. AND-ed with every other filter, so an id that left the filter (or was deleted, under the live view) is simply absent from the answer — the admin panel prunes a kept selection that way. Ignored by the public listing.",
+            "schema": {
+              "example": "550e8400-e29b-41d4-a716-446655440000,660e8400-e29b-41d4-a716-446655440001",
               "type": "string"
             }
           },

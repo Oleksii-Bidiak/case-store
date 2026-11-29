@@ -475,6 +475,9 @@ export const dict = {
       cannotUndo: "Кнопки «Скасувати» після цієї дії не буде",
       andMore: (count: number) => `і ще ${count}`,
       confirmListAria: "Що зміниться",
+      // TASK-2530: a registry that remembers its selection in this browser.
+      bulkKeptPersistedHint:
+        "Вибір зберігається між сторінками, після масової дії й перезавантаження",
     },
     // TASK-1978: the accessible name of a bare «ⓘ» (shared/ui/info-hint) —
     // the explanation itself is its description.
@@ -962,6 +965,10 @@ export const dict = {
     deletedByUnnamed: "співробітник",
     // TASK-2535: the «Історія змін» column holding the expand toggle.
     historyColDetails: "Деталі",
+    // TASK-2530: the kept selection is re-checked against the filter; what
+    // left it (or was deleted) is dropped, and the bar says so once.
+    selectionPruned: (count: number) =>
+      `${countLabel(count, ["товар", "товари", "товарів"])} більше не ${pluralUk(count, ["підходить", "підходять", "підходять"])} під фільтр або ${pluralUk(count, ["видалений", "видалені", "видалені"])} — ${pluralUk(count, ["його", "їх", "їх"])} знято з вибору`,
   },
 
   // TASK-360: supplier-catalogue import.

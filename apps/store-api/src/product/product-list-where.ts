@@ -108,6 +108,15 @@ export interface ProductListWhereParams {
    * prefetch ({@link ON_SALE_PRODUCT_IDS_SQL}) fed into `where.id IN (...)`.
    */
   onSale?: boolean;
+  /**
+   * Keep only these product ids (TASK-2530): the admin panel asks "which of my
+   * kept selection still matches this filter?". AND-ed with every other filter.
+   *
+   * OFF by default and set ONLY from `ProductService.adminFindAll`, like
+   * `searchIncludesSku`: the public listing is cached and its key does not know
+   * about ids, so honouring them there would cache-collide.
+   */
+  ids?: string[];
 }
 
 /**
@@ -276,6 +285,15 @@ export function buildProductListWhere(
   // with every other filter AND both sort paths, and pagination stays correct.
   if (params.onSale) {
     where.id = { in: onSaleIds ?? [] };
+  }
+
+  // Explicit id set (TASK-2530, admin only). Intersected with the on-sale ids
+  // when both apply — both write `where.id`, and neither may widen the other.
+  if (params.ids !== undefined) {
+    const onSale = new Set(onSaleIds ?? []);
+    where.id = {
+      in: params.onSale ? params.ids.filter((id) => onSale.has(id)) : params.ids,
+    };
   }
 
   return where;

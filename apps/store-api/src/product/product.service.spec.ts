@@ -746,6 +746,21 @@ describe('ProductService', () => {
       );
     });
 
+    // TASK-2530: the kept-selection pruning query reaches the repository on the
+    // admin path only — the public listing's cache key does not know about ids.
+    it('forwards ids on the admin path and never on the public one', async () => {
+      productRepositoryMock.findAll.mockResolvedValue({ products: [], total: 0 });
+      cacheServiceMock.get.mockResolvedValue(null);
+
+      await service.adminFindAll({ page: 1, limit: 20, ids: ['p1', 'p2'] });
+      await service.findAll({ page: 1, limit: 20, ids: ['p1', 'p2'] });
+
+      expect(productRepositoryMock.findAll.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ ids: ['p1', 'p2'] }),
+      );
+      expect(productRepositoryMock.findAll.mock.calls[1][0].ids).toBeUndefined();
+    });
+
     it('leaves the public listing without the sku flag (the leak guard)', async () => {
       productRepositoryMock.findAll.mockResolvedValue({ products: [], total: 0 });
       cacheServiceMock.get.mockResolvedValue(null);

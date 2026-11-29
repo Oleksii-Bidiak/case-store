@@ -29,8 +29,18 @@ export {
 export {
   useRegistrySelection,
   type RegistrySelection,
+  type RegistrySelectionPersistOptions,
   type UseRegistrySelectionOptions,
 } from "./use-registry-selection";
+export {
+  REGISTRY_SELECTION_VERSION,
+  SELECTION_TTL_MS,
+  createLocalStorageRegistrySelectionStore,
+  localStorageRegistrySelectionStore,
+  registrySelectionStorageKey,
+  type RegistrySelectionStore,
+  type StoredRegistrySelection,
+} from "./registry-selection-store";
 export {
   FilterChips,
   QuickViews,

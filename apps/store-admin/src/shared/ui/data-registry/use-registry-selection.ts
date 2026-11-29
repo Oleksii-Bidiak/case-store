@@ -1,6 +1,10 @@
 "use client";
 
 import * as React from "react";
+import {
+  localStorageRegistrySelectionStore,
+  type RegistrySelectionStore,
+} from "./registry-selection-store";
 
 /**
  * Selection for the registry (wave 198): a set of ids that SURVIVES paging.
@@ -16,13 +20,30 @@ import * as React from "react";
  * `resetKey`: when it changes (a new filter or search), the selection is
  * dropped — ids picked under one filter are not what the operator thinks they
  * are acting on under another.
+ *
+ * `persist` (TASK-2530, opt-in): the selection is also remembered in this
+ * browser per table and user (`registry-selection-store.ts`), restored after
+ * mount (the server render cannot see storage — a restore during render would
+ * mismatch the hydration) and written after every CHANGE, never after the
+ * restore. `clear()` and a `resetKey` change forget the record. Without a
+ * `userId` nothing is remembered.
  */
+
+export interface RegistrySelectionPersistOptions {
+  tableId: string;
+  /** The signed-in user; `null` (not known yet / signed out) = no persistence. */
+  userId: string | null;
+  /** Defaults to this browser's localStorage. */
+  store?: RegistrySelectionStore;
+}
 
 export interface UseRegistrySelectionOptions {
   /** Ids of the rows on the CURRENT page, in render order. */
   rowIds: readonly string[];
   /** Clears the selection whenever it changes. */
   resetKey?: string;
+  /** Remember the selection across reloads — see the header. */
+  persist?: RegistrySelectionPersistOptions;
 }
 
 export interface RegistrySelection {
@@ -36,11 +57,16 @@ export interface RegistrySelection {
   /** Add the whole page, or remove it when it is entirely selected already. */
   togglePage: () => void;
   clear: () => void;
+  /** Drop these ids (rows that no longer exist or left the filter). */
+  deselect: (ids: readonly string[]) => void;
+  /** Whether this selection is remembered across reloads (`persist` + user). */
+  isPersisted: boolean;
 }
 
 export function useRegistrySelection({
   rowIds,
   resetKey,
+  persist,
 }: UseRegistrySelectionOptions): RegistrySelection {
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(
     () => new Set(),
@@ -54,14 +80,68 @@ export function useRegistrySelection({
     setSelected(new Set());
   }
 
-  const toggle = React.useCallback((id: string) => {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
+  /* ── persistence (opt-in) ─────────────────────────────────────────── */
+
+  const tableId = persist?.tableId;
+  const userId = persist?.userId ?? null;
+  const isPersisted = Boolean(tableId && userId);
+  const persistStore = persist?.store ?? localStorageRegistrySelectionStore;
+  const storeRef = React.useRef(persistStore);
+  React.useEffect(() => {
+    storeRef.current = persistStore;
+  });
+  // Set by every operator change; the save effect writes only then, so the
+  // initial empty set and the restore itself never overwrite the record.
+  const dirtyRef = React.useRef(false);
+  const storedResetKey = resetKey ?? "";
+
+  // A new filter forgets the remembered pick (the guard above has dropped it
+  // from memory already). Declared before the restore, which then finds nothing.
+  const lastResetKeyRef = React.useRef(storedResetKey);
+  React.useEffect(() => {
+    if (lastResetKeyRef.current === storedResetKey) return;
+    lastResetKeyRef.current = storedResetKey;
+    dirtyRef.current = false;
+    if (tableId && userId) storeRef.current.remove(tableId, userId);
+  }, [storedResetKey, tableId, userId]);
+
+  React.useEffect(() => {
+    if (!tableId || !userId) return;
+    const ids = storeRef.current.load(tableId, userId, storedResetKey);
+    if (ids && ids.length > 0) {
+      dirtyRef.current = false;
+      setSelected(new Set(ids));
+    }
+  }, [tableId, userId, storedResetKey]);
+
+  React.useEffect(() => {
+    if (!dirtyRef.current) return;
+    dirtyRef.current = false;
+    if (!tableId || !userId) return;
+    storeRef.current.save(tableId, userId, storedResetKey, [...selected]);
+  }, [selected, tableId, userId, storedResetKey]);
+
+  /* ── changes ──────────────────────────────────────────────────────── */
+
+  const change = React.useCallback(
+    (update: (current: ReadonlySet<string>) => ReadonlySet<string>) => {
+      dirtyRef.current = true;
+      setSelected(update);
+    },
+    [],
+  );
+
+  const toggle = React.useCallback(
+    (id: string) => {
+      change((current) => {
+        const next = new Set(current);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    },
+    [change],
+  );
 
   const onPage = rowIds.filter((id) => selected.has(id)).length;
   const pageChecked: boolean | "indeterminate" =
@@ -72,7 +152,7 @@ export function useRegistrySelection({
         : false;
 
   const togglePage = React.useCallback(() => {
-    setSelected((current) => {
+    change((current) => {
       const next = new Set(current);
       const all = rowIds.length > 0 && rowIds.every((id) => current.has(id));
       for (const id of rowIds) {
@@ -81,9 +161,21 @@ export function useRegistrySelection({
       }
       return next;
     });
-  }, [rowIds]);
+  }, [change, rowIds]);
 
-  const clear = React.useCallback(() => setSelected(new Set()), []);
+  const clear = React.useCallback(() => change(() => new Set()), [change]);
+
+  const deselect = React.useCallback(
+    (ids: readonly string[]) => {
+      change((current) => {
+        if (!ids.some((id) => current.has(id))) return current;
+        const next = new Set(current);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    },
+    [change],
+  );
 
   const isSelected = React.useCallback(
     (id: string) => selected.has(id),
@@ -98,5 +190,7 @@ export function useRegistrySelection({
     pageChecked,
     togglePage,
     clear,
+    deselect,
+    isPersisted,
   };
 }

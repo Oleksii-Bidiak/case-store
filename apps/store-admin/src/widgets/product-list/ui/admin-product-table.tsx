@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -14,6 +14,10 @@ import {
   useProductControllerAdminFindAll,
   type ProductEntity,
 } from "@/entities/product";
+import {
+  useProductSelectionPrune,
+  type ProductSelectionFilter,
+} from "../model/use-product-selection-prune";
 import { useProductGroupControllerFindAll } from "@/entities/product-group";
 import { useAuth } from "@/entities/session";
 import { useProductStatusSetter } from "@/features/product-status-toggle";
@@ -40,6 +44,7 @@ import {
   DataRegistry,
   LiveAnnouncer,
   SummaryValue,
+  useAnnouncer,
   pageSizeFrom,
   treeComboboxItems,
   useDataRegistry,
@@ -64,6 +69,9 @@ import {
 
 const d = dict.products;
 const t = d.bulk;
+
+/** The registry's settings key — and, per user, its kept selection's. */
+const PRODUCT_TABLE_ID = "products";
 
 /* ── quick views ────────────────────────────────────────────────────────── */
 
@@ -182,6 +190,12 @@ const digitsOnly = (value: string | null) =>
  * screen — a product picked on page 1 and acted on from page 2 still gets its
  * previous value back.
  *
+ * Since TASK-2530 the selection also survives a reload and every bulk action
+ * (remembered per user in this browser). The kept ids that are not on screen
+ * are re-checked against the current filter: what left it or was deleted is
+ * dropped with one line in the bulk bar, and what came back joins the seen
+ * rows, so the undo snapshot covers a pick made before the reload.
+ *
  * `LiveAnnouncer` wraps the view: the bulk hooks announce through
  * `useAnnouncer()`, which must run BELOW the provider.
  */
@@ -218,7 +232,7 @@ function AdminProductTableView() {
     !isDeletedView && requestedSortBy === "deletedAt"
       ? "createdAt"
       : requestedSortBy;
-  const { can, arePermissionsLoading } = useAuth();
+  const { can, arePermissionsLoading, userId } = useAuth();
   const canWrite = can(PERM.productsWrite);
   const canDelete = can(PERM.productsDelete);
 
@@ -233,28 +247,33 @@ function AdminProductTableView() {
   const minPriceParam = digitsOnly(searchParams.get("minPrice"));
   const maxPriceParam = digitsOnly(searchParams.get("maxPrice"));
 
+  // The filter alone — also what a kept selection is re-checked against.
+  const listFilter: ProductSelectionFilter = {
+    search: searchParam || undefined,
+    isActive:
+      statusParam === "active"
+        ? true
+        : statusParam === "hidden"
+          ? false
+          : undefined,
+    outOfStock: stockParam === "out" ? true : undefined,
+    inStock: stockParam === "in" ? true : undefined,
+    // Sent only when asked for: an absent flag means "live products".
+    deleted: isDeletedView ? true : undefined,
+    categoryId: categoryParam || undefined,
+    brandId: brandParam || undefined,
+    deviceModelId: deviceParam || undefined,
+    minPrice: minPriceParam ? Number(minPriceParam) : undefined,
+    maxPrice: maxPriceParam ? Number(maxPriceParam) : undefined,
+  };
+
   const { data, isLoading, isFetching, isError, refetch, dataUpdatedAt } =
     useProductControllerAdminFindAll({
       page,
       limit: pageSize,
-      search: searchParam || undefined,
       sortBy,
       sortOrder,
-      isActive:
-        statusParam === "active"
-          ? true
-          : statusParam === "hidden"
-            ? false
-            : undefined,
-      outOfStock: stockParam === "out" ? true : undefined,
-      inStock: stockParam === "in" ? true : undefined,
-      // Sent only when asked for: an absent flag means "live products".
-      deleted: isDeletedView ? true : undefined,
-      categoryId: categoryParam || undefined,
-      brandId: brandParam || undefined,
-      deviceModelId: deviceParam || undefined,
-      minPrice: minPriceParam ? Number(minPriceParam) : undefined,
-      maxPrice: maxPriceParam ? Number(maxPriceParam) : undefined,
+      ...listFilter,
     });
 
   const viewCounts = {
@@ -312,11 +331,13 @@ function AdminProductTableView() {
   ].join("|");
 
   const registry = useDataRegistry({
-    tableId: "products",
+    tableId: PRODUCT_TABLE_ID,
     columns,
     rows: products,
     getRowId: getProductId,
     selectionResetKey: filterKey,
+    // TASK-2530: the pick survives a reload and every bulk action, per user.
+    persistSelection: { tableId: PRODUCT_TABLE_ID, userId },
   });
   const { selection } = registry;
 
@@ -326,14 +347,48 @@ function AdminProductTableView() {
     for (const product of products) seenRows.current.set(product.id, product);
   }, [products]);
 
+  /* ── kept selection: re-checked against the filter (TASK-2530) ─────── */
+
+  const { announcePolite } = useAnnouncer();
+  const [prunedCount, setPrunedCount] = useState(0);
+  // A new filter starts a new selection — and so drops the old line about it
+  // (render-time guard, forms.md rule 1a).
+  const [prunedFilterKey, setPrunedFilterKey] = useState(filterKey);
+  if (prunedFilterKey !== filterKey) {
+    setPrunedFilterKey(filterKey);
+    setPrunedCount(0);
+  }
+  const pageIds = useMemo(() => products.map(getProductId), [products]);
+  const { deselect } = selection;
+  const rememberRows = useCallback((rows: readonly ProductEntity[]) => {
+    for (const row of rows) seenRows.current.set(row.id, row);
+  }, []);
+  const dropPruned = useCallback(
+    (ids: string[]) => {
+      deselect(ids);
+      setPrunedCount(ids.length);
+      announcePolite(d.selectionPruned(ids.length));
+    },
+    [announcePolite, deselect],
+  );
+  useProductSelectionPrune({
+    selectedIds: selection.selectedIds,
+    pageIds,
+    filter: listFilter,
+    enabled: canWrite && !isDeletedView && !isLoading,
+    onRows: rememberRows,
+    onPruned: dropPruned,
+  });
+
   /* ── bulk writes + undo ────────────────────────────────────────────── */
 
   const bulkUndo = useProductBulkUndo();
   const pendingStatus = useRef<boolean>(true);
 
   const bulk = useProductBulkStatus({
+    // TASK-2530: the selection is kept after every bulk write (no clear);
+    // `offerUndo` stays the last call so the undo announcement is unchanged.
     onSuccess: ({ updatedCount, skipped }) => {
-      selection.clear();
       if (!pendingStatus.current) {
         offerUndo(d.toastHidden);
         return;
@@ -357,7 +412,6 @@ function AdminProductTableView() {
   });
   const bulkGroup = useProductBulkGroup({
     onSuccess: () => {
-      selection.clear();
       setGroupDialogOpen(false);
       offerUndo(d.toastGrouped);
     },
@@ -366,7 +420,6 @@ function AdminProductTableView() {
   const [isColorDialogOpen, setColorDialogOpen] = useState(false);
   const bulkColor = useProductBulkColor({
     onSuccess: () => {
-      selection.clear();
       setColorDialogOpen(false);
       offerUndo(d.toastColored);
     },
@@ -384,7 +437,6 @@ function AdminProductTableView() {
   const [compatRows, setCompatRows] = useState<ProductEntity[]>([]);
   const bulkCompat = useProductBulkCompat({
     onSuccess: () => {
-      selection.clear();
       setCompatDialogOpen(false);
     },
     // TASK-2539: no undo here, so every compat prompt names the products.
@@ -747,6 +799,7 @@ function AdminProductTableView() {
           isPending: isMutating,
           overflowWhenIdle: true,
           overflow: [undoItem],
+          notice: prunedCount > 0 ? d.selectionPruned(prunedCount) : undefined,
           actions: (
             <>
               {canEditCompat ? (

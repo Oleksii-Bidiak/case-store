@@ -1469,7 +1469,9 @@ describe("AdminProductTable — bulk move to group (TASK-423)", () => {
     await waitFor(() => expect(groupRequests).toBe(1));
   });
 
-  it("clears the selection once the server confirms", async () => {
+  // TASK-2530: was «clears the selection once the server confirms» — the
+  // selection now survives a bulk write; the dialog is what closes.
+  it("closes the dialog and keeps the selection once the server confirms", async () => {
     stubList();
     stubGroupBulk();
     renderTable();
@@ -1479,8 +1481,16 @@ describe("AdminProductTable — bulk move to group (TASK-423)", () => {
     await pickGroup("Чохли Clear");
 
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: d.bulkGroup })).toBeNull(),
+      expect(
+        screen.queryByLabelText(d.bulk.groupDialogLabel),
+      ).not.toBeInTheDocument(),
     );
+    expect(
+      screen.getByText(r.bulkSelected(countLabel(1, forms))),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: r.selectRowAria(P1) }),
+    ).toBeChecked();
   });
 });
 
@@ -1595,10 +1605,14 @@ describe("AdminProductTable — bulk show / hide (TASK-355, TASK-812)", () => {
     expect(bodies[0]).toEqual({ ids: ["product-1"], isActive: true });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 
+    // TASK-2530: the selection is kept after the write, so the same pick can
+    // be hidden straight away — no re-ticking.
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: d.bulkShow })).toBeNull(),
+      expect(screen.getByRole("button", { name: d.bulkHide })).toBeEnabled(),
     );
-    await selectRow(P1);
+    expect(
+      screen.getByRole("checkbox", { name: r.selectRowAria(P1) }),
+    ).toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: d.bulkHide }));
     await userEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
@@ -2018,6 +2032,185 @@ describe("AdminProductTable — undo the last bulk action (TASK-837)", () => {
     // A second replay would be a stale snapshot written over the first.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(bodies).toHaveLength(2);
+  });
+
+  // TASK-2530: the selection outlives the write; the undo is unchanged.
+  it("hide keeps the selection, and the undo still restores each row's own value", async () => {
+    stubTwoRows();
+    const bodies = recordPatch("status");
+    renderTable();
+    await screen.findByText(P1);
+    await selectBoth();
+
+    await userEvent.click(screen.getByRole("button", { name: d.bulkHide }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: d.bulk.deactivate(2),
+      }),
+    );
+    await waitFor(() => expect(toastUndo).toHaveBeenCalledTimes(1));
+
+    for (const name of [P1, P2]) {
+      expect(
+        screen.getByRole("checkbox", { name: r.selectRowAria(name) }),
+      ).toBeChecked();
+    }
+    expect(
+      screen.getByText(r.bulkSelected(countLabel(2, forms))),
+    ).toBeInTheDocument();
+
+    (toastUndo.mock.calls[0][1] as { onUndo: () => void }).onUndo();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    // Only product-1 was visible before; product-2 was hidden already.
+    expect(bodies[1]).toEqual({ ids: ["product-1"], isActive: true });
+  });
+});
+
+/* ── kept selection across reloads (TASK-2530) ────────────────────────── */
+
+describe("AdminProductTable — kept selection (TASK-2530)", () => {
+  const STORAGE_KEY = "admin.registry.selection.products.admin-1";
+  // The filter key of an unfiltered list: nine empty URL params.
+  const NO_FILTER = "||||||||";
+
+  const OFF_PAGE = makeProductRow({
+    id: "product-9",
+    name: "Pixel 9 Case",
+    slug: "pixel-9-case",
+    isActive: false,
+  });
+
+  /**
+   * The page shows product-1 only; the `ids` re-check answers from `pool`
+   * (or fails), honouring the ids it is asked for like the API does.
+   */
+  function stubPage(pool: unknown[], options: { failIds?: boolean } = {}) {
+    const idQueries: string[] = [];
+    const pageRows = [makeProductRow({ isActive: true })];
+    server.use(
+      http.get("*/api/products/admin/list", ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        const ids = params.get("ids");
+        if (ids !== null) {
+          idQueries.push(ids);
+          if (options.failIds) {
+            return HttpResponse.json({ message: "boom" }, { status: 500 });
+          }
+          const wanted = new Set(ids.split(","));
+          const rows = (pool as { id: string }[]).filter((row) =>
+            wanted.has(row.id),
+          );
+          return HttpResponse.json({
+            data: rows,
+            meta: { total: rows.length, page: 1, limit: 100, totalPages: 1 },
+          });
+        }
+        return HttpResponse.json({
+          data: pageRows,
+          meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+        });
+      }),
+      http.patch("*/api/products/status", async ({ request }) => {
+        statusBodies.push(await request.json());
+        return HttpResponse.json({ data: { updatedCount: 1, skipped: [] } });
+      }),
+      ...categoryTreeHandlers(),
+    );
+    return idQueries;
+  }
+
+  let statusBodies: unknown[] = [];
+  beforeEach(() => {
+    statusBodies = [];
+  });
+
+  /** What a previous visit left in this browser. */
+  function storeSelection(ids: string[], resetKey = NO_FILTER) {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ v: 1, resetKey, ids, savedAt: Date.now() }),
+    );
+  }
+
+  it("after a reload, an off-page pick is restored and covered by the undo", async () => {
+    storeSelection(["product-9"]);
+    const idQueries = stubPage([OFF_PAGE]);
+    renderTable();
+    await screen.findByText(P1);
+
+    expect(
+      await screen.findByText(r.bulkSelected(countLabel(1, forms))),
+    ).toBeInTheDocument();
+    expect(screen.getByText(r.bulkKeptPersistedHint)).toBeInTheDocument();
+    await waitFor(() => expect(idQueries).toEqual(["product-9"]));
+    // Let the re-check's answer land in the snapshot rows.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    await selectRow(P1);
+    await userEvent.click(screen.getByRole("button", { name: d.bulkShow }));
+    await waitFor(() => expect(statusBodies).toHaveLength(1));
+    expect(statusBodies[0]).toEqual({
+      ids: ["product-9", "product-1"],
+      isActive: true,
+    });
+    await waitFor(() => expect(toastUndo).toHaveBeenCalledTimes(1));
+
+    (toastUndo.mock.calls[0][1] as { onUndo: () => void }).onUndo();
+    await waitFor(() => expect(statusBodies).toHaveLength(2));
+    // product-1 was visible already; product-9 goes back to hidden.
+    expect(statusBodies[1]).toEqual({ ids: ["product-9"], isActive: false });
+  });
+
+  it("drops kept ids that left the filter or were deleted, and says so once", async () => {
+    storeSelection(["product-8", "product-9"]);
+    stubPage([OFF_PAGE]);
+    renderTable();
+    await screen.findByText(P1);
+
+    // The visible line in the bar (the live region below says it too).
+    expect(
+      await screen.findByText(d.selectionPruned(1), { selector: "p" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(r.bulkSelected(countLabel(1, forms))),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId("tree-live-polite")).toHaveTextContent(
+        d.selectionPruned(1),
+      ),
+    );
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}").ids).toEqual(
+        ["product-9"],
+      ),
+    );
+  });
+
+  it("a failed re-check never empties the selection", async () => {
+    storeSelection(["product-8", "product-9"]);
+    const idQueries = stubPage([OFF_PAGE], { failIds: true });
+    renderTable();
+    await screen.findByText(P1);
+
+    await waitFor(() => expect(idQueries.length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      screen.getByText(r.bulkSelected(countLabel(2, forms))),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(d.selectionPruned(1))).toBeNull();
+    expect(screen.queryByText(d.selectionPruned(2))).toBeNull();
+  });
+
+  it("ignores a selection kept under another filter", async () => {
+    storeSelection(["product-9"], "other|||||||");
+    const idQueries = stubPage([OFF_PAGE]);
+    renderTable();
+    await screen.findByText(P1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByText(d.bulkIdleHint)).toBeInTheDocument();
+    expect(idQueries).toHaveLength(0);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 });
 

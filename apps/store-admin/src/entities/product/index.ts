@@ -29,6 +29,8 @@ export {
   // Structured specs (TASK-191)
   useUpdateProductSpecs,
   getProductControllerAdminFindAllQueryKey,
+  // TASK-2530: the kept-selection re-check queries the admin list by ids.
+  getProductControllerAdminFindAllQueryOptions,
   getProductControllerFindByIdQueryKey,
   // Product images (TASK-073)
   useProductImageControllerList,

@@ -6,6 +6,7 @@ import {
   serializeSpecFilters,
   MAX_SPEC_FACETS,
   MAX_SPEC_VALUES_PER_FACET,
+  PRODUCT_LIST_MAX_IDS,
 } from './product-list-query.dto';
 
 /**
@@ -198,5 +199,38 @@ describe('ProductListQueryDto — deleted transform (TASK-427)', () => {
       const errors = await validate(toDto(query));
       expect(errors.filter((e) => e.property === 'deleted')).toHaveLength(0);
     }
+  });
+});
+
+/**
+ * `ids` (TASK-2530): the admin panel asks which of a kept selection still
+ * matches the current filter. Same wire forms as `ProductCardsQueryDto.ids`.
+ */
+describe('ProductListQueryDto — ids (TASK-2530)', () => {
+  const toDto = (query: Record<string, unknown>): ProductListQueryDto =>
+    plainToInstance(ProductListQueryDto, query, { enableImplicitConversion: true });
+  const idErrors = async (query: Record<string, unknown>) =>
+    (await validate(toDto(query))).filter((error) => error.property === 'ids');
+
+  it('splits a comma-separated string and tolerates repeated params', () => {
+    expect(toDto({ ids: 'a, b,,c' }).ids).toEqual(['a', 'b', 'c']);
+    expect(toDto({ ids: ['a', 'b,c'] }).ids).toEqual(['a', 'b', 'c']);
+  });
+
+  it('leaves ids undefined when absent or blank — never an empty filter', async () => {
+    expect(toDto({}).ids).toBeUndefined();
+    expect(toDto({ ids: ' , ' }).ids).toBeUndefined();
+    expect(await idErrors({ ids: '' })).toHaveLength(0);
+  });
+
+  it(`accepts up to ${PRODUCT_LIST_MAX_IDS} ids and rejects one more`, async () => {
+    const ids = (count: number) => Array.from({ length: count }, (_, i) => `id-${i}`).join(',');
+
+    expect(await idErrors({ ids: ids(PRODUCT_LIST_MAX_IDS) })).toHaveLength(0);
+    expect(await idErrors({ ids: ids(PRODUCT_LIST_MAX_IDS + 1) })).toHaveLength(1);
+  });
+
+  it('rejects an id longer than any real product id', async () => {
+    expect(await idErrors({ ids: 'x'.repeat(65) })).toHaveLength(1);
   });
 });
