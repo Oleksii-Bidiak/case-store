@@ -9,6 +9,7 @@ export { GroupPositionsSection } from "./ui/group-positions-section";
 export {
   placeProductGroupSaveError,
   productGroupFormValuesToDto,
+  productGroupNameSchema,
   type ProductGroupFormInput,
   type ProductGroupFormValues,
 } from "./model/product-group-schema";

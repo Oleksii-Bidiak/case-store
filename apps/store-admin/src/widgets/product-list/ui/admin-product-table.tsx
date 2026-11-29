@@ -888,6 +888,7 @@ function AdminProductTableView() {
         groups={groupsQuery.data?.data ?? []}
         isLoadingGroups={groupsQuery.isLoading}
         isPending={bulkGroup.isPending}
+        canCreate={canWrite}
         onConfirm={(groupId) => {
           const ids = selectedIds();
           bulkUndo.prepare("group", ids, snapshotRows(ids), groupId);

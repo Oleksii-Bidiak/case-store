@@ -1492,6 +1492,55 @@ describe("AdminProductTable — bulk move to group (TASK-423)", () => {
       screen.getByRole("checkbox", { name: r.selectRowAria(P1) }),
     ).toBeChecked();
   });
+
+  it("creates a group from the dialog, then moves into it with the undo on offer (TASK-2531)", async () => {
+    stubList();
+    const bodies = stubGroupBulk();
+    const created: unknown[] = [];
+    server.use(
+      http.post("*/api/product-groups", async ({ request }) => {
+        created.push(await request.json());
+        return HttpResponse.json(
+          {
+            data: {
+              id: "group-new",
+              name: "Чохли Leather",
+              isActive: true,
+              axes: [],
+            },
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    renderTable();
+    await screen.findByText(P1);
+    await selectRow(P1);
+
+    await userEvent.click(screen.getByRole("button", { name: d.bulkGroup }));
+    const picker = await screen.findByLabelText(d.bulk.groupDialogLabel);
+    await userEvent.type(picker, "Чохли Leather");
+    await userEvent.click(
+      await screen.findByRole("option", {
+        name: d.bulk.groupCreateOption("Чохли Leather"),
+      }),
+    );
+    await waitFor(() => expect(created).toEqual([{ name: "Чохли Leather" }]));
+    const submit = screen.getByRole("button", { name: d.bulk.groupSubmit });
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(bodies).toHaveLength(0);
+
+    await userEvent.click(submit);
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ ids: ["product-1"], groupId: "group-new" });
+    await waitFor(() =>
+      expect(toastUndo).toHaveBeenCalledWith(
+        d.toastGrouped(countLabel(1, forms)),
+        expect.objectContaining({ onUndo: expect.any(Function) }),
+      ),
+    );
+  });
 });
 
 describe("AdminProductTable — bulk set colour (TASK-487)", () => {

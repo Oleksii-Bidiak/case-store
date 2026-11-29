@@ -617,6 +617,9 @@ export const dict = {
       skippedNotShown: (count: number, list: string, more: number) =>
         `Не показано ${countLabel(count, ["товар", "товари", "товарів"])}: ${list}` +
         (more > 0 ? ` і ще ${more}` : ""),
+      // TASK-2531: a new colour family is created straight from the move dialog.
+      groupCreateOption: (name: string) => `Створити групу «${name}»`,
+      groupCreating: (name: string) => `Створюємо групу «${name}»…`,
     },
     back: "← Товари",
     createHeading: "Створення товару",
