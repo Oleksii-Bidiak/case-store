@@ -24345,6 +24345,63 @@
           "productId"
         ]
       },
+      "AuditRefType": {
+        "type": "string",
+        "enum": [
+          "product",
+          "productGroup",
+          "category",
+          "brand",
+          "blogCategory",
+          "blogPost",
+          "banner",
+          "deviceModel",
+          "deviceBrand",
+          "attributeDefinition",
+          "addonService",
+          "carousel",
+          "pickupPoint",
+          "user",
+          "staff",
+          "order",
+          "return",
+          "discount"
+        ]
+      },
+      "AuditRefEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3f2e9a10-55b1-4c6d-9e0f-1234567890ab"
+          },
+          "type": {
+            "example": "productGroup",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AuditRefType"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "example": "Чохли MagSafe",
+            "description": "Null when the record no longer exists"
+          },
+          "deleted": {
+            "type": "boolean",
+            "example": false,
+            "description": "Soft-deleted, or gone from the database"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "name",
+          "deleted"
+        ]
+      },
       "AuditLogEntity": {
         "type": "object",
         "properties": {
@@ -24415,6 +24472,13 @@
             "format": "date-time",
             "type": "string",
             "example": "2026-07-28T10:00:00.000Z"
+          },
+          "refs": {
+            "description": "Names of the records this entry refers to — its own entity and the ids in `diff` (TASK-2534). Resolved at read time; an id not listed here has no name to show.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRefEntity"
+            }
           }
         },
         "required": [
@@ -24429,7 +24493,8 @@
           "diff",
           "ip",
           "userAgent",
-          "createdAt"
+          "createdAt",
+          "refs"
         ]
       },
       "AuditLogPaginationMeta": {

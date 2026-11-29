@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { AuditLog, UserRole } from '@prisma/client';
+import { AuditRefEntity } from './audit-ref.entity';
 
 /**
  * One row of the action log as the admin UI reads it (TASK-318).
@@ -49,7 +50,15 @@ export class AuditLogEntity {
   @ApiProperty({ example: '2026-07-28T10:00:00.000Z' })
   createdAt!: Date;
 
-  static fromPrisma(row: AuditLog): AuditLogEntity {
+  @ApiProperty({
+    type: [AuditRefEntity],
+    description:
+      'Names of the records this entry refers to — its own entity and the ids in `diff` ' +
+      '(TASK-2534). Resolved at read time; an id not listed here has no name to show.',
+  })
+  refs!: AuditRefEntity[];
+
+  static fromPrisma(row: AuditLog, refs: AuditRefEntity[] = []): AuditLogEntity {
     const entity = new AuditLogEntity();
     entity.id = row.id;
     entity.actorId = row.actorId;
@@ -63,6 +72,7 @@ export class AuditLogEntity {
     entity.ip = row.ip;
     entity.userAgent = row.userAgent;
     entity.createdAt = row.createdAt;
+    entity.refs = refs;
     return entity;
   }
 }

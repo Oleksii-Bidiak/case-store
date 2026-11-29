@@ -2,9 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { Prisma, UserRole } from '@prisma/client';
 import { AuditRepository, type FindAuditLogsParams } from './audit.repository';
-import { AuditLogEntity } from './entities';
+import { AuditLogEntity, type AuditRefEntity } from './entities';
+import { collectRefIds, type AuditRefId, type AuditRefType } from './audit-refs';
 import { sanitizeForAudit } from './audit.sanitize';
 import type { Paginated } from '../common/pagination';
+
+/** A looked-up name, keyed `type:id`; `undefined` = looked up and not found. */
+type ResolvedName = { name: string; deleted: boolean };
 
 /** One entry to record. Everything but `action` is optional — see the model. */
 export interface RecordAuditParams {
@@ -80,12 +84,19 @@ export class AuditService {
     }
   }
 
-  /** Paginated read for the admin log viewer. */
+  /**
+   * Paginated read for the admin log viewer, each entry with the names of the
+   * records it refers to (TASK-2534).
+   */
   async findMany(params: FindAuditLogsParams): Promise<Paginated<AuditLogEntity>> {
     const { entries, total } = await this.repository.findMany(params);
+    const refIds = entries.map((entry) => collectRefIds(entry));
+    const names = await this.resolveRefNames(refIds.flat());
 
     return {
-      items: entries.map((entry) => AuditLogEntity.fromPrisma(entry)),
+      items: entries.map((entry, index) =>
+        AuditLogEntity.fromPrisma(entry, this.toRefs(refIds[index], names)),
+      ),
       meta: {
         total,
         page: params.page,
@@ -93,6 +104,74 @@ export class AuditService {
         totalPages: Math.ceil(total / params.limit),
       },
     };
+  }
+
+  /**
+   * Names for every id of a page: ONE query per type, run in parallel — at most
+   * one per {@link AuditRefType}, never one per row. Keyed `type:id`; a type
+   * whose lookup failed is absent (an unknown is not «deleted»), so the log
+   * still opens and those ids stay technical in the panel.
+   */
+  private async resolveRefNames(
+    refs: AuditRefId[],
+  ): Promise<Map<string, ResolvedName | undefined> | null> {
+    const idsByType = new Map<AuditRefType, Set<string>>();
+    for (const ref of refs) {
+      const ids = idsByType.get(ref.type) ?? new Set<string>();
+      ids.add(ref.id);
+      idsByType.set(ref.type, ids);
+    }
+    if (idsByType.size === 0) {
+      return null;
+    }
+
+    const failed = new Set<AuditRefType>();
+    const results = await Promise.all(
+      [...idsByType].map(async ([type, ids]) => {
+        try {
+          return { type, rows: await this.repository.findRefNames(type, [...ids]) };
+        } catch (err) {
+          failed.add(type);
+          this.logger.warn(
+            { event: 'audit.refNamesFailed', type, err },
+            'Failed to resolve audit entry names',
+          );
+          return { type, rows: [] };
+        }
+      }),
+    );
+
+    const names = new Map<string, ResolvedName | undefined>();
+    for (const { type, rows } of results) {
+      if (failed.has(type)) continue;
+      const found = new Map(rows.map((row) => [row.id, row]));
+      for (const id of idsByType.get(type) ?? []) {
+        const row = found.get(id);
+        names.set(`${type}:${id}`, row && { name: row.name, deleted: row.deleted });
+      }
+    }
+    return names;
+  }
+
+  /** An entry's refs: found → its name; looked up and missing → gone (`deleted`). */
+  private toRefs(
+    refs: AuditRefId[],
+    names: Map<string, ResolvedName | undefined> | null,
+  ): AuditRefEntity[] {
+    if (!names) return [];
+    const result: AuditRefEntity[] = [];
+    for (const ref of refs) {
+      const key = `${ref.type}:${ref.id}`;
+      if (!names.has(key)) continue; // its lookup failed
+      const found = names.get(key);
+      result.push({
+        type: ref.type,
+        id: ref.id,
+        name: found?.name ?? null,
+        deleted: found ? found.deleted : true,
+      });
+    }
+    return result;
   }
 
   /**
