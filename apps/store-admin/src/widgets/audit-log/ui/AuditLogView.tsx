@@ -46,12 +46,13 @@ import {
   type AuditFilters,
 } from "../model/audit-filters";
 import {
+  auditActionLabel,
   auditChanges,
   auditChangesLine,
   auditSentence,
   auditSentenceText,
-} from "../model/audit-sentence";
-import { auditActionLabel } from "../model/action-label";
+  auditValueText,
+} from "@/features/audit-entry";
 import { AuditFilterSheet } from "./AuditFilterSheet";
 
 const d = dict.auditLog;
@@ -158,8 +159,9 @@ function WhoCell({
 /* ── What ───────────────────────────────────────────────────────────────── */
 
 function WhatCell({ entry }: { entry: AuditEntry }) {
-  const sentence = auditSentence(entry);
-  const line = auditChangesLine(auditChanges(entry));
+  const { can } = useAuth();
+  const sentence = auditSentence(entry, can);
+  const line = auditChangesLine(auditChanges(entry).rows);
   return (
     <span className="flex flex-col gap-0.5">
       <span className="break-words text-foreground">
@@ -195,7 +197,7 @@ function WhatCell({ entry }: { entry: AuditEntry }) {
 
 /** «Поле · Було · Стало» and the collapsed technical details (Ж2). */
 function EntryDetails({ entry }: { entry: AuditEntry }) {
-  const changes = auditChanges(entry);
+  const changes = auditChanges(entry).rows;
   return (
     <div className="flex flex-col gap-2 pt-1">
       {changes.length > 0 ? (
@@ -218,11 +220,13 @@ function EntryDetails({ entry }: { entry: AuditEntry }) {
                   {change.from === null ? (
                     "—"
                   ) : (
-                    <s className="decoration-muted-foreground">{change.from}</s>
+                    <s className="decoration-muted-foreground">
+                      {auditValueText(change.from)}
+                    </s>
                   )}
                 </td>
                 <td className="px-3 py-1.5 break-words text-foreground">
-                  {change.to}
+                  {auditValueText(change.to)}
                 </td>
               </tr>
             ))}

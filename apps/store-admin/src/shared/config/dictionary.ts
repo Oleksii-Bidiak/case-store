@@ -6446,9 +6446,17 @@ export const dict = {
       uploads: "файл",
       user: "клієнт",
       userNote: "нотатка про клієнта",
+      // TASK-2534: record types the API names (`AuditRefType`) where they
+      // differ from the entry's own entity type.
+      blogCategory: "категорія блогу",
+      blogPost: "стаття",
+      deviceModel: "модель пристрою",
+      deviceBrand: "бренд пристроїв",
+      pickupPoint: "точка самовивозу",
+      pickupPoints: "точка самовивозу",
     },
-    // «Поле» людськими словами (Ж2). Ключ — поле тіла запиту; невідоме поле
-    // показується як є.
+    // «Поле» людськими словами (Ж2). Ключ — поле тіла запиту; a field without
+    // a label goes to «Технічні деталі» (TASK-2534).
     fieldLabels: {
       attributes: "Характеристики",
       brandId: "Бренд",
@@ -6494,7 +6502,47 @@ export const dict = {
       trackingNumber: "ТТН",
       type: "Тип",
       value: "Значення",
+      // TASK-2534: fields that used to show as a raw key. A field without a
+      // label here goes to «Технічні деталі», never into the table.
+      amountKop: "Сума",
+      kind: "Вид",
+      mode: "Режим",
+      note: "Примітка",
+      occurredAt: "Коли",
+      ogImage: "Зображення для соцмереж",
+      specs: "Характеристики",
+      deviceModelIds: "Моделі пристроїв",
+      deviceBrandId: "Бренд пристроїв",
+      productIds: "Товари",
+      productId: "Товар",
+      items: "Позиції",
+      addonServiceIds: "Послуги",
+      carouselId: "Карусель",
+      pickupPointId: "Точка самовивозу",
+      userId: "Клієнт",
+      targetUserId: "Співробітник",
+      copyOfOrderId: "Копія замовлення",
+      returnId: "Повернення",
+      moveToId: "Товари перенесено до",
+      color: "Колір",
+      publishedAt: "Опубліковано",
     },
+    // --- Records by name (TASK-2534) -------------------------------------------
+    // A record that is gone: hard-deleted has no name left, soft-deleted keeps
+    // it — neither is linked.
+    refDeleted: "видалено",
+    refDeletedName: (name: string) => `${name} (видалено)`,
+    /** An object or a list of objects in the table; the raw shape is in details. */
+    changedCount: (count: number) => `змінено (${count})`,
+    /** A list the log kept as a count only (`[N items]`). */
+    listItemForms: ["позиція", "позиції", "позицій"],
+    // A bulk action without a single object: «Призначено групу (масово) ·
+    // 3 товари». Keyed by the first half of the action.
+    countForms: {
+      product: ["товар", "товари", "товарів"],
+      category: ["категорія", "категорії", "категорій"],
+    },
+    technicalFieldsCaption: "Службові поля запису",
   },
 
   // --- Own admin profile (TASK-317) -------------------------------------------
