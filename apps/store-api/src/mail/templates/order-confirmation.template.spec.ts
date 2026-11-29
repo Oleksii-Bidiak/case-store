@@ -214,6 +214,15 @@ describe('buildOrderConfirmationEmail', () => {
       expect(text).toContain(LOOKUP_URL);
     });
 
+    // TASK-2649 C2: the bare URL is the link text; unbroken it scrolled a 360 px phone sideways.
+    it('lets the printed URL wrap on a narrow screen', () => {
+      const { html } = buildOrderConfirmationEmail(baseParams({ orderLookupUrl: LOOKUP_URL }));
+
+      expect(html).toContain(
+        `<a href="${LOOKUP_URL}" style="color:#0f172a;word-break:break-all;">${LOOKUP_URL}</a>`,
+      );
+    });
+
     it('is sent to ACCOUNT buyers too — there is no token link for them', () => {
       const { html } = buildOrderConfirmationEmail(baseParams({ orderLookupUrl: LOOKUP_URL }));
 

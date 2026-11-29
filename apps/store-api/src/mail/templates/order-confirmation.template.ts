@@ -423,7 +423,7 @@ function renderLookupLinkHtml(orderLookupUrl?: string): string {
   const href = escapeHtml(orderLookupUrl);
   return `<p style="margin:16px 0 0;color:#64748b;font-size:13px;text-align:center;">
   Загубили цей лист? Статус завжди можна перевірити за номером замовлення й телефоном:
-  <a href="${href}" style="color:#0f172a;">${href}</a>
+  <a href="${href}" style="color:#0f172a;word-break:break-all;">${href}</a>
 </p>`;
 }
 
