@@ -1,5 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import {
+  IsEmail,
   IsEnum,
   IsIn,
   IsInt,
@@ -288,6 +289,15 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   MAIL_FROM?: string;
+
+  // Where replies to the letters go (TASK-2647) — the client's business mailbox.
+  // `@ValidateIf`, not `@IsOptional()`, for the reason given at
+  // TOTP_ENCRYPTION_KEY: compose passes `${MAIL_REPLY_TO:-}`, so "unset" is "".
+  // A value someone did set must be an address — a typo would otherwise send
+  // every reply into the void the header exists to avoid.
+  @ValidateIf((env: EnvironmentVariables) => (env.MAIL_REPLY_TO ?? '').trim() !== '')
+  @IsEmail()
+  MAIL_REPLY_TO?: string;
 
   // SMTP connection + greeting timeout (TASK-2523), default 10000 in MailService.
   // Failing there means nothing was sent, so the outbox retry is safe.
