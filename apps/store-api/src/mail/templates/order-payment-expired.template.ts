@@ -14,6 +14,7 @@
  */
 
 import type { MailTemplate } from './order-shipped.template';
+import type { MailRenderOptions } from './mail-render-options';
 
 /** Plain data object consumed by {@link buildOrderPaymentExpiredEmail}. */
 export interface OrderPaymentExpiredParams {
@@ -63,7 +64,15 @@ function renderItemsHtml(items: OrderPaymentExpiredParams['order']['items']): st
   return `<ul style="margin:16px 0 0;padding-left:20px;color:#334155;">\n${rows}\n</ul>`;
 }
 
-function renderHtml(params: OrderPaymentExpiredParams): string {
+const REPLY_NOTE = 'Якщо ви вже оплатили, просто дайте відповідь на цей лист — ми розберемося.';
+
+function renderHtml(params: OrderPaymentExpiredParams, options: MailRenderOptions): string {
+  const replyNote = options.canReply
+    ? `
+    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
+      ${REPLY_NOTE}
+    </p>`
+    : '';
   const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
   const button = params.reorderUrl
     ? `<p style="margin:24px 0 0;">
@@ -80,16 +89,13 @@ function renderHtml(params: OrderPaymentExpiredParams): string {
       Замовлення <strong>#${orderNumber(params.order.id)}</strong>: ${LEAD}
     </p>
     ${renderItemsHtml(params.order.items)}
-    ${button}
-    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо ви вже оплатили, просто дайте відповідь на цей лист — ми розберемося.
-    </p>
+    ${button}${replyNote}
   </div>
 </body>
 </html>`;
 }
 
-function renderText(params: OrderPaymentExpiredParams): string {
+function renderText(params: OrderPaymentExpiredParams, options: MailRenderOptions): string {
   const greetingName = params.customerName ? `, ${params.customerName}` : '';
   const sections = [
     `Оплату не отримано${greetingName}`,
@@ -103,15 +109,21 @@ function renderText(params: OrderPaymentExpiredParams): string {
     sections.push('', `Оформити знову: ${params.reorderUrl}`);
   }
 
-  sections.push('', 'Якщо ви вже оплатили, просто дайте відповідь на цей лист — ми розберемося.');
+  if (options.canReply) sections.push('', REPLY_NOTE);
   return sections.join('\n');
 }
 
-/** Build the «оплату не отримано» email parts (subject, HTML, plain text). */
-export function buildOrderPaymentExpiredEmail(params: OrderPaymentExpiredParams): MailTemplate {
+/**
+ * Build the «оплату не отримано» email parts (subject, HTML, plain text).
+ * `options` carries send-time config (TASK-2647).
+ */
+export function buildOrderPaymentExpiredEmail(
+  params: OrderPaymentExpiredParams,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
     subject: `Замовлення #${orderNumber(params.order.id)} скасовано: оплату не отримано`,
-    html: renderHtml(params),
-    text: renderText(params),
+    html: renderHtml(params, options),
+    text: renderText(params, options),
   };
 }

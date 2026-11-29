@@ -6,6 +6,7 @@
  * trivially unit-testable (no DI container) and free of any transport concern.
  */
 import type { DeliveryMethod } from '@prisma/client';
+import type { MailRenderOptions } from './mail-render-options';
 
 /**
  * Snapshotted shipping address as stored on the order. Mirrors `AddressDto`:
@@ -437,8 +438,16 @@ function renderLookupLinkHtml(orderLookupUrl?: string): string {
 </p>`;
 }
 
-function renderHtml(params: OrderConfirmationParams): string {
+const REPLY_NOTE = 'Якщо у вас є запитання щодо замовлення, просто дайте відповідь на цей лист.';
+
+function renderHtml(params: OrderConfirmationParams, options: MailRenderOptions): string {
   const { order } = params;
+  const replyNote = options.canReply
+    ? `
+    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
+      ${REPLY_NOTE}
+    </p>`
+    : '';
   const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
 
   return `<!DOCTYPE html>
@@ -468,10 +477,7 @@ ${renderTotalsHtml(order)}
     </table>
     ${renderDeliveryHtml(order)}
     ${renderStatusLinkHtml(params.orderStatusUrl, params.orderLookupUrl)}
-    ${renderLookupLinkHtml(params.orderLookupUrl)}
-    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо у вас є запитання щодо замовлення, просто дайте відповідь на цей лист.
-    </p>
+    ${renderLookupLinkHtml(params.orderLookupUrl)}${replyNote}
   </div>
 </body>
 </html>`;
@@ -520,7 +526,7 @@ function renderDeliveryText(order: OrderConfirmationParams['order']): string[] {
   return lines;
 }
 
-function renderText(params: OrderConfirmationParams): string {
+function renderText(params: OrderConfirmationParams, options: MailRenderOptions): string {
   const { order } = params;
   const greetingName = params.customerName ? ` ${params.customerName}` : '';
 
@@ -560,18 +566,21 @@ function renderText(params: OrderConfirmationParams): string {
     );
   }
 
-  sections.push('', 'Якщо у вас є запитання щодо замовлення, просто дайте відповідь на цей лист.');
+  if (options.canReply) sections.push('', REPLY_NOTE);
   return sections.join('\n');
 }
 
 /**
  * Build the order-confirmation email parts (subject, HTML, plain text) from a
- * plain order data object.
+ * plain order data object. `options` carries send-time config (TASK-2647).
  */
-export function buildOrderConfirmationEmail(params: OrderConfirmationParams): MailTemplate {
+export function buildOrderConfirmationEmail(
+  params: OrderConfirmationParams,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
     subject: `Замовлення #${orderNumber(params.order.id)} підтверджено`,
-    html: renderHtml(params),
-    text: renderText(params),
+    html: renderHtml(params, options),
+    text: renderText(params, options),
   };
 }

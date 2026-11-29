@@ -18,6 +18,8 @@
  * same wording as the Telegram notice.
  */
 
+import type { MailRenderOptions } from './mail-render-options';
+
 /** The rendered email parts handed to the transport. */
 export interface MailTemplate {
   subject: string;
@@ -119,8 +121,21 @@ function isPickup(params: OrderShippedParams): boolean {
 }
 
 const PICKUP_BRING_NUMBER = 'Візьміть із собою номер замовлення.';
+const PICKUP_REPLY_NOTE =
+  'Якщо у вас є запитання щодо отримання, просто дайте відповідь на цей лист.';
+const PARCEL_REPLY_NOTE =
+  'Якщо у вас є запитання щодо доставки, просто дайте відповідь на цей лист.';
 
-function renderPickupHtml(params: OrderShippedParams): string {
+/** The closing «reply to this letter» line — only when a reply reaches someone (TASK-2647). */
+function replyNoteHtml(note: string, options: MailRenderOptions): string {
+  if (!options.canReply) return '';
+  return `
+    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
+      ${note}
+    </p>`;
+}
+
+function renderPickupHtml(params: OrderShippedParams, options: MailRenderOptions): string {
   const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
 
   return `<!DOCTYPE html>
@@ -132,16 +147,13 @@ function renderPickupHtml(params: OrderShippedParams): string {
       Замовлення <strong>#${orderNumber(params.order.id)}</strong> чекає на вас у пункті самовивозу.
     </p>
     <p style="margin:16px 0 0;color:#334155;">${PICKUP_BRING_NUMBER}</p>
-    ${renderStatusLinkHtml(params.orderStatusUrl)}
-    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо у вас є запитання щодо отримання, просто дайте відповідь на цей лист.
-    </p>
+    ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PICKUP_REPLY_NOTE, options)}
   </div>
 </body>
 </html>`;
 }
 
-function renderPickupText(params: OrderShippedParams): string {
+function renderPickupText(params: OrderShippedParams, options: MailRenderOptions): string {
   const greetingName = params.customerName ? ` ${params.customerName}` : '';
 
   const sections = [
@@ -155,11 +167,11 @@ function renderPickupText(params: OrderShippedParams): string {
     sections.push('', `Переглянути замовлення: ${params.orderStatusUrl}`);
   }
 
-  sections.push('', 'Якщо у вас є запитання щодо отримання, просто дайте відповідь на цей лист.');
+  if (options.canReply) sections.push('', PICKUP_REPLY_NOTE);
   return sections.join('\n');
 }
 
-function renderHtml(params: OrderShippedParams): string {
+function renderHtml(params: OrderShippedParams, options: MailRenderOptions): string {
   const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
 
   return `<!DOCTYPE html>
@@ -171,16 +183,13 @@ function renderHtml(params: OrderShippedParams): string {
       Замовлення <strong>#${orderNumber(params.order.id)}</strong> передано перевізнику.
     </p>
     ${renderTrackingHtml(params.order.trackingNumber)}
-    ${renderStatusLinkHtml(params.orderStatusUrl)}
-    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо у вас є запитання щодо доставки, просто дайте відповідь на цей лист.
-    </p>
+    ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PARCEL_REPLY_NOTE, options)}
   </div>
 </body>
 </html>`;
 }
 
-function renderText(params: OrderShippedParams): string {
+function renderText(params: OrderShippedParams, options: MailRenderOptions): string {
   const greetingName = params.customerName ? ` ${params.customerName}` : '';
 
   const sections = [
@@ -198,24 +207,28 @@ function renderText(params: OrderShippedParams): string {
     sections.push('', `Переглянути замовлення: ${params.orderStatusUrl}`);
   }
 
-  sections.push('', 'Якщо у вас є запитання щодо доставки, просто дайте відповідь на цей лист.');
+  if (options.canReply) sections.push('', PARCEL_REPLY_NOTE);
   return sections.join('\n');
 }
 
 /**
- * Build the shipped-notice email parts (subject, HTML, plain text).
+ * Build the shipped-notice email parts (subject, HTML, plain text). `options`
+ * carries send-time config (TASK-2647).
  */
-export function buildOrderShippedEmail(params: OrderShippedParams): MailTemplate {
+export function buildOrderShippedEmail(
+  params: OrderShippedParams,
+  options: MailRenderOptions = {},
+): MailTemplate {
   if (isPickup(params)) {
     return {
       subject: `Замовлення #${orderNumber(params.order.id)} готове до видачі`,
-      html: renderPickupHtml(params),
-      text: renderPickupText(params),
+      html: renderPickupHtml(params, options),
+      text: renderPickupText(params, options),
     };
   }
   return {
     subject: `Замовлення #${orderNumber(params.order.id)} відправлено`,
-    html: renderHtml(params),
-    text: renderText(params),
+    html: renderHtml(params, options),
+    text: renderText(params, options),
   };
 }
