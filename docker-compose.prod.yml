@@ -224,6 +224,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       # Upper bounds on external calls (TASK-2523): a timeout takes the same path
       # as the service being down.
       SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-10000}

@@ -5,9 +5,11 @@ import { createTransport, type Transporter } from 'nodemailer';
 import type { OrderEntity } from '../order';
 import {
   buildOrderConfirmationEmail,
+  type MailTemplate,
   type OrderConfirmationParams,
   type OrderConfirmationMailPayload,
 } from './templates/order-confirmation.template';
+import { mailboxDisplayName, type MailRenderOptions } from './templates/mail-render-options';
 import {
   buildPasswordResetEmail,
   type PasswordResetMailPayload,
@@ -90,6 +92,14 @@ export interface SendOrderConfirmationParams {
 export class MailService {
   private readonly enabled: boolean;
   private readonly from: string | undefined;
+  /**
+   * Where a reply to any letter goes (TASK-2647). The sender is `no-reply@…` on
+   * a subdomain with no MX, so without it a reply is lost; unset → no header,
+   * and the letters do not ask the buyer to reply.
+   */
+  private readonly replyTo: string | undefined;
+  /** Send-time facts the template builders render with — never stored in the outbox. */
+  private readonly renderOptions: MailRenderOptions;
   private transporter?: Transporter;
 
   constructor(
@@ -99,6 +109,13 @@ export class MailService {
     this.logger.setContext(MailService.name);
     this.enabled = this.config.get<string>('MAIL_ENABLED') === 'true';
     this.from = this.config.get<string>('MAIL_FROM');
+    // Compose passes `${MAIL_REPLY_TO:-}`, so "unset" arrives as "".
+    this.replyTo = this.config.get<string>('MAIL_REPLY_TO')?.trim() || undefined;
+    this.renderOptions = {
+      canReply: this.replyTo !== undefined,
+      // TASK-2649: the letters name the shop, as the sender line already does.
+      shopName: mailboxDisplayName(this.from),
+    };
   }
 
   /** Whether SMTP sending is enabled (`MAIL_ENABLED === "true"`). The outbox
@@ -133,24 +150,21 @@ export class MailService {
       return;
     }
 
-    const template = buildOrderConfirmationEmail({
-      customerName: payload.customerName,
-      // TASK-338: the guest's order-status link. Absent on account orders.
-      orderStatusUrl: payload.orderStatusUrl,
-      // TASK-483: the letter-independent route back. Present on every order.
-      orderLookupUrl: payload.orderLookupUrl,
-      // `createdAt` is stored as an ISO string in the outbox payload; the pure
-      // template builder expects a `Date`, so rehydrate it here.
-      order: { ...payload.order, createdAt: new Date(payload.order.createdAt) },
-    });
+    const template = buildOrderConfirmationEmail(
+      {
+        customerName: payload.customerName,
+        // TASK-338: the guest's order-status link. Absent on account orders.
+        orderStatusUrl: payload.orderStatusUrl,
+        // TASK-483: the letter-independent route back. Present on every order.
+        orderLookupUrl: payload.orderLookupUrl,
+        // `createdAt` is stored as an ISO string in the outbox payload; the pure
+        // template builder expects a `Date`, so rehydrate it here.
+        order: { ...payload.order, createdAt: new Date(payload.order.createdAt) },
+      },
+      this.renderOptions,
+    );
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -167,15 +181,9 @@ export class MailService {
       return;
     }
 
-    const template = buildPasswordResetEmail(payload);
+    const template = buildPasswordResetEmail(payload, this.renderOptions);
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -190,15 +198,9 @@ export class MailService {
       return;
     }
 
-    const template = buildAccountLockedEmail(payload);
+    const template = buildAccountLockedEmail(payload, this.renderOptions);
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -213,15 +215,9 @@ export class MailService {
       return;
     }
 
-    const template = buildEmailVerificationEmail(payload);
+    const template = buildEmailVerificationEmail(payload, this.renderOptions);
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -236,15 +232,9 @@ export class MailService {
       return;
     }
 
-    const template = buildAccountSetupEmail(payload);
+    const template = buildAccountSetupEmail(payload, this.renderOptions);
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -257,15 +247,9 @@ export class MailService {
       return;
     }
 
-    const template = buildEmailChangeConfirmEmail(payload);
+    const template = buildEmailChangeConfirmEmail(payload, this.renderOptions);
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -278,15 +262,9 @@ export class MailService {
       return;
     }
 
-    const template = buildEmailChangeNoticeEmail(payload);
+    const template = buildEmailChangeNoticeEmail(payload, this.renderOptions);
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -301,15 +279,9 @@ export class MailService {
       return;
     }
 
-    const template = buildOrderShippedEmail(payload);
+    const template = buildOrderShippedEmail(payload, this.renderOptions);
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -323,15 +295,9 @@ export class MailService {
       return;
     }
 
-    const template = buildOrderPaymentExpiredEmail(payload);
+    const template = buildOrderPaymentExpiredEmail(payload, this.renderOptions);
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -345,15 +311,9 @@ export class MailService {
       return;
     }
 
-    const template = buildOrderReplacedEmail(payload);
+    const template = buildOrderReplacedEmail(payload, this.renderOptions);
 
-    await this.getTransporter().sendMail({
-      from: this.from,
-      to: payload.to,
-      subject: template.subject,
-      html: template.html,
-      text: template.text,
-    });
+    await this.send(payload.to, template);
   }
 
   /**
@@ -394,6 +354,22 @@ export class MailService {
         deliveryMethod: order.deliveryMethod,
       },
     };
+  }
+
+  /**
+   * Hand one rendered letter to the transport. The single place every sender
+   * goes through, so `from` and the optional Reply-To (TASK-2647) cannot drift
+   * between letters.
+   */
+  private async send(to: string, template: MailTemplate): Promise<void> {
+    await this.getTransporter().sendMail({
+      from: this.from,
+      to,
+      ...(this.replyTo ? { replyTo: this.replyTo } : {}),
+      subject: template.subject,
+      html: template.html,
+      text: template.text,
+    });
   }
 
   /** Lazily create and cache the nodemailer transport from SMTP_* config. */

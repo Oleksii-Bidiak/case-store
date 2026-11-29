@@ -854,7 +854,23 @@ const VARS = [
     effect:
       "Адреса відправника. Домен має збігатися з тим, для якого налаштовані SPF/DKIM, інакше листи підуть у спам.",
     howTo:
-      "`Магазин <no-reply@mail.<DOMAIN>>` — див. docs/deploy/02-domain-dns.md.",
+      "`Магазин <no-reply@<DOMAIN>>` — див. docs/deploy/02-domain-dns.md §5.",
+  },
+  {
+    name: "MAIL_REPLY_TO",
+    group: "mail",
+    need: "optional",
+    compose: "default",
+    services: ["store-api"],
+    buildArgs: [],
+    example: true,
+    validated: "optional",
+    // Reader landed with TASK-2647: mail/mail.service.ts.
+    code: "used",
+    effect:
+      "Листи йдуть без Reply-To і не просять покупця відповісти: no-reply@ не має MX, і відповідь на нього пропала б. Задано не адресу → store-api не стартує.",
+    howTo:
+      "Бізнес-скринька замовника, яку хтось читає, напр. `orders@<домен>` — див. docs/deploy/02-domain-dns.md §5.",
   },
   {
     name: "SMTP_TIMEOUT_MS",
