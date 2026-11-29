@@ -507,6 +507,18 @@ describe('validateEnv — MAIL_REPLY_TO', () => {
       /MAIL_REPLY_TO/,
     );
   });
+
+  // The value goes into a mail header: exactly one bare address, nothing that
+  // could add a recipient or a header line. Pinned so an `@IsEmail` option
+  // change (e.g. allowing display names) cannot loosen it silently.
+  it.each([
+    ['a list of addresses', 'orders@client.example, boss@client.example'],
+    ['a header injection', 'orders@client.example\r\nBcc: x@evil.example'],
+    ['a display name', 'Shop <orders@client.example>'],
+    ['surrounding spaces', ' orders@client.example '],
+  ])('rejects %s', (_label, value) => {
+    expect(() => validateEnv({ ...base, MAIL_REPLY_TO: value })).toThrow(/MAIL_REPLY_TO/);
+  });
 });
 
 /**
