@@ -36,6 +36,7 @@ import {
   type TreeItem,
 } from "@/shared/lib/sortable-tree";
 import {
+  freshListRead,
   useReorderLifecycle,
   type ReorderLifecycleApi,
   type ReorderLifecycleStrings,
@@ -184,12 +185,15 @@ export function useCategoryTreeReorder({
    * already have an observer, so it silently no-ops if the tree is read anywhere
    * other than a currently-mounted component. `fetchQuery` resolves with the
    * fresh tree AND writes it into the cache, which is what every mounted observer
-   * re-renders from.
+   * re-renders from. `freshListRead` (TASK-2607): without `staleTime: 0` the
+   * app-wide five-minute `staleTime` hands the cached tree back unrequested.
    */
   const refetch = useCallback(
     () =>
       queryClient
-        .fetchQuery(getCategoryControllerGetAdminTreeQueryOptions())
+        .fetchQuery(
+          freshListRead(getCategoryControllerGetAdminTreeQueryOptions()),
+        )
         .then((fresh: AdminCategoryTreeResponse) =>
           flattenAdminCategoryTree(fresh?.data),
         ),
@@ -225,7 +229,7 @@ export function useCategoryTreeReorder({
           case "CATEGORY_DUPLICATE_ID":
             return rejected.CATEGORY_DUPLICATE_ID(name);
           case "CATEGORY_NOT_FOUND":
-            return rejected.CATEGORY_NOT_FOUND(name);
+            return rejected.CATEGORY_NOT_FOUND;
           case undefined:
           case "":
             // No coded body at all ⇒ network / 500.
@@ -273,6 +277,14 @@ export function useCategoryTreeReorder({
     [],
   );
 
+  // TASK-2607: a category the payload names is gone — re-read the tree, as
+  // the CATEGORY_NOT_FOUND message promises.
+  const isMissingRow = useCallback(
+    (status: number | undefined, code: string | undefined) =>
+      status === 404 || code === "CATEGORY_NOT_FOUND",
+    [],
+  );
+
   const lifecycle = useReorderLifecycle<
     ReorderCategoriesDto,
     AdminCategoryTreeResponse
@@ -287,6 +299,7 @@ export function useCategoryTreeReorder({
     strings,
     onFocusRow,
     isConflict,
+    isMissingRow,
   });
 
   const {

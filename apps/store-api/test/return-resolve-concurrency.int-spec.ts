@@ -174,7 +174,11 @@ describe('ReturnService.resolveReturn — a stale PATCH never overwrites a newer
       },
     });
     returnId = row.id;
+    seededVersion = row.updatedAt.toISOString();
   }
+
+  /** The version every operator's screen loaded the seeded return with (TASK-2537). */
+  let seededVersion: string;
 
   /**
    * Run `stale` so that its pre-transaction read of the return is taken BEFORE
@@ -201,6 +205,7 @@ describe('ReturnService.resolveReturn — a stale PATCH never overwrites a newer
     service.resolveReturn(returnId, {
       status: ReturnStatus.RECEIVED,
       operatorNotes: 'Посилка на складі',
+      expectedUpdatedAt: seededVersion,
       ...(restock ? { restock: true } : {}),
     });
 
@@ -274,5 +279,87 @@ describe('ReturnService.resolveReturn — a stale PATCH never overwrites a newer
       `${ReturnStatus.RECEIVED}/${ReturnDecision.REFUND}`,
       `${ReturnStatus.REJECTED}/${ReturnDecision.REJECT}`,
     ]).toContain(`${row.status}/${row.decision}`);
+  });
+
+  // ─── TASK-2537: two operators, one return, both opened at the same version ──
+  describe('two operators with one return open (TASK-2537)', () => {
+    /** What both operators' screens were loaded with. */
+    const loadedVersion = async () =>
+      (await prisma.return.findUniqueOrThrow({ where: { id: returnId } })).updatedAt.toISOString();
+
+    function expectStaleWrite(caught: unknown) {
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(409);
+      expect((caught as HttpException).getResponse()).toMatchObject({ error: 'STALE_WRITE' });
+    }
+
+    it('refuses B’s notes over A’s newer notes — 409 STALE_WRITE, A’s notes stay', async () => {
+      await seedReturn(ReturnStatus.APPROVED);
+      const version = await loadedVersion();
+
+      await service.resolveReturn(returnId, { operatorNotes: 'A', expectedUpdatedAt: version });
+      const caught = await service
+        .resolveReturn(returnId, { operatorNotes: 'B', expectedUpdatedAt: version })
+        .catch((e: unknown) => e);
+
+      expectStaleWrite(caught);
+      const row = await prisma.return.findUniqueOrThrow({ where: { id: returnId } });
+      expect(row.operatorNotes).toBe('A');
+    });
+
+    it('refuses B’s status step taken from a screen A’s notes edit outdated — 409 STALE_WRITE', async () => {
+      await seedReturn(ReturnStatus.APPROVED);
+      const version = await loadedVersion();
+
+      await service.resolveReturn(returnId, { operatorNotes: 'A', expectedUpdatedAt: version });
+      const caught = await service
+        .resolveReturn(returnId, {
+          status: ReturnStatus.RECEIVED,
+          operatorNotes: 'B',
+          expectedUpdatedAt: version,
+        })
+        .catch((e: unknown) => e);
+
+      expectStaleWrite(caught);
+      const row = await prisma.return.findUniqueOrThrow({ where: { id: returnId } });
+      expect(row).toMatchObject({ status: ReturnStatus.APPROVED, operatorNotes: 'A' });
+    });
+
+    it('refuses B’s credit over A’s newer credit — 409 STALE_WRITE, A’s credit stays', async () => {
+      await seedReturn(ReturnStatus.RECEIVED);
+      await prisma.return.update({ where: { id: returnId }, data: { creditKop: 10_000 } });
+      const version = await loadedVersion();
+
+      await service.reduceReturnCredit(returnId, operatorId, {
+        creditKop: 9_000,
+        reason: 'A: без коробки',
+        expectedUpdatedAt: version,
+      });
+      const caught = await service
+        .reduceReturnCredit(returnId, operatorId, {
+          creditKop: 8_000,
+          reason: 'B: подряпина',
+          expectedUpdatedAt: version,
+        })
+        .catch((e: unknown) => e);
+
+      expectStaleWrite(caught);
+      const row = await prisma.return.findUniqueOrThrow({ where: { id: returnId } });
+      expect(row).toMatchObject({ creditKop: 9_000, creditReason: 'A: без коробки' });
+    });
+
+    it('answers a write with the new updatedAt, so the next save can echo it', async () => {
+      await seedReturn(ReturnStatus.APPROVED);
+      const version = await loadedVersion();
+
+      const saved = await service.resolveReturn(returnId, {
+        operatorNotes: 'A',
+        expectedUpdatedAt: version,
+      });
+
+      const row = await prisma.return.findUniqueOrThrow({ where: { id: returnId } });
+      expect(saved.updatedAt).toEqual(row.updatedAt);
+      expect(row.updatedAt.toISOString()).not.toBe(version);
+    });
   });
 });

@@ -10,11 +10,14 @@ import {
   bannerFormValuesToUpdateDto,
   type BannerFormInput,
   placeBannerSaveError,
+  type BannerFormLock,
   type BannerFormSetError,
   type BannerFormValues,
+  type BannerSaveLock,
 } from "@/features/banner-form";
 import {
   bannerDisplayState,
+  fetchFreshBanner,
   bannerWriteErrorMessage,
   bannerWindowLines,
   duplicateBannerPayload,
@@ -57,6 +60,10 @@ interface EditBannerViewProps {
  * heading, its display state and placement · window under it, «⋯» with
  * «Дублювати» and «Видалити…», then the form. Fetches the banner by UUID to
  * pre-populate the form; a missing banner (404) redirects back to the list.
+ *
+ * TASK-2537 / TASK-2538: the save carries the `updatedAt` the draft started
+ * from; a colleague's save in between is a 409 and the panel in the bar.
+ * Leaving with an unsaved edit asks first.
  */
 export function EditBannerView({ bannerId }: EditBannerViewProps) {
   const router = useRouter();
@@ -86,22 +93,50 @@ export function EditBannerView({ bannerId }: EditBannerViewProps) {
       queryKey: getAdminBannerControllerFindAllQueryKey(),
     });
 
+  // TASK-2537: the version the draft is judged against, and the way back to
+  // the server's one when a colleague saved first.
+  const lock: BannerFormLock | undefined = banner
+    ? {
+        current: banner.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshBanner(queryClient, bannerId);
+          return {
+            version: fresh.updatedAt,
+            values: mapBannerToFormValues(fresh),
+          };
+        },
+      }
+    : undefined;
+
   const handleSubmit = (
     values: BannerFormValues,
     setError: BannerFormSetError,
+    save: BannerSaveLock,
   ) => {
     update.mutate(
-      { id: bannerId, data: bannerFormValuesToUpdateDto(values) },
       {
-        onSuccess: () => {
+        id: bannerId,
+        data: {
+          ...bannerFormValuesToUpdateDto(values),
+          expectedUpdatedAt: save.expectedUpdatedAt,
+        },
+      },
+      {
+        onSuccess: (response) => {
           void invalidateList();
-          void queryClient.invalidateQueries({
-            queryKey: getAdminBannerControllerFindByIdQueryKey(bannerId),
-          });
+          // The version just written: a quick way back to this banner must
+          // not start from the one it replaced.
+          queryClient.setQueryData(
+            getAdminBannerControllerFindByIdQueryKey(bannerId),
+            response,
+          );
           toast.success(d.toastUpdated);
           router.push("/banners");
         },
         onError: (error) => {
+          // A colleague saved first: the panel in the bar — checked before
+          // the slot-limit 409, which shares the status.
+          if (save.onSaveError(error)) return;
           // TASK-1984 Rule 6b: a refused field lands under it; the slot limit
           // and anything else are a toast, in the server's words if it has any.
           if (placeBannerSaveError(error, setError)) return;
@@ -217,6 +252,7 @@ export function EditBannerView({ bannerId }: EditBannerViewProps) {
         <BannerForm
           id={bannerId}
           defaultValues={mapBannerToFormValues(banner)}
+          lock={lock}
           onSubmit={handleSubmit}
           isPending={update.isPending}
           submitLabel={dict.common.save}

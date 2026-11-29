@@ -564,9 +564,9 @@ export class AdminOrderController {
    *
    * Update an order's status. Admin-only. TASK-332: the transition is validated
    * against the server-side state machine — an illegal move is refused with 409
-   * `ORDER_TRANSITION_INVALID` and appends nothing to the order's history. Pass
-   * `expectedUpdatedAt` (from the order or the allowed-transitions read) to also
-   * detect a concurrent edit by another admin: 409 `ORDER_STALE`.
+   * `ORDER_TRANSITION_INVALID` and appends nothing to the order's history.
+   * `expectedUpdatedAt` (from the order or the allowed-transitions read) is
+   * REQUIRED (TASK-2537): a concurrent edit by another admin is 409 `ORDER_STALE`.
    */
   @Patch(':orderId/status')
   @RequirePermission('orders:write')
@@ -602,7 +602,7 @@ export class AdminOrderController {
     const order = await this.orderService.updateStatus(orderId, dto.status, adminUserId, {
       // The DTO carries an ISO string on purpose (see its docblock); this is the
       // single, explicit conversion.
-      ...(dto.expectedUpdatedAt ? { expectedUpdatedAt: new Date(dto.expectedUpdatedAt) } : {}),
+      expectedUpdatedAt: new Date(dto.expectedUpdatedAt),
       ...(dto.confirmUnpaidShipment !== undefined
         ? { confirmUnpaidShipment: dto.confirmUnpaidShipment }
         : {}),
@@ -683,8 +683,8 @@ export class AdminOrderController {
     status: 400,
     description:
       'DELIVERY_* — method switched off, payment not admitted, NP without city ref, pickup point ' +
-      'missing or inactive, or a shipping cost on a method other than OTHER; ' +
-      'ORDER_VERSION_REQUIRED — a delivery edit without expectedUpdatedAt',
+      'missing or inactive, or a shipping cost on a method other than OTHER; or a validation ' +
+      'error (expectedUpdatedAt is required for every edit — TASK-2537)',
   })
   @ApiResponse({ status: 404, description: 'Order not found' })
   @ApiResponse({ status: 409, description: 'ORDER_STALE — another admin changed this order first' })
@@ -711,7 +711,7 @@ export class AdminOrderController {
         ...(dto.internalNotes !== undefined ? { internalNotes: dto.internalNotes } : {}),
       },
       {
-        ...(dto.expectedUpdatedAt ? { expectedUpdatedAt: new Date(dto.expectedUpdatedAt) } : {}),
+        expectedUpdatedAt: new Date(dto.expectedUpdatedAt),
         changedBy: adminUserId,
       },
     );

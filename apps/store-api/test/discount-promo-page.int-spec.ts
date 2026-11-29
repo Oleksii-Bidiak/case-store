@@ -90,7 +90,10 @@ describe('Discount promo-page publishing (integration — real Postgres)', () =>
 
   it('publishes the private code on update', async () => {
     const hidden = await prisma.discount.findUniqueOrThrow({ where: { code: hiddenCode } });
-    await service.update(hidden.id, { showOnPromoPage: true });
+    await service.update(hidden.id, {
+      showOnPromoPage: true,
+      expectedUpdatedAt: hidden.updatedAt.toISOString(),
+    });
 
     const codes = (await service.findActivePublic()).map((d) => d.code);
     expect(codes).toContain(hiddenCode);

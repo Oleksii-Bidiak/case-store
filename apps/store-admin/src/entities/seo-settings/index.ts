@@ -15,6 +15,8 @@ export {
   // TASK-2041 — use a media-library asset as the logo.
   useAdminSeoSettingsControllerSetLogoFromLibrary,
   getSeoSettingsControllerGetSettingsQueryKey,
+  // TASK-2537: the fresh row past the cache after a stale save.
+  getSeoSettingsControllerGetSettingsQueryOptions,
 } from "@/shared/api";
 
 export type {

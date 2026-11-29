@@ -98,22 +98,14 @@ describe('Page slugs per kind + address-keyed redirects (integration)', () => {
     const legal = await create('delivery', PageKind.LEGAL);
     const info = await create('delivery', PageKind.INFO);
 
-    await pages.update(
-      legal.id,
-      { slug: slug('dostavka') },
-      {
-        from: { kind: PageKind.LEGAL, slug: slug('delivery') },
-        to: { kind: PageKind.LEGAL, slug: slug('dostavka') },
-      },
-    );
-    await pages.update(
-      info.id,
-      { slug: slug('yak-otrymaty') },
-      {
-        from: { kind: PageKind.INFO, slug: slug('delivery') },
-        to: { kind: PageKind.INFO, slug: slug('yak-otrymaty') },
-      },
-    );
+    await pages.update(legal.id, { slug: slug('dostavka') }, legal.updatedAt.toISOString(), {
+      from: { kind: PageKind.LEGAL, slug: slug('delivery') },
+      to: { kind: PageKind.LEGAL, slug: slug('dostavka') },
+    });
+    await pages.update(info.id, { slug: slug('yak-otrymaty') }, info.updatedAt.toISOString(), {
+      from: { kind: PageKind.INFO, slug: slug('delivery') },
+      to: { kind: PageKind.INFO, slug: slug('yak-otrymaty') },
+    });
 
     await expect(lookup.lookup('PAGE', slug('delivery'), 'LEGAL')).resolves.toEqual({
       newSlug: slug('dostavka'),
@@ -128,14 +120,10 @@ describe('Page slugs per kind + address-keyed redirects (integration)', () => {
   it('a kind move is resolved to the page new namespace', async () => {
     const page = await create('garantiya', PageKind.LEGAL);
 
-    await pages.update(
-      page.id,
-      { kind: PageKind.INFO },
-      {
-        from: { kind: PageKind.LEGAL, slug: slug('garantiya') },
-        to: { kind: PageKind.INFO, slug: slug('garantiya') },
-      },
-    );
+    await pages.update(page.id, { kind: PageKind.INFO }, page.updatedAt.toISOString(), {
+      from: { kind: PageKind.LEGAL, slug: slug('garantiya') },
+      to: { kind: PageKind.INFO, slug: slug('garantiya') },
+    });
 
     await expect(lookup.lookup('PAGE', slug('garantiya'), 'LEGAL')).resolves.toEqual({
       newSlug: slug('garantiya'),

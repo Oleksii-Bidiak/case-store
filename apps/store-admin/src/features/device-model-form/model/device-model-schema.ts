@@ -124,6 +124,15 @@ export type DeviceModelFormInput = z.input<typeof deviceModelSchema>;
 export type DeviceModelFormValues = z.output<typeof deviceModelSchema>;
 
 /**
+ * The update payload without its lock token: the page adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type DeviceModelUpdateFields = Omit<
+  UpdateDeviceModelDto,
+  "expectedUpdatedAt"
+>;
+
+/**
  * Map parsed form values to a create/update payload. On UPDATE a blank
  * series/releaseYear/SEO field becomes an explicit `null` (clear); on CREATE it
  * is omitted.
@@ -139,11 +148,11 @@ export function deviceModelValuesToDto(
 export function deviceModelValuesToDto(
   values: DeviceModelFormValues,
   options: { isUpdate: true },
-): UpdateDeviceModelDto;
+): DeviceModelUpdateFields;
 export function deviceModelValuesToDto(
   values: DeviceModelFormValues,
   options: { isUpdate?: boolean } = {},
-): CreateDeviceModelDto | UpdateDeviceModelDto {
+): CreateDeviceModelDto | DeviceModelUpdateFields {
   const slug = values.slug?.trim();
   const series = values.series?.trim();
   const metaTitle = values.metaTitle?.trim();

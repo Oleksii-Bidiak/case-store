@@ -29,6 +29,11 @@ export {
 
 // Wave 198 (TASK-1057): the star row the queue and the reply dialog share.
 export { ReviewStars } from "./ui/review-stars";
+// TASK-2537 — the row past the cache, for a reply refused as stale.
+export {
+  fetchFreshAdminReview,
+  writeAdminReviewIntoLists,
+} from "./lib/fetch-fresh-review";
 
 export type {
   AdminReviewEntity,

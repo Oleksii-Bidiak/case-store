@@ -15,6 +15,7 @@ import { AuthService } from '../auth/auth.service';
 import { ReviewService } from '../review/review.service';
 import { PermissionGrantRepository } from '../auth/permissions';
 import type { PermissionActor } from '../auth/permissions';
+import { StaleWriteException } from '../common/concurrency';
 import { buildUser } from '../../test/user.fixture';
 
 /**
@@ -262,7 +263,11 @@ describe('StaffService', () => {
 
       await service.updateRole(managerRow.id, UserRole.CUSTOMER, deputyActor);
 
-      expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(managerRow.id, []);
+      // No grid behind a role change, so no version — but the clear takes the grants
+      // lock like every other writer of the set (TASK-2537).
+      expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(managerRow.id, [], {
+        expectedVersion: null,
+      });
     });
 
     it('PROMOTES an existing customer — the flow the review called out (§5)', async () => {
@@ -612,9 +617,16 @@ describe('StaffService', () => {
   });
 
   describe('setPermissions', () => {
+    /** The `version` the owner's grid was loaded with (TASK-2537). */
+    const LOADED = 'a'.repeat(64);
+
     beforeEach(() => {
+      // The replace reads the before-image itself, under the lock (TASK-2537).
       permissionGrantRepositoryMock.replaceForUser.mockImplementation(
-        (_userId: string, keys: string[]) => Promise.resolve([...keys]),
+        async (userId: string, keys: string[]) => ({
+          before: await permissionGrantRepositoryMock.findByUserId(userId),
+          after: [...keys],
+        }),
       );
     });
 
@@ -626,15 +638,17 @@ describe('StaffService', () => {
         managerRow.id,
         ['products:write', 'orders:read'],
         deputyActor,
+        LOADED,
       );
 
       expect(result.before).toEqual(['orders:read']);
       expect(result.after).toEqual(['orders:read', 'products:write']);
       expect(result.target.email).toBe(managerRow.email);
-      expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(managerRow.id, [
-        'orders:read',
-        'products:write',
-      ]);
+      expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(
+        managerRow.id,
+        ['orders:read', 'products:write'],
+        { expectedVersion: LOADED },
+      );
     });
 
     it('replaces rather than merges — an unticked box is a revocation', async () => {
@@ -644,29 +658,38 @@ describe('StaffService', () => {
         'products:write',
       ]);
 
-      const result = await service.setPermissions(managerRow.id, ['orders:read'], ownerActor);
+      const result = await service.setPermissions(
+        managerRow.id,
+        ['orders:read'],
+        ownerActor,
+        LOADED,
+      );
 
       expect(result.after).toEqual(['orders:read']);
-      expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(managerRow.id, [
-        'orders:read',
-      ]);
+      expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(
+        managerRow.id,
+        ['orders:read'],
+        { expectedVersion: LOADED },
+      );
     });
 
     it('accepts an empty set — revoking everything is a legitimate edit', async () => {
       staffRepositoryMock.findStaffById.mockResolvedValue(staffAccount(managerRow));
       permissionGrantRepositoryMock.findByUserId.mockResolvedValue(['orders:read']);
 
-      const result = await service.setPermissions(managerRow.id, [], ownerActor);
+      const result = await service.setPermissions(managerRow.id, [], ownerActor, LOADED);
 
       expect(result.after).toEqual([]);
-      expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(managerRow.id, []);
+      expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(managerRow.id, [], {
+        expectedVersion: LOADED,
+      });
     });
 
     it('refuses a deputy editing ANOTHER ADMIN’s permissions — invariant 3', async () => {
       staffRepositoryMock.findStaffById.mockResolvedValue(staffAccount(otherAdminRow));
 
       await expect(
-        service.setPermissions(otherAdminRow.id, ['orders:read'], deputyActor),
+        service.setPermissions(otherAdminRow.id, ['orders:read'], deputyActor, LOADED),
       ).rejects.toThrow(ForbiddenException);
       expect(permissionGrantRepositoryMock.replaceForUser).not.toHaveBeenCalled();
     });
@@ -675,9 +698,9 @@ describe('StaffService', () => {
       staffRepositoryMock.findStaffById.mockResolvedValue(staffAccount(ownerRow));
 
       for (const actor of [deputyActor, { ...ownerActor, id: 'another-owner' }]) {
-        await expect(service.setPermissions(ownerRow.id, ['orders:read'], actor)).rejects.toThrow(
-          ForbiddenException,
-        );
+        await expect(
+          service.setPermissions(ownerRow.id, ['orders:read'], actor, LOADED),
+        ).rejects.toThrow(ForbiddenException);
       }
       expect(permissionGrantRepositoryMock.replaceForUser).not.toHaveBeenCalled();
     });
@@ -687,7 +710,7 @@ describe('StaffService', () => {
       permissionGrantRepositoryMock.findByUserId.mockResolvedValue([]);
 
       await expect(
-        service.setPermissions(otherAdminRow.id, ['orders:read'], ownerActor),
+        service.setPermissions(otherAdminRow.id, ['orders:read'], ownerActor, LOADED),
       ).resolves.toBeDefined();
     });
 
@@ -695,10 +718,10 @@ describe('StaffService', () => {
       staffRepositoryMock.findStaffById.mockResolvedValue(staffAccount(managerRow));
 
       await expect(
-        service.setPermissions(managerRow.id, ['orders:read', 'staff:write'], ownerActor),
+        service.setPermissions(managerRow.id, ['orders:read', 'staff:write'], ownerActor, LOADED),
       ).rejects.toThrow(BadRequestException);
       await expect(
-        service.setPermissions(managerRow.id, ['staff:write'], ownerActor),
+        service.setPermissions(managerRow.id, ['staff:write'], ownerActor, LOADED),
       ).rejects.toThrow(/staff:write/);
       expect(permissionGrantRepositoryMock.replaceForUser).not.toHaveBeenCalled();
     });
@@ -707,7 +730,7 @@ describe('StaffService', () => {
       staffRepositoryMock.findStaffById.mockResolvedValue(staffAccount(managerRow));
 
       await expect(
-        service.setPermissions(managerRow.id, ['orders:teleport'], ownerActor),
+        service.setPermissions(managerRow.id, ['orders:teleport'], ownerActor, LOADED),
       ).rejects.toThrow(BadRequestException);
       expect(permissionGrantRepositoryMock.replaceForUser).not.toHaveBeenCalled();
     });
@@ -716,7 +739,7 @@ describe('StaffService', () => {
       staffRepositoryMock.findStaffById.mockResolvedValue(staffAccount(otherAdminRow));
 
       await expect(
-        service.setPermissions(otherAdminRow.id, ['orders:teleport'], deputyActor),
+        service.setPermissions(otherAdminRow.id, ['orders:teleport'], deputyActor, LOADED),
       ).rejects.toThrow(ForbiddenException);
     });
 
@@ -731,16 +754,30 @@ describe('StaffService', () => {
       );
 
       await expect(
-        service.setPermissions(deputyActor.id, ['orders:read'], deputyActor),
+        service.setPermissions(deputyActor.id, ['orders:read'], deputyActor, LOADED),
       ).rejects.toThrow(ForbiddenException);
       expect(permissionGrantRepositoryMock.replaceForUser).not.toHaveBeenCalled();
+    });
+
+    it('hands the loaded version to the replace, which compares it under the lock (TASK-2537)', async () => {
+      staffRepositoryMock.findStaffById.mockResolvedValue(staffAccount(managerRow));
+      permissionGrantRepositoryMock.replaceForUser.mockRejectedValue(new StaleWriteException());
+
+      await expect(
+        service.setPermissions(managerRow.id, ['orders:read'], ownerActor, LOADED),
+      ).rejects.toBeInstanceOf(StaleWriteException);
+      expect(permissionGrantRepositoryMock.replaceForUser).toHaveBeenCalledWith(
+        managerRow.id,
+        ['orders:read'],
+        { expectedVersion: LOADED },
+      );
     });
 
     it('is 404 for a customer id', async () => {
       staffRepositoryMock.findStaffById.mockResolvedValue(null);
 
       await expect(
-        service.setPermissions(customerRow.id, ['orders:read'], ownerActor),
+        service.setPermissions(customerRow.id, ['orders:read'], ownerActor, LOADED),
       ).rejects.toThrow(NotFoundException);
     });
   });

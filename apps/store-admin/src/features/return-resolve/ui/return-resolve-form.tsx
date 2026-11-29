@@ -10,12 +10,14 @@ import {
   RETURN_ERROR_CODE,
   ReturnDecision,
   ReturnEntityStatus,
+  fetchFreshReturn,
   getAdminReturnControllerFindAllQueryKey,
   getAdminReturnControllerFindByIdQueryKey,
   nextResolveStep,
   returnDecisionLabel,
   returnRefusalOf,
   useAdminReturnControllerResolve,
+  type AdminReturnResponseEnvelope,
   type ReturnEntity,
 } from "@/entities/return";
 import {
@@ -24,13 +26,22 @@ import {
 } from "@/entities/order";
 import { PERM } from "@/entities/permission";
 import { useAuth } from "@/entities/session";
-import { Button, Checkbox, FieldError, Label, Textarea } from "@/shared/ui";
+import {
+  Button,
+  Checkbox,
+  FieldError,
+  Label,
+  StaleWritePanel,
+  Textarea,
+} from "@/shared/ui";
 import { dict } from "@/shared/config";
 import { apiErrorStatus } from "@/shared/lib";
 import {
   applyServerFieldErrors,
   type ServerFieldMap,
 } from "@/shared/lib/form-errors";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
 import { cn } from "@/shared/lib/utils";
 import {
   OPERATOR_NOTES_MAX_LENGTH,
@@ -180,6 +191,15 @@ function NotesCard({
 
 /* ── Editor ─────────────────────────────────────────────────────────────── */
 
+/** The form as a return reads — the step is chosen by a button, never seeded. */
+function toResolveForm(rma: ReturnEntity): ResolveReturnFormValues {
+  return {
+    status: "",
+    operatorNotes: rma.operatorNotes ?? "",
+    restock: rma.restockedAt === null,
+  };
+}
+
 function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
   const queryClient = useQueryClient();
   const resolve = useAdminReturnControllerResolve();
@@ -192,23 +212,58 @@ function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
     resolver: zodResolver(resolveReturnSchema),
     // forms.md Rule 2a — the entity id is stable for the life of this page, and
     // `keepDirtyValues` protects a half-written note from a background refetch.
-    values: {
-      status: "",
-      operatorNotes: rma.operatorNotes ?? "",
-      restock: rma.restockedAt === null,
-    },
+    values: toResolveForm(rma),
     resetOptions: { keepDirtyValues: true },
   });
 
   // `useWatch` rather than `form.watch`: the latter returns a fresh function the
   // React Compiler cannot memoize.
   const restock = useWatch({ control: form.control, name: "restock" });
-  const { errors } = form.formState;
+  const { errors, dirtyFields } = form.formState;
+  // The draft is the note and the restock tick. `status` is not: it is set only
+  // by a step button, on its way into the request.
+  const anyDirty = Boolean(dirtyFields.operatorNotes || dirtyFields.restock);
+  // TASK-2538 / TASK-1745: a half-written note is not lost to a menu click.
+  useUnsavedChangesGuard(anyDirty);
+
+  // TASK-2537: both writes — a step and the notes alone — carry the version the
+  // operator started from; a colleague's save in between is a 409 STALE_WRITE.
+  const stale = useStaleWriteGuard<ResolveReturnFormValues>({
+    isDirty: anyDirty,
+    current: rma.updatedAt,
+    fetchFresh: async () => {
+      const fresh = await fetchFreshReturn(queryClient, rma.id);
+      return { version: fresh.updatedAt, values: toResolveForm(fresh) };
+    },
+    resetTo: (fresh) => {
+      form.reset(fresh.values, { keepDirtyValues: false });
+      // The colleague's note is shown as saved, not inside a field.
+      setEditingNotes(false);
+    },
+  });
+  const blocked = resolve.isPending || stale.conflict;
+  const conflictPanel = stale.panel ? (
+    <StaleWritePanel {...stale.panel} />
+  ) : null;
 
   const pendingStatus = resolve.isPending ? resolve.variables?.data.status : "";
   // A notes-only PATCH carries no status at all.
   const savingNotes =
     resolve.isPending && resolve.variables?.data.status === undefined;
+
+  /**
+   * The saved return, straight into the page's cache: the lock token must move
+   * before the refetch lands, or an edit begun in between would be judged
+   * against the version this very save replaced.
+   */
+  const storeSaved = (saved: ReturnEntity | undefined) => {
+    if (!saved) return;
+    queryClient.setQueryData<AdminReturnResponseEnvelope>(
+      getAdminReturnControllerFindByIdQueryKey(rma.id),
+      { data: saved },
+    );
+    stale.rebaseAfterSave(saved.updatedAt);
+  };
 
   const invalidateReturn = () => {
     void queryClient.invalidateQueries({
@@ -229,6 +284,8 @@ function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
 
   /** One reading of a refused PATCH, for a step and for the notes alike. */
   const onResolveError = (error: unknown, fallback: string) => {
+    // A colleague saved first: the panel asks what to do with the draft.
+    if (stale.onSaveError(error)) return;
     const status = apiErrorStatus(error);
     const refusal = returnRefusalOf(error);
     if (status === 409 || refusal?.refetch) {
@@ -272,12 +329,20 @@ function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
     resolve.mutate(
       {
         returnId: rma.id,
-        data: resolveValuesToDto(values, rma.restockedAt),
+        data: resolveValuesToDto(values, rma.restockedAt, stale.token),
       },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          storeSaved(response?.data);
           invalidateReturn();
-          form.setValue("status", "", { shouldDirty: false });
+          // Saved, so nothing is a draft any more — the note and the tick
+          // went with the step.
+          form.reset(
+            response?.data ? toResolveForm(response.data) : undefined,
+            {
+              keepDirtyValues: false,
+            },
+          );
           setEditingNotes(false);
           toast.success(d.resolveSuccess);
         },
@@ -287,16 +352,17 @@ function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
   };
 
   const saveNotes = async () => {
-    if (resolve.isPending) return;
+    if (blocked) return;
     form.clearErrors();
     // The step not chosen is not part of this write — only the notes have to
     // be valid.
     if (!(await form.trigger("operatorNotes"))) return;
     const notes = form.getValues("operatorNotes");
     resolve.mutate(
-      { returnId: rma.id, data: notesOnlyDto(notes) },
+      { returnId: rma.id, data: notesOnlyDto(notes, stale.token) },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          storeSaved(response?.data);
           invalidateReturn();
           // Saved, so no longer dirty: the refetch may now refill the field.
           form.resetField("operatorNotes", { defaultValue: notes.trim() });
@@ -308,8 +374,21 @@ function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
     );
   };
 
+  /**
+   * TASK-1745: «Скасувати» — an explicit discard, so it does not ask. Back to
+   * the saved note, out of the field; a conflict over this draft closes with
+   * it (the form turns clean).
+   */
+  const cancelNotes = () => {
+    form.resetField("operatorNotes", {
+      defaultValue: rma.operatorNotes ?? "",
+    });
+    form.clearErrors("operatorNotes");
+    setEditingNotes(false);
+  };
+
   const submitStep = (status: string) => {
-    if (resolve.isPending) return;
+    if (blocked) return;
     form.clearErrors();
     form.setValue("status", status, { shouldDirty: true });
     void form.handleSubmit(onSubmit, (fieldErrors) => {
@@ -327,7 +406,7 @@ function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
       <Button
         type="button"
         className="w-full"
-        disabled={resolve.isPending}
+        disabled={blocked}
         aria-busy={busy || undefined}
         onClick={() => submitStep(status)}
       >
@@ -422,7 +501,11 @@ function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
       className="flex flex-col gap-6"
       noValidate
     >
-      <StepCard active={next !== null}>{step}</StepCard>
+      <StepCard active={next !== null}>
+        {step}
+        {/* A refused step with the notes closed — said under the step. */}
+        {editingNotes ? null : conflictPanel}
+      </StepCard>
       {money}
       <NotesCard
         notes={rma.operatorNotes ?? null}
@@ -466,27 +549,40 @@ function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
                   {d.notesEditHint}
                 </p>
               ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="self-start"
-                disabled={resolve.isPending}
-                aria-busy={savingNotes || undefined}
-                onClick={() => void saveNotes()}
-              >
-                {savingNotes ? (
-                  <>
-                    <Loader2
-                      aria-hidden="true"
-                      className="animate-spin motion-reduce:animate-none"
-                    />
-                    {d.saving}
-                  </>
-                ) : (
-                  d.notesSave
-                )}
-              </Button>
+              {/* A refused save is answered where it was asked. */}
+              {conflictPanel}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={blocked}
+                  aria-busy={savingNotes || undefined}
+                  onClick={() => void saveNotes()}
+                >
+                  {savingNotes ? (
+                    <>
+                      <Loader2
+                        aria-hidden="true"
+                        className="animate-spin motion-reduce:animate-none"
+                      />
+                      {d.saving}
+                    </>
+                  ) : (
+                    d.notesSave
+                  )}
+                </Button>
+                {/* TASK-1745: the way out of «Змінити» without saving. */}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={resolve.isPending}
+                  onClick={cancelNotes}
+                >
+                  {dict.common.cancel}
+                </Button>
+              </div>
             </div>
           ) : undefined
         }

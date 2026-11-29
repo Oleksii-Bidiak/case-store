@@ -9,6 +9,7 @@ const MAX_REDEMPTIONS_FIELD_REF = { name: 'maxRedemptions' };
 
 const prismaMock = {
   $transaction: jest.fn(),
+  $executeRaw: jest.fn(),
   discount: {
     fields: { maxRedemptions: MAX_REDEMPTIONS_FIELD_REF },
     findUnique: jest.fn(),
@@ -237,37 +238,38 @@ describe('DiscountRepository', () => {
 
   describe('tryIncrementRedeemed', () => {
     // The cap check must live INSIDE the UPDATE's WHERE (column-vs-column), not
-    // in a preceding read — that is what makes the global cap race-proof.
-    const expectedCall = {
-      where: {
-        id: 'd1',
-        OR: [{ maxRedemptions: null }, { redeemedCount: { lt: MAX_REDEMPTIONS_FIELD_REF } }],
-      },
-      data: { redeemedCount: { increment: 1 } },
-    };
+    // in a preceding read — that is what makes the global cap race-proof. And the
+    // claim is raw SQL so it does not move `updated_at`, the admin form's edit
+    // version (TASK-2656; proven on a real Postgres in discount-redeem.int-spec).
+    const sqlOf = (mock: jest.Mock) => (mock.mock.calls[0][0] as TemplateStringsArray).join('?');
 
-    it('claims a slot with a conditional updateMany and returns the row count', async () => {
-      prismaMock.discount.updateMany.mockResolvedValue({ count: 1 });
+    it('claims a slot with a conditional UPDATE and returns the row count', async () => {
+      prismaMock.$executeRaw.mockResolvedValue(1);
 
       const result = await repository.tryIncrementRedeemed('d1');
 
-      expect(prismaMock.discount.updateMany).toHaveBeenCalledWith(expectedCall);
+      const sql = sqlOf(prismaMock.$executeRaw);
+      expect(sql).toMatch(/"redeemed_count" = "redeemed_count" \+ 1/);
+      expect(sql).toMatch(/"max_redemptions" IS NULL OR "redeemed_count" < "max_redemptions"/);
+      expect(sql).not.toMatch(/updated_at/);
+      expect(prismaMock.$executeRaw.mock.calls[0][1]).toBe('d1');
+      expect(prismaMock.discount.updateMany).not.toHaveBeenCalled();
       expect(result).toBe(1);
     });
 
     it('returns 0 when the cap is exhausted (no row matched the predicate)', async () => {
-      prismaMock.discount.updateMany.mockResolvedValue({ count: 0 });
+      prismaMock.$executeRaw.mockResolvedValue(0);
 
       expect(await repository.tryIncrementRedeemed('d1')).toBe(0);
     });
 
     it('uses the provided transaction client when given', async () => {
-      const tx = { discount: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) } };
+      const tx = { $executeRaw: jest.fn().mockResolvedValue(1) };
 
       await repository.tryIncrementRedeemed('d1', tx as unknown as Prisma.TransactionClient);
 
-      expect(tx.discount.updateMany).toHaveBeenCalledWith(expectedCall);
-      expect(prismaMock.discount.updateMany).not.toHaveBeenCalled();
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(prismaMock.$executeRaw).not.toHaveBeenCalled();
     });
   });
 

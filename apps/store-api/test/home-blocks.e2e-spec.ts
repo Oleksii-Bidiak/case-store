@@ -14,6 +14,7 @@ import { ProductService } from '../src/product/product.service';
 import { RevalidationNotifier } from '../src/publishing';
 import { HttpExceptionFilter } from '../src/common/filters';
 import { ReorderStaleError } from '../src/common/reorder';
+import { StaleWriteException } from '../src/common/concurrency';
 import { PrismaService } from '../src/prisma';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
@@ -33,6 +34,9 @@ class ThrottlerGuardPassThrough extends ThrottlerGuard {
 }
 
 const at = new Date('2026-10-01T00:00:00.000Z');
+
+/** TASK-2537: every block edit echoes the `updatedAt` its dialog loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
 const C1 = '550e8400-e29b-41d4-a716-446655440001';
 const C2 = '550e8400-e29b-41d4-a716-446655440002';
 const B1 = '650e8400-e29b-41d4-a716-446655440001';
@@ -256,7 +260,7 @@ describe('Home blocks (e2e)', () => {
           request(app.getHttpServer())
             .put(`/api/admin/home-blocks/${B1}`)
             .set('Authorization', auth)
-            .send({ status: 'DRAFT' }),
+            .send({ expectedUpdatedAt: LOADED_AT, status: 'DRAFT' }),
         () =>
           request(app.getHttpServer())
             .patch(`/api/admin/home-blocks/${B1}/publish`)
@@ -349,10 +353,40 @@ describe('Home blocks (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put(`/api/admin/home-blocks/${B1}`)
         .set('Authorization', admin())
-        .send({ title: 'X' })
+        .send({ expectedUpdatedAt: LOADED_AT, title: 'X' })
         .expect(400);
 
       expect(response.body.error).toBe('HOME_BLOCK_FIELD_NOT_ALLOWED');
+    });
+
+    // TASK-2537 / TASK-1906: the token is required, and a stale one is a 409 the panel keys off.
+    it('400 naming expectedUpdatedAt when an edit sends no token', async () => {
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/home-blocks/${B1}`)
+        .set('Authorization', admin())
+        .send({ status: 'DRAFT' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(homeBlockRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    it('409 STALE_WRITE when the block changed since the dialog loaded', async () => {
+      homeBlockRepositoryMock.findById.mockResolvedValue(block({ type: HomeBlockType.HERO }));
+      homeBlockRepositoryMock.update.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/home-blocks/${B1}`)
+        .set('Authorization', admin())
+        .send({ expectedUpdatedAt: LOADED_AT, status: 'DRAFT' })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
+      expect(homeBlockRepositoryMock.update).toHaveBeenCalledWith(
+        B1,
+        expect.objectContaining({ status: 'DRAFT' }),
+        LOADED_AT,
+      );
     });
 
     // W1: `null` is a 400 on every field — never "absent", never a 500.
@@ -366,7 +400,7 @@ describe('Home blocks (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/home-blocks/${B1}`)
         .set('Authorization', admin())
-        .send(body)
+        .send({ expectedUpdatedAt: LOADED_AT, ...body })
         .expect(400);
       expect(homeBlockRepositoryMock.findById).not.toHaveBeenCalled();
       expect(homeBlockRepositoryMock.update).not.toHaveBeenCalled();
@@ -395,7 +429,7 @@ describe('Home blocks (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/home-blocks/${B1}`)
         .set('Authorization', admin())
-        .send({ status: 'DRAFT', scheduledAt: future })
+        .send({ expectedUpdatedAt: LOADED_AT, status: 'DRAFT', scheduledAt: future })
         .expect(400);
       expect(homeBlockRepositoryMock.create).not.toHaveBeenCalled();
       expect(homeBlockRepositoryMock.update).not.toHaveBeenCalled();

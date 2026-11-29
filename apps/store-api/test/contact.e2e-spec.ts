@@ -11,9 +11,13 @@ import { AuthRepository } from '../src/auth/auth.repository';
 import { HttpExceptionFilter } from '../src/common/filters';
 import { ContactMessagesNotFoundError, ContactRepository } from '../src/contact/contact.repository';
 import { PrismaService } from '../src/prisma';
+import { StaleWriteException } from '../src/common/concurrency';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
 /**
  * E2E tests for the Contact module: the admin inbox (TASK-177 + TASK-256) and
@@ -543,7 +547,7 @@ describe('Contact (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/contact/admin/550e8400-e29b-41d4-a716-446655440000')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: 'IN_PROGRESS' })
+        .send({ status: 'IN_PROGRESS', expectedUpdatedAt: LOADED_AT })
         .expect(200);
 
       expect(response.body.data.status).toBe('IN_PROGRESS');
@@ -551,7 +555,36 @@ describe('Contact (e2e)', () => {
       expect(contactRepositoryMock.update).toHaveBeenCalledWith(
         '550e8400-e29b-41d4-a716-446655440000',
         expect.objectContaining({ status: ContactMessageStatus.IN_PROGRESS }),
+        LOADED_AT,
       );
+    });
+
+    // TASK-2537: the token is required, and a stale one is a 409 the inbox keys off.
+    it('rejects an edit without expectedUpdatedAt with 400 naming the field', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .patch('/api/contact/admin/550e8400-e29b-41d4-a716-446655440000')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ adminNote: 'Передзвонити' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(contactRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 STALE_WRITE when a colleague changed the message since it loaded', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+      contactRepositoryMock.findById.mockResolvedValue(makeMessageRow());
+      contactRepositoryMock.update.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .patch('/api/contact/admin/550e8400-e29b-41d4-a716-446655440000')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ adminNote: 'Передзвонити', expectedUpdatedAt: LOADED_AT })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
     });
 
     it('rejects an unknown status with 400', async () => {
@@ -560,7 +593,7 @@ describe('Contact (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/contact/admin/550e8400-e29b-41d4-a716-446655440000')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: 'BOGUS' })
+        .send({ status: 'BOGUS', expectedUpdatedAt: LOADED_AT })
         .expect(400);
     });
 

@@ -28,6 +28,9 @@ const USER_ID = 'user-uuid-1';
 const OTHER_USER_ID = 'user-uuid-2';
 const ORDER_ID = 'order-uuid-1';
 const RETURN_ID = 'return-uuid-1';
+/** The version the operator's screen was loaded with (TASK-2537). */
+const LOADED = '2026-11-28T10:00:00.000Z';
+const LOADED_AT = new Date(LOADED);
 const LINE_ID = 'order-item-1';
 const now = new Date('2026-07-28T12:00:00.000Z');
 
@@ -767,12 +770,15 @@ describe('ReturnService (TASK-340)', () => {
         makeReturn({ status: ReturnStatus.APPROVED, decision: ReturnDecision.REFUND }),
       );
 
-      await service.resolveReturn(RETURN_ID, { status: ReturnStatus.RECEIVED });
+      await service.resolveReturn(RETURN_ID, {
+        expectedUpdatedAt: LOADED,
+        status: ReturnStatus.RECEIVED,
+      });
 
       expect(returnRepositoryMock.resolve).toHaveBeenCalledWith(
         RESOLVE_BASIS,
         expect.objectContaining({ status: ReturnStatus.RECEIVED, resolvedAt: expect.any(Date) }),
-        { restock: false },
+        { restock: false, expectedUpdatedAt: LOADED_AT },
       );
     });
 
@@ -784,7 +790,10 @@ describe('ReturnService (TASK-340)', () => {
         makeReturn({ status: ReturnStatus.APPROVED, decision: ReturnDecision.REFUND }),
       );
 
-      await service.resolveReturn(RETURN_ID, { status: ReturnStatus.RECEIVED });
+      await service.resolveReturn(RETURN_ID, {
+        expectedUpdatedAt: LOADED,
+        status: ReturnStatus.RECEIVED,
+      });
 
       expect(returnRepositoryMock.resolve).toHaveBeenCalledWith(
         {
@@ -794,7 +803,7 @@ describe('ReturnService (TASK-340)', () => {
           decision: ReturnDecision.REFUND,
         },
         expect.anything(),
-        { restock: false },
+        { restock: false, expectedUpdatedAt: LOADED_AT },
       );
     });
 
@@ -808,7 +817,7 @@ describe('ReturnService (TASK-340)', () => {
         );
 
         const caught = (await service
-          .resolveReturn(RETURN_ID, { status: ReturnStatus.REFUNDED })
+          .resolveReturn(RETURN_ID, { expectedUpdatedAt: LOADED, status: ReturnStatus.REFUNDED })
           .catch((error: unknown) => error)) as HttpException;
 
         expect(caught).toBeInstanceOf(BadRequestException);
@@ -826,7 +835,7 @@ describe('ReturnService (TASK-340)', () => {
         returnRepositoryMock.findById.mockResolvedValue(makeReturn());
 
         const caught = (await service
-          .resolveReturn(RETURN_ID, { status })
+          .resolveReturn(RETURN_ID, { expectedUpdatedAt: LOADED, status })
           .catch((error: unknown) => error)) as HttpException;
 
         expect(caught).toBeInstanceOf(BadRequestException);
@@ -842,7 +851,10 @@ describe('ReturnService (TASK-340)', () => {
 
       // Goods cannot arrive on a request nobody has decided.
       await expect(
-        service.resolveReturn(RETURN_ID, { status: ReturnStatus.RECEIVED }),
+        service.resolveReturn(RETURN_ID, {
+          expectedUpdatedAt: LOADED,
+          status: ReturnStatus.RECEIVED,
+        }),
       ).rejects.toThrow(ConflictException);
       expect(returnRepositoryMock.resolve).not.toHaveBeenCalled();
     });
@@ -851,7 +863,10 @@ describe('ReturnService (TASK-340)', () => {
       returnRepositoryMock.findById.mockResolvedValue(null);
 
       await expect(
-        service.resolveReturn('missing', { status: ReturnStatus.RECEIVED }),
+        service.resolveReturn('missing', {
+          expectedUpdatedAt: LOADED,
+          status: ReturnStatus.RECEIVED,
+        }),
       ).rejects.toThrow(NotFoundException);
     });
 
@@ -864,6 +879,7 @@ describe('ReturnService (TASK-340)', () => {
       );
 
       const result = await service.resolveReturn(RETURN_ID, {
+        expectedUpdatedAt: LOADED,
         status: ReturnStatus.RECEIVED,
         operatorNotes: 'Refund via card',
       });
@@ -879,14 +895,16 @@ describe('ReturnService (TASK-340)', () => {
           makeReturn({ status: ReturnStatus.APPROVED }),
         );
 
-        await service.resolveReturn(RETURN_ID, { status: ReturnStatus.RECEIVED, restock: true });
+        await service.resolveReturn(RETURN_ID, {
+          expectedUpdatedAt: LOADED,
+          status: ReturnStatus.RECEIVED,
+          restock: true,
+        });
 
         expect(returnRepositoryMock.resolve).toHaveBeenCalledWith(
           RESOLVE_BASIS,
           expect.anything(),
-          {
-            restock: true,
-          },
+          { restock: true, expectedUpdatedAt: LOADED_AT },
         );
       });
 
@@ -898,7 +916,11 @@ describe('ReturnService (TASK-340)', () => {
         // Same invariant as Order.restockedAt: one box back, one increment. Two
         // would be phantom inventory, sold to someone who never receives it.
         await expect(
-          service.resolveReturn(RETURN_ID, { status: ReturnStatus.RECEIVED, restock: true }),
+          service.resolveReturn(RETURN_ID, {
+            expectedUpdatedAt: LOADED,
+            status: ReturnStatus.RECEIVED,
+            restock: true,
+          }),
         ).rejects.toThrow(ConflictException);
         expect(returnRepositoryMock.resolve).not.toHaveBeenCalled();
       });
@@ -909,7 +931,11 @@ describe('ReturnService (TASK-340)', () => {
         );
 
         await expect(
-          service.resolveReturn(RETURN_ID, { status: ReturnStatus.REFUNDED, restock: true }),
+          service.resolveReturn(RETURN_ID, {
+            expectedUpdatedAt: LOADED,
+            status: ReturnStatus.REFUNDED,
+            restock: true,
+          }),
         ).rejects.toThrow(BadRequestException);
       });
 
@@ -918,16 +944,17 @@ describe('ReturnService (TASK-340)', () => {
           makeReturn({ status: ReturnStatus.APPROVED }),
         );
 
-        await service.resolveReturn(RETURN_ID, { status: ReturnStatus.RECEIVED });
+        await service.resolveReturn(RETURN_ID, {
+          expectedUpdatedAt: LOADED,
+          status: ReturnStatus.RECEIVED,
+        });
 
         // Goods can come back broken, opened, or not ours at all. Only the
         // operator can see which.
         expect(returnRepositoryMock.resolve).toHaveBeenCalledWith(
           RESOLVE_BASIS,
           expect.anything(),
-          {
-            restock: false,
-          },
+          { restock: false, expectedUpdatedAt: LOADED_AT },
         );
       });
     });
@@ -952,9 +979,16 @@ describe('ReturnService (TASK-340)', () => {
       ])('saves the notes on a %s return without moving it', async (status) => {
         returnRepositoryMock.findById.mockResolvedValue(makeReturn({ status }));
 
-        const result = await service.resolveReturn(RETURN_ID, { operatorNotes: 'Дзвонив клієнт' });
+        const result = await service.resolveReturn(RETURN_ID, {
+          expectedUpdatedAt: LOADED,
+          operatorNotes: 'Дзвонив клієнт',
+        });
 
-        expect(returnRepositoryMock.updateNotes).toHaveBeenCalledWith(RETURN_ID, 'Дзвонив клієнт');
+        expect(returnRepositoryMock.updateNotes).toHaveBeenCalledWith(
+          RETURN_ID,
+          'Дзвонив клієнт',
+          LOADED_AT,
+        );
         expect(returnRepositoryMock.resolve).not.toHaveBeenCalled();
         // The operator's own view: the notes come back in the answer.
         expect(result.operatorNotes).toBe('Дзвонив клієнт');
@@ -963,22 +997,24 @@ describe('ReturnService (TASK-340)', () => {
       it('clears the notes when sent null', async () => {
         returnRepositoryMock.findById.mockResolvedValue(makeReturn());
 
-        await service.resolveReturn(RETURN_ID, { operatorNotes: null });
+        await service.resolveReturn(RETURN_ID, { expectedUpdatedAt: LOADED, operatorNotes: null });
 
-        expect(returnRepositoryMock.updateNotes).toHaveBeenCalledWith(RETURN_ID, null);
+        expect(returnRepositoryMock.updateNotes).toHaveBeenCalledWith(RETURN_ID, null, LOADED_AT);
       });
 
       it('404 RETURN_NOT_FOUND for a missing return, writing nothing', async () => {
         returnRepositoryMock.findById.mockResolvedValue(null);
 
         await expect(
-          service.resolveReturn('missing', { operatorNotes: 'x' }),
+          service.resolveReturn('missing', { expectedUpdatedAt: LOADED, operatorNotes: 'x' }),
         ).rejects.toBeInstanceOf(NotFoundException);
         expect(returnRepositoryMock.updateNotes).not.toHaveBeenCalled();
       });
 
       it('400 RETURN_UPDATE_EMPTY when neither a status nor notes are sent', async () => {
-        const caught = await service.resolveReturn(RETURN_ID, {}).catch((e: unknown) => e);
+        const caught = await service
+          .resolveReturn(RETURN_ID, { expectedUpdatedAt: LOADED })
+          .catch((e: unknown) => e);
 
         expect(caught).toBeInstanceOf(BadRequestException);
         expect((caught as HttpException).getResponse()).toEqual({
@@ -989,8 +1025,8 @@ describe('ReturnService (TASK-340)', () => {
       });
 
       it.each([
-        ['restock', { operatorNotes: 'x', restock: true }],
-        ['restock: false', { restock: false }],
+        ['restock', { operatorNotes: 'x', restock: true, expectedUpdatedAt: LOADED }],
+        ['restock: false', { restock: false, expectedUpdatedAt: LOADED }],
       ])('400 RETURN_STATUS_REQUIRED for %s without a status', async (_name, dto) => {
         const caught = await service.resolveReturn(RETURN_ID, dto).catch((e: unknown) => e);
 
@@ -1006,7 +1042,7 @@ describe('ReturnService (TASK-340)', () => {
       it('logs the notes change as its own event, not as a resolution', async () => {
         returnRepositoryMock.findById.mockResolvedValue(makeReturn());
 
-        await service.resolveReturn(RETURN_ID, { operatorNotes: 'x' });
+        await service.resolveReturn(RETURN_ID, { expectedUpdatedAt: LOADED, operatorNotes: 'x' });
 
         expect(pinoLoggerMock.info).toHaveBeenCalledWith(
           expect.objectContaining({ event: 'return.notesUpdated', returnId: RETURN_ID }),
@@ -1072,7 +1108,14 @@ describe('ReturnService (TASK-340)', () => {
 
     it.each([
       ['adminGetReturn', () => service.adminGetReturn('missing')],
-      ['resolveReturn', () => service.resolveReturn('missing', { status: ReturnStatus.RECEIVED })],
+      [
+        'resolveReturn',
+        () =>
+          service.resolveReturn('missing', {
+            expectedUpdatedAt: LOADED,
+            status: ReturnStatus.RECEIVED,
+          }),
+      ],
       [
         'decideReturn',
         () =>
@@ -1132,7 +1175,12 @@ describe('ReturnService (TASK-340)', () => {
       returnRepositoryMock.findById.mockResolvedValue(makeReturn());
 
       expect(
-        await refusalOf(service.resolveReturn(RETURN_ID, { status: ReturnStatus.RECEIVED })),
+        await refusalOf(
+          service.resolveReturn(RETURN_ID, {
+            expectedUpdatedAt: LOADED,
+            status: ReturnStatus.RECEIVED,
+          }),
+        ),
       ).toEqual({
         status: 409,
         body: {
@@ -1149,7 +1197,11 @@ describe('ReturnService (TASK-340)', () => {
 
       expect(
         await refusalOf(
-          service.resolveReturn(RETURN_ID, { status: ReturnStatus.REFUNDED, restock: true }),
+          service.resolveReturn(RETURN_ID, {
+            expectedUpdatedAt: LOADED,
+            status: ReturnStatus.REFUNDED,
+            restock: true,
+          }),
         ),
       ).toEqual({
         status: 400,
@@ -1169,7 +1221,11 @@ describe('ReturnService (TASK-340)', () => {
 
       expect(
         await refusalOf(
-          service.resolveReturn(RETURN_ID, { status: ReturnStatus.RECEIVED, restock: true }),
+          service.resolveReturn(RETURN_ID, {
+            expectedUpdatedAt: LOADED,
+            status: ReturnStatus.RECEIVED,
+            restock: true,
+          }),
         ),
       ).toEqual({
         status: 409,
@@ -1664,6 +1720,7 @@ describe('ReturnService (TASK-340)', () => {
       returnRepositoryMock.findById.mockResolvedValue(refundReturn());
 
       const result = await service.reduceReturnCredit(RETURN_ID, OPERATOR_ID, {
+        expectedUpdatedAt: LOADED,
         creditKop: 35_000,
         reason: 'Без зарядного блока',
       });
@@ -1676,7 +1733,11 @@ describe('ReturnService (TASK-340)', () => {
           decision: ReturnDecision.REFUND,
         },
         { creditKop: 35_000, creditReason: 'Без зарядного блока' },
-        { assertCredit: expect.any(Function), actorId: OPERATOR_ID },
+        {
+          assertCredit: expect.any(Function),
+          actorId: OPERATOR_ID,
+          expectedUpdatedAt: LOADED_AT,
+        },
       );
       expect(result).toBeInstanceOf(ReturnEntity);
       expect(result.creditKop).toBe(35_000);
@@ -1685,7 +1746,11 @@ describe('ReturnService (TASK-340)', () => {
     it('400 RETURN_CREDIT_ABOVE_COMPUTED above the computed value', async () => {
       returnRepositoryMock.findById.mockResolvedValue(refundReturn());
       const caught = (await service
-        .reduceReturnCredit(RETURN_ID, OPERATOR_ID, { creditKop: 40_001, reason: 'x' })
+        .reduceReturnCredit(RETURN_ID, OPERATOR_ID, {
+          expectedUpdatedAt: LOADED,
+          creditKop: 40_001,
+          reason: 'x',
+        })
         .catch((e: unknown) => e)) as HttpException;
       expect(caught.getStatus()).toBe(400);
       expect(caught.getResponse()).toMatchObject({ error: 'RETURN_CREDIT_ABOVE_COMPUTED' });
@@ -1694,7 +1759,11 @@ describe('ReturnService (TASK-340)', () => {
     it('409 RETURN_CREDIT_BELOW_PAID_OUT below what was already paid out', async () => {
       returnRepositoryMock.findById.mockResolvedValue(refundReturn());
       const caught = (await service
-        .reduceReturnCredit(RETURN_ID, OPERATOR_ID, { creditKop: 9_999, reason: 'x' })
+        .reduceReturnCredit(RETURN_ID, OPERATOR_ID, {
+          expectedUpdatedAt: LOADED,
+          creditKop: 9_999,
+          reason: 'x',
+        })
         .catch((e: unknown) => e)) as HttpException;
       expect(caught.getStatus()).toBe(409);
       expect(caught.getResponse()).toMatchObject({ error: 'RETURN_CREDIT_BELOW_PAID_OUT' });
@@ -1707,7 +1776,11 @@ describe('ReturnService (TASK-340)', () => {
           makeReturn({ status: ReturnStatus.APPROVED, decision }),
         );
         const caught = (await service
-          .reduceReturnCredit(RETURN_ID, OPERATOR_ID, { creditKop: 1, reason: 'x' })
+          .reduceReturnCredit(RETURN_ID, OPERATOR_ID, {
+            expectedUpdatedAt: LOADED,
+            creditKop: 1,
+            reason: 'x',
+          })
           .catch((e: unknown) => e)) as HttpException;
         expect(caught.getStatus()).toBe(409);
         expect(caught.getResponse()).toMatchObject({ error: 'RETURN_CREDIT_NOT_REFUND' });
@@ -1718,7 +1791,11 @@ describe('ReturnService (TASK-340)', () => {
     it('404 for a missing return', async () => {
       returnRepositoryMock.findById.mockResolvedValue(null);
       await expect(
-        service.reduceReturnCredit('missing', OPERATOR_ID, { creditKop: 1, reason: 'x' }),
+        service.reduceReturnCredit('missing', OPERATOR_ID, {
+          expectedUpdatedAt: LOADED,
+          creditKop: 1,
+          reason: 'x',
+        }),
       ).rejects.toThrow(NotFoundException);
     });
   });

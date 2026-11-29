@@ -8,7 +8,14 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { ChangeUserEmailDialog } from "./ChangeUserEmailDialog";
+
+// The unsaved-changes guard (TASK-2538) navigates through the App Router.
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+  usePathname: () => "/users/customer-1",
+}));
 
 jest.mock("@/shared/ui/toast", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -189,5 +196,54 @@ describe("ChangeUserEmailDialog (TASK-396)", () => {
       "maxlength",
       "254",
     );
+  });
+});
+
+describe("ChangeUserEmailDialog — closing over a draft (TASK-2538)", () => {
+  function renderGuarded(onOpenChange = jest.fn()) {
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <ChangeUserEmailDialog
+          userId="customer-1"
+          email="lost@example.com"
+          open
+          onOpenChange={onOpenChange}
+        />
+      </UnsavedChangesProvider>,
+    );
+    return onOpenChange;
+  }
+
+  it("closes an empty dialog at once", async () => {
+    const onOpenChange = renderGuarded();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.common.cancel }),
+    );
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(
+      screen.queryByText(dict.canon.unsavedLeaveTitle),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks before «Скасувати» drops a typed address", async () => {
+    const onOpenChange = renderGuarded();
+    fireEvent.change(screen.getByLabelText(d.changeEmailNew), {
+      target: { value: "found@example.com" },
+    });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.common.cancel }),
+    );
+
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.canon.unsavedLeaveConfirm }),
+    );
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 });

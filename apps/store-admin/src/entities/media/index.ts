@@ -17,13 +17,15 @@ export type {
   MediaAssetDetailEntity,
   MediaAssetResponseEnvelope,
   MediaListResponseEnvelope,
-  MediaMetadataDto,
+  UpdateMediaMetadataDto,
   MediaUsageEntity,
   MediaControllerFindAllParams,
   MediaListCountsEntity,
 } from "@/shared/api";
 
 export { MediaUsageEntityKind } from "@/shared/api";
+// TASK-2537 — the asset past the cache, for a save refused as stale.
+export { fetchFreshMediaAsset } from "./lib/fetch-fresh-media";
 // TASK-1730 — the list's views and orderings, as the API spells them.
 export { MediaListView, MediaListSort } from "@/shared/api";
 

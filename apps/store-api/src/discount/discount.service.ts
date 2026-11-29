@@ -359,7 +359,13 @@ export class DiscountService {
       ...(dto.showOnPromoPage !== undefined ? { showOnPromoPage: dto.showOnPromoPage } : {}),
     };
 
-    const updated = await this.discountRepository.update(id, input);
+    // The merged definition above was validated against `existing`; the guarded write
+    // refuses it (409 STALE_WRITE) if that is no longer the version the form loaded.
+    const updated = await this.discountRepository.update(
+      id,
+      input,
+      new Date(dto.expectedUpdatedAt),
+    );
     return DiscountEntity.fromPrisma(updated);
   }
 

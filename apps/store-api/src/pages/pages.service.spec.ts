@@ -8,6 +8,9 @@ import { PAGE_ROOT_PATHS } from './hub-routes';
 import { RevalidationNotifier } from '../publishing';
 import { ReorderNotFoundError, ReorderStaleError } from '../common/reorder';
 
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 const mockPage = {
   id: 'page-uuid-1',
   slug: 'privacy-policy',
@@ -368,14 +371,16 @@ describe('PageService', () => {
     it('throws NotFoundException when the page is missing', async () => {
       pageRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.update('missing', { title: 'x' })).rejects.toThrow(NotFoundException);
+      await expect(service.update('missing', { title: 'x' }, LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('rejects changing the slug to one already taken by another page', async () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage);
       pageRepositoryMock.findBySlugAny.mockResolvedValue({ ...mockPage, id: 'other' });
 
-      await expect(service.update('page-uuid-1', { slug: 'faq' })).rejects.toThrow(
+      await expect(service.update('page-uuid-1', { slug: 'faq' }, LOADED_AT)).rejects.toThrow(
         ConflictException,
       );
       expect(pageRepositoryMock.update).not.toHaveBeenCalled();
@@ -385,7 +390,7 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage);
       pageRepositoryMock.update.mockResolvedValue({ ...mockPage, title: 'Renamed' });
 
-      const result = await service.update('page-uuid-1', { title: 'Renamed' });
+      const result = await service.update('page-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       expect(result.title).toBe('Renamed');
       expect(pageRepositoryMock.findBySlugAny).not.toHaveBeenCalled();
@@ -395,9 +400,13 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage);
       pageRepositoryMock.update.mockResolvedValue(mockPage);
 
-      await service.update('page-uuid-1', {
-        content: '<p>keep</p><img src="x" onerror="alert(1)" />',
-      });
+      await service.update(
+        'page-uuid-1',
+        {
+          content: '<p>keep</p><img src="x" onerror="alert(1)" />',
+        },
+        LOADED_AT,
+      );
 
       const passed = pageRepositoryMock.update.mock.calls[0][1] as { content: string };
       expect(passed.content).toContain('<p>keep</p>');
@@ -408,7 +417,7 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage);
       pageRepositoryMock.update.mockResolvedValue(mockPage);
 
-      await service.update('page-uuid-1', { title: 'Renamed' });
+      await service.update('page-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       const passed = pageRepositoryMock.update.mock.calls[0][1] as { content?: string };
       expect(passed.content).toBeUndefined();
@@ -418,7 +427,7 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage);
       pageRepositoryMock.update.mockResolvedValue(mockPage);
 
-      await service.update('page-uuid-1', { title: 'Renamed' });
+      await service.update('page-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       const passed = pageRepositoryMock.update.mock.calls[0][1] as {
         status?: PublishStatus;
@@ -432,7 +441,7 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage); // already PUBLISHED
       pageRepositoryMock.update.mockResolvedValue(mockPage);
 
-      await service.update('page-uuid-1', { status: PublishStatus.PUBLISHED });
+      await service.update('page-uuid-1', { status: PublishStatus.PUBLISHED }, LOADED_AT);
 
       const passed = pageRepositoryMock.update.mock.calls[0][1] as {
         status?: PublishStatus;
@@ -447,11 +456,12 @@ describe('PageService', () => {
       pageRepositoryMock.findBySlugAny.mockResolvedValue(null);
       pageRepositoryMock.update.mockResolvedValue({ ...mockPage, slug: 'new-slug' });
 
-      await service.update('page-uuid-1', { slug: 'new-slug' });
+      await service.update('page-uuid-1', { slug: 'new-slug' }, LOADED_AT);
 
       expect(pageRepositoryMock.update).toHaveBeenCalledWith(
         'page-uuid-1',
         expect.objectContaining({ slug: 'new-slug' }),
+        LOADED_AT,
         {
           from: { kind: PageKind.LEGAL, slug: 'privacy-policy' },
           to: { kind: PageKind.LEGAL, slug: 'new-slug' },
@@ -464,7 +474,7 @@ describe('PageService', () => {
       pageRepositoryMock.findBySlugAny.mockResolvedValue(null);
       pageRepositoryMock.update.mockResolvedValue({ ...mockPage, slug: 'new-slug' });
 
-      await service.update('page-uuid-1', { slug: 'new-slug' });
+      await service.update('page-uuid-1', { slug: 'new-slug' }, LOADED_AT);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -479,11 +489,12 @@ describe('PageService', () => {
       pageRepositoryMock.findBySlugAny.mockResolvedValue(null);
       pageRepositoryMock.update.mockResolvedValue({ ...draftPage, slug: 'new-slug' });
 
-      await service.update('page-uuid-2', { slug: 'new-slug' });
+      await service.update('page-uuid-2', { slug: 'new-slug' }, LOADED_AT);
 
       expect(pageRepositoryMock.update).toHaveBeenCalledWith(
         'page-uuid-2',
         expect.objectContaining({ slug: 'new-slug' }),
+        LOADED_AT,
         undefined,
       );
     });
@@ -492,11 +503,12 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage); // PUBLISHED
       pageRepositoryMock.update.mockResolvedValue({ ...mockPage, title: 'Renamed' });
 
-      await service.update('page-uuid-1', { title: 'Renamed' });
+      await service.update('page-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
       expect(pageRepositoryMock.update).toHaveBeenCalledWith(
         'page-uuid-1',
         expect.objectContaining({ title: 'Renamed' }),
+        LOADED_AT,
         undefined,
       );
     });
@@ -505,11 +517,12 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage); // PUBLISHED
       pageRepositoryMock.update.mockResolvedValue(mockPage);
 
-      await service.update('page-uuid-1', { slug: 'privacy-policy' });
+      await service.update('page-uuid-1', { slug: 'privacy-policy' }, LOADED_AT);
 
       expect(pageRepositoryMock.update).toHaveBeenCalledWith(
         'page-uuid-1',
         expect.objectContaining({ slug: 'privacy-policy' }),
+        LOADED_AT,
         undefined,
       );
     });
@@ -578,9 +591,15 @@ describe('PageService', () => {
     it('returns the refreshed COMPLETE list with meta and revalidates the /legal hub', async () => {
       pageRepositoryMock.reorderAll.mockResolvedValue({ pages: [mockPage, draftPage], total: 2 });
 
-      const result = await service.reorder({ orderedIds: ['page-uuid-1', 'page-uuid-2'] });
+      const result = await service.reorder({
+        orderedIds: ['page-uuid-1', 'page-uuid-2'],
+        expectedIds: ['page-uuid-1', 'page-uuid-2'],
+      });
 
-      expect(pageRepositoryMock.reorderAll).toHaveBeenCalledWith(['page-uuid-1', 'page-uuid-2']);
+      expect(pageRepositoryMock.reorderAll).toHaveBeenCalledWith(
+        ['page-uuid-1', 'page-uuid-2'],
+        ['page-uuid-1', 'page-uuid-2'],
+      );
       expect(result.items[0]).toBeInstanceOf(PageEntity);
       // The unpaginated shape: one page holding everything (the panel writes this
       // response straight into the list query's cache).
@@ -598,7 +617,9 @@ describe('PageService', () => {
     it('maps REORDER_STALE onto 409 with the stable code on the wire', async () => {
       pageRepositoryMock.reorderAll.mockRejectedValue(new ReorderStaleError());
 
-      await expect(service.reorder({ orderedIds: ['page-uuid-1'] })).rejects.toMatchObject({
+      await expect(
+        service.reorder({ orderedIds: ['page-uuid-1'], expectedIds: ['page-uuid-1'] }),
+      ).rejects.toMatchObject({
         status: 409,
         response: { error: 'REORDER_STALE' },
       });
@@ -608,7 +629,9 @@ describe('PageService', () => {
     it('maps REORDER_NOT_FOUND onto 404 with the stable code on the wire', async () => {
       pageRepositoryMock.reorderAll.mockRejectedValue(new ReorderNotFoundError());
 
-      await expect(service.reorder({ orderedIds: ['ghost'] })).rejects.toMatchObject({
+      await expect(
+        service.reorder({ orderedIds: ['ghost'], expectedIds: ['ghost'] }),
+      ).rejects.toMatchObject({
         status: 404,
         response: { error: 'REORDER_NOT_FOUND' },
       });
@@ -713,9 +736,9 @@ describe('PageService', () => {
     it('rejects flipping an existing page to HUB while it keeps a non-hub slug', async () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage); // slug privacy-policy
 
-      await expect(service.update('page-uuid-1', { kind: PageKind.HUB })).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(
+        service.update('page-uuid-1', { kind: PageKind.HUB }, LOADED_AT),
+      ).rejects.toThrow(BadRequestException);
       expect(pageRepositoryMock.update).not.toHaveBeenCalled();
     });
 
@@ -723,7 +746,7 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(infoPage);
       pageRepositoryMock.update.mockResolvedValue(infoPage);
 
-      await service.update('page-uuid-3', { title: 'Про нас' });
+      await service.update('page-uuid-3', { title: 'Про нас' }, LOADED_AT);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({
         tags: ['pages', 'page:about'],
@@ -735,7 +758,7 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(hubPage);
       pageRepositoryMock.update.mockResolvedValue(hubPage);
 
-      await service.update('page-uuid-4', { metaTitle: 'Блог — новини' });
+      await service.update('page-uuid-4', { metaTitle: 'Блог — новини' }, LOADED_AT);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({
         tags: ['pages', 'page:blog'],
@@ -789,9 +812,9 @@ describe('PageService', () => {
         slug: 'privacy-policy',
       });
 
-      await expect(service.update('page-uuid-1', { kind: PageKind.INFO })).rejects.toThrow(
-        'Slug "privacy-policy" is already taken by an INFO page',
-      );
+      await expect(
+        service.update('page-uuid-1', { kind: PageKind.INFO }, LOADED_AT),
+      ).rejects.toThrow('Slug "privacy-policy" is already taken by an INFO page');
       expect(pageRepositoryMock.findBySlugAny).toHaveBeenCalledWith(
         'privacy-policy',
         PageKind.INFO,
@@ -804,11 +827,12 @@ describe('PageService', () => {
       pageRepositoryMock.findBySlugAny.mockResolvedValue(null);
       pageRepositoryMock.update.mockResolvedValue({ ...mockPage, kind: PageKind.INFO });
 
-      await service.update('page-uuid-1', { kind: PageKind.INFO });
+      await service.update('page-uuid-1', { kind: PageKind.INFO }, LOADED_AT);
 
       expect(pageRepositoryMock.update).toHaveBeenCalledWith(
         'page-uuid-1',
         expect.objectContaining({ kind: PageKind.INFO }),
+        LOADED_AT,
         {
           from: { kind: PageKind.LEGAL, slug: 'privacy-policy' },
           to: { kind: PageKind.INFO, slug: 'privacy-policy' },
@@ -821,11 +845,12 @@ describe('PageService', () => {
       pageRepositoryMock.findBySlugAny.mockResolvedValue(null);
       pageRepositoryMock.update.mockResolvedValue({ ...hubPage, slug: 'promo' });
 
-      await service.update('page-uuid-4', { slug: 'promo' });
+      await service.update('page-uuid-4', { slug: 'promo' }, LOADED_AT);
 
       expect(pageRepositoryMock.update).toHaveBeenCalledWith(
         'page-uuid-4',
         expect.objectContaining({ slug: 'promo' }),
+        LOADED_AT,
         undefined,
       );
     });
@@ -837,7 +862,7 @@ describe('PageService', () => {
       pageRepositoryMock.findById.mockResolvedValue(mockPage); // LEGAL, PUBLISHED
       pageRepositoryMock.update.mockResolvedValue({ ...mockPage, kind: PageKind.INFO });
 
-      await service.update('page-uuid-1', { kind: PageKind.INFO });
+      await service.update('page-uuid-1', { kind: PageKind.INFO }, LOADED_AT);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(
         expect.objectContaining({

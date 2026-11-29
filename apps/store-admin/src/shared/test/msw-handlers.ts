@@ -211,7 +211,7 @@ export const handlers = [
         courierCityName: null,
         courierPrice: "0",
         courierFreeFrom: null,
-        updatedAt: null,
+        updatedAt: "2026-10-01T00:00:00.000Z",
       },
     }),
   ),
@@ -418,6 +418,8 @@ export const handlers = [
           userId: body.userId,
           before: [],
           after: [],
+          // The person's set version now (TASK-2537); shape only.
+          version: "0".repeat(64),
         },
       });
     },

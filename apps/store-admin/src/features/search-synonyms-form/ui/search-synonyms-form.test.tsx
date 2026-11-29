@@ -9,39 +9,64 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { toast } from "@/shared/ui/toast";
-import type { SearchSynonymsEntity } from "@/entities/search-synonyms";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
+import {
+  useAdminGetSearchSynonyms,
+  type SearchSynonymsEntity,
+} from "@/entities/search-synonyms";
 import { SearchSynonymsForm } from "./search-synonyms-form";
 
 jest.mock("@/shared/ui/toast", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
 
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: mockPush }),
+  usePathname: () => "/search",
+}));
+
 const s = dict.searchSynonyms;
 const URL = "*/api/admin/search/synonyms";
+
+/** A list version as the API spells it: 64 hex characters (TASK-2537). */
+const version = (digit: string) => digit.repeat(64);
 
 const SAVED: SearchSynonymsEntity = {
   isDefault: false,
   groups: [{ terms: ["чохол", "case"] }, { terms: ["айфон", "iphone"] }],
+  version: version("a"),
 };
 
-/** Stub the PUT, echoing the normalised list back like the API does. */
+/**
+ * Stub the PUT, echoing the normalised list back like the API does. `bodies`
+ * hold the groups; the lock token of each PUT goes to `bodies.versions`.
+ */
 function stubSave(
   answer: (body: { groups: Array<{ terms: string[] }> }) => Response = (body) =>
     HttpResponse.json({
       data: {
         groups: body.groups,
         isDefault: body.groups.length === 0,
+        version: version("b"),
         appliedToSearch: true,
       },
     }),
 ) {
-  const bodies: Array<{ groups: Array<{ terms: string[] }> }> = [];
+  const bodies: Array<{ groups: Array<{ terms: string[] }> }> & {
+    versions?: string[];
+  } = [];
+  const versions: string[] = [];
+  // Not enumerable: `expect(bodies).toEqual([...])` compares the groups only.
+  Object.defineProperty(bodies, "versions", { value: versions });
   server.use(
     http.put(URL, async ({ request }) => {
-      const body = (await request.json()) as {
+      const { expectedVersion, ...body } = (await request.json()) as {
         groups: Array<{ terms: string[] }>;
+        expectedVersion?: string;
       };
       bodies.push(body);
+      versions.push(expectedVersion ?? "");
       return answer(body);
     }),
   );
@@ -104,6 +129,7 @@ describe("SearchSynonymsForm (TASK-559)", () => {
         { terms: ["айфон", "iphone", "ifone"] },
         { terms: ["скло", "glass"] },
       ],
+      version: version("c"),
     };
 
     it("shows a refetched list while the form is untouched", async () => {
@@ -381,6 +407,7 @@ describe("SearchSynonymsForm — chip grid by mockup Н3 (TASK-1053)", () => {
     groups: Array.from({ length: 15 }, (_, i) => ({
       terms: [`слово${i + 1}`, `word${i + 1}`],
     })),
+    version: version("d"),
   };
 
   beforeEach(() => jest.clearAllMocks());
@@ -484,5 +511,177 @@ describe("SearchSynonymsForm — chip grid by mockup Н3 (TASK-1053)", () => {
     ) as HTMLElement;
     expect(bar).toHaveClass("-mb-4", "lg:-mb-4");
     expect(bar).not.toHaveClass("lg:-mb-6");
+  });
+});
+
+describe("SearchSynonymsForm — unsaved changes (TASK-2538)", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const menuLink = () => screen.getByRole("link", { name: "Замовлення" });
+
+  function renderGuarded() {
+    return renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* A menu link; its own preventDefault keeps jsdom from navigating
+            once the guard lets a clean form go. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <SearchSynonymsForm settings={SAVED} />
+      </UnsavedChangesProvider>,
+    );
+  }
+
+  it("lets a clean list go, asks for an edited one, and lets a just-saved one go", async () => {
+    const bodies = stubSave();
+    renderGuarded();
+
+    await userEvent.click(menuLink());
+    expect(
+      screen.queryByText(dict.canon.unsavedLeaveTitle),
+    ).not.toBeInTheDocument();
+
+    await removeRow(1);
+    await userEvent.click(menuLink());
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.canon.unsavedLeaveStay }),
+    );
+
+    await submit();
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await userEvent.click(menuLink());
+    expect(
+      screen.queryByText(dict.canon.unsavedLeaveTitle),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("SearchSynonymsForm — a colleague saved first (TASK-2537)", () => {
+  const c = dict.canon;
+  const COLLEAGUE: SearchSynonymsEntity = {
+    isDefault: false,
+    groups: [{ terms: ["чохол", "case"] }, { terms: ["скло", "glass"] }],
+    version: version("e"),
+  };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  /** The server already holds the colleague's list; an old token is a 409. */
+  function enforcingServer() {
+    let served = COLLEAGUE;
+    const puts: Array<{ groups: unknown; expectedVersion?: string }> = [];
+    server.use(
+      http.get(URL, () => HttpResponse.json({ data: served })),
+      http.put(URL, async ({ request }) => {
+        const body = (await request.json()) as {
+          groups: Array<{ terms: string[] }>;
+          expectedVersion?: string;
+        };
+        puts.push(body);
+        if (body.expectedVersion !== served.version) {
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        served = {
+          isDefault: false,
+          groups: body.groups,
+          version: version("f"),
+        };
+        return HttpResponse.json({
+          data: { ...served, appliedToSearch: true },
+        });
+      }),
+    );
+    return puts;
+  }
+
+  async function editAndSave() {
+    await removeRow(1);
+    await submit();
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+  }
+
+  it("shows the panel, keeps the edited list and says what «keep mine» means", async () => {
+    const puts = enforcingServer();
+    renderWithProviders(<SearchSynonymsForm settings={SAVED} />);
+    await editAndSave();
+
+    expect(puts[0].expectedVersion).toBe(SAVED.version);
+    expect(groupValues()).toEqual(["айфон, iphone"]);
+    expect(screen.getByText(s.staleKeepMineHint)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: s.submit })).toBeDisabled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("«Перечитати» shows the colleague's list", async () => {
+    enforcingServer();
+    renderWithProviders(<SearchSynonymsForm settings={SAVED} />);
+    await editAndSave();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() =>
+      expect(groupValues()).toEqual(["чохол, case", "скло, glass"]),
+    );
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» keeps the whole list and saves it against the fresh version", async () => {
+    const puts = enforcingServer();
+    renderWithProviders(<SearchSynonymsForm settings={SAVED} />);
+    await editAndSave();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(groupValues()).toEqual(["айфон, iphone"]);
+
+    await submit();
+
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]).toEqual({
+      groups: [{ terms: ["айфон", "iphone"] }],
+      expectedVersion: COLLEAGUE.version,
+    });
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(s.toastSaved),
+    );
+  });
+
+  /** The page's own wiring: the list comes from the query cache. */
+  function FromQuery() {
+    const query = useAdminGetSearchSynonyms();
+    const settings = query.data?.data;
+    return settings ? <SearchSynonymsForm settings={settings} /> : null;
+  }
+
+  it("a second save after the first carries the version the first produced", async () => {
+    server.use(http.get(URL, () => HttpResponse.json({ data: SAVED })));
+    const bodies = stubSave();
+    renderWithProviders(<FromQuery />);
+    await screen.findByRole("list", { name: s.heading });
+
+    await removeRow(1);
+    await submit();
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: s.addGroup }));
+    await userEvent.type(row(2), "скло, glass");
+    await submit();
+
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies.versions).toEqual([SAVED.version, version("b")]);
   });
 });

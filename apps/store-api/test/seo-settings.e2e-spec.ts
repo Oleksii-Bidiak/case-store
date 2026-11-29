@@ -13,6 +13,7 @@ import { PrismaService } from '../src/prisma';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+import { StaleWriteException } from '../src/common/concurrency';
 
 /**
  * E2E tests for the SeoSettings module (TASK-239).
@@ -52,9 +53,12 @@ describe('SeoSettings (e2e)', () => {
     activate: jest.fn(),
   };
 
+  /** The version the admin form loaded the settings with (TASK-2537). */
+  const VERSION = '2026-01-01T00:00:00.000Z';
+
   const seoSettingsRepositoryMock = {
     findSettings: jest.fn(),
-    upsertSettings: jest.fn(),
+    updateSettings: jest.fn(),
     getContentSeoCounts: jest.fn(),
   };
 
@@ -136,8 +140,18 @@ describe('SeoSettings (e2e)', () => {
   // ─── Public endpoint ──────────────────────────────────────────────────────────
 
   describe('GET /api/seo-settings', () => {
-    it('returns zero-config defaults when the row is unseeded', async () => {
-      seoSettingsRepositoryMock.findSettings.mockResolvedValue(null);
+    // TASK-2537: the repository's read creates an unseeded singleton bare, so the GET
+    // maps that row — zero-config defaults — and its updatedAt is a real version.
+    it('returns zero-config defaults for the bare row of an unseeded database', async () => {
+      seoSettingsRepositoryMock.findSettings.mockResolvedValue({
+        ...settingsRow,
+        siteName: null,
+        defaultMetaTitle: null,
+        defaultMetaDescription: null,
+        titleTemplate: null,
+        noindexSite: false,
+        additionalSameAsLinks: [],
+      });
 
       const response = await request(app.getHttpServer()).get('/api/seo-settings').expect(200);
 
@@ -198,31 +212,37 @@ describe('SeoSettings (e2e)', () => {
         noindexSite: true,
         additionalSameAsLinks: ['https://facebook.com/casestore'],
       };
-      seoSettingsRepositoryMock.upsertSettings.mockResolvedValue({ ...settingsRow, ...body });
+      seoSettingsRepositoryMock.updateSettings.mockResolvedValue({ ...settingsRow, ...body });
 
       const response = await request(app.getHttpServer())
         .put('/api/admin/seo-settings')
         .set('Authorization', `Bearer ${token}`)
-        .send(body)
+        .send({ ...body, expectedUpdatedAt: VERSION })
         .expect(200);
 
       expect(response.body.data).toMatchObject(body);
-      expect(seoSettingsRepositoryMock.upsertSettings).toHaveBeenCalledWith(body);
+      expect(seoSettingsRepositoryMock.updateSettings).toHaveBeenCalledWith(
+        body,
+        new Date(VERSION),
+      );
     });
 
     it('stores the store name (TASK-433)', async () => {
       const token = generateAccessToken(testAdmin.id, 'ADMIN');
       const body = { siteName: 'Аксесуарня' };
-      seoSettingsRepositoryMock.upsertSettings.mockResolvedValue({ ...settingsRow, ...body });
+      seoSettingsRepositoryMock.updateSettings.mockResolvedValue({ ...settingsRow, ...body });
 
       const response = await request(app.getHttpServer())
         .put('/api/admin/seo-settings')
         .set('Authorization', `Bearer ${token}`)
-        .send(body)
+        .send({ ...body, expectedUpdatedAt: VERSION })
         .expect(200);
 
       expect(response.body.data).toMatchObject(body);
-      expect(seoSettingsRepositoryMock.upsertSettings).toHaveBeenCalledWith(body);
+      expect(seoSettingsRepositoryMock.updateSettings).toHaveBeenCalledWith(
+        body,
+        new Date(VERSION),
+      );
     });
 
     it('returns 400 for a store name longer than 120 characters (TASK-433)', async () => {
@@ -231,7 +251,7 @@ describe('SeoSettings (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/seo-settings')
         .set('Authorization', `Bearer ${token}`)
-        .send({ siteName: 'я'.repeat(121) })
+        .send({ siteName: 'я'.repeat(121), expectedUpdatedAt: VERSION })
         .expect(400);
     });
 
@@ -241,19 +261,19 @@ describe('SeoSettings (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/seo-settings')
         .set('Authorization', `Bearer ${token}`)
-        .send({ titleTemplate: 'CaseStore' })
+        .send({ titleTemplate: 'CaseStore', expectedUpdatedAt: VERSION })
         .expect(400);
     });
 
     it('accepts a titleTemplate with exactly one %s token', async () => {
       const token = generateAccessToken(testAdmin.id, 'ADMIN');
       const body = { titleTemplate: '%s — CaseStore' };
-      seoSettingsRepositoryMock.upsertSettings.mockResolvedValue({ ...settingsRow, ...body });
+      seoSettingsRepositoryMock.updateSettings.mockResolvedValue({ ...settingsRow, ...body });
 
       await request(app.getHttpServer())
         .put('/api/admin/seo-settings')
         .set('Authorization', `Bearer ${token}`)
-        .send(body)
+        .send({ ...body, expectedUpdatedAt: VERSION })
         .expect(200);
     });
 
@@ -263,7 +283,7 @@ describe('SeoSettings (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/seo-settings')
         .set('Authorization', `Bearer ${token}`)
-        .send({ defaultOgImage: 'not-a-url' })
+        .send({ defaultOgImage: 'not-a-url', expectedUpdatedAt: VERSION })
         .expect(400);
     });
 
@@ -273,8 +293,38 @@ describe('SeoSettings (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/seo-settings')
         .set('Authorization', `Bearer ${token}`)
-        .send({ additionalSameAsLinks: ['https://ok.com', 'not-a-url'] })
+        .send({
+          additionalSameAsLinks: ['https://ok.com', 'not-a-url'],
+          expectedUpdatedAt: VERSION,
+        })
         .expect(400);
+    });
+
+    // TASK-2537: two admin tabs on one screen — the later save must not win silently.
+    it('returns 400 naming expectedUpdatedAt when the version token is missing', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .put('/api/admin/seo-settings')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ defaultMetaTitle: 'Заголовок' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(seoSettingsRepositoryMock.updateSettings).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 STALE_WRITE when a colleague saved first', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+      seoSettingsRepositoryMock.updateSettings.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .put('/api/admin/seo-settings')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ defaultMetaTitle: 'Заголовок', expectedUpdatedAt: VERSION })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
     });
   });
 

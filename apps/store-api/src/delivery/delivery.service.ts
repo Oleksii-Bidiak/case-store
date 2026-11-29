@@ -45,6 +45,23 @@ const METHOD_FLAG: Readonly<Record<DeliveryMethod, MethodFlag>> = {
   OTHER: 'otherEnabled',
 };
 
+/**
+ * What the method switches read as while the singleton was never written: the TASK-642
+ * schema defaults — Nova Poshta and the free-text path on, pickup and courier off. Kept
+ * in step with `schema.prisma` by the "defaults when unwritten" tests.
+ */
+const UNWRITTEN_METHODS: Readonly<
+  Pick<DeliverySettingDto, MethodFlag | 'courierPrice' | 'courierFreeFrom' | 'courierCityName'>
+> = {
+  npEnabled: true,
+  pickupEnabled: false,
+  courierEnabled: false,
+  otherEnabled: true,
+  courierCityName: null,
+  courierPrice: '0.00',
+  courierFreeFrom: null,
+};
+
 /** Fixed display order of the methods; also the order of `enabledMethods`. */
 const METHOD_ORDER: readonly DeliveryMethod[] = [
   DeliveryMethod.NOVA_POSHTA,
@@ -226,24 +243,28 @@ export class DeliveryService {
   // ─── Admin: dispatch-origin settings (TASK-080-E) ──────────────────────────
 
   /**
-   * Read the delivery settings for the admin form. Returns an all-null shape
-   * (with the schema's default weight) when the singleton row is unwritten, so
-   * the endpoint never 404s. Admin-only — guarded at the controller.
+   * Read the delivery settings for the admin form (and the method switches). An unwritten
+   * singleton is created on this read with the schema defaults (TASK-2537), so the
+   * endpoint never 404s and the `updatedAt` it returns is always a real version for the
+   * form to echo back. Admin-only at the controller.
    */
   async getSettings(): Promise<DeliverySettingDto> {
-    const row = await this.repository.findSettings();
-    return row ? DeliverySettingDto.fromPrisma(row) : DeliverySettingDto.empty(DEFAULT_WEIGHT_KG);
+    return DeliverySettingDto.fromPrisma(await this.repository.findOrCreateSettings());
   }
 
   /**
-   * Upsert the delivery settings, then drop BOTH the cached origin and every
-   * cached estimate. Without that second eviction an operator who corrects the
-   * dispatch city would keep quoting the old city's prices for up to 30 minutes
-   * — and the estimates keyed to the old origin would linger to be served again
-   * if they ever switched back.
+   * Save the delivery settings — refused with 409 STALE_WRITE when the row changed since
+   * the form loaded `expectedUpdatedAt` (TASK-2537) — then drop BOTH the cached origin
+   * and every cached estimate. Without that second eviction an operator who corrects the
+   * dispatch city would keep quoting the old city's prices for up to 30 minutes — and the
+   * estimates keyed to the old origin would linger to be served again if they ever
+   * switched back.
    */
-  async updateSettings(input: UpsertDeliverySettingInput): Promise<DeliverySettingDto> {
-    const row = await this.repository.upsertSettings(input);
+  async updateSettings(
+    dto: UpsertDeliverySettingInput & { expectedUpdatedAt: string },
+  ): Promise<DeliverySettingDto> {
+    const { expectedUpdatedAt, ...input } = dto;
+    const row = await this.repository.updateSettings(input, new Date(expectedUpdatedAt));
 
     await this.cache.del(ORIGIN_CACHE_KEY);
     await this.cache.delByPrefix(ESTIMATE_PREFIX);
@@ -270,11 +291,14 @@ export class DeliveryService {
 
   /**
    * Which methods are on offer and what the courier costs. A never-written row
-   * reads as the schema defaults (NP + OTHER on, courier 0.00, no threshold), via
-   * {@link getSettings} — the same shape the admin form shows.
+   * reads as the schema defaults (NP + OTHER on, courier 0.00, no threshold) —
+   * the values the admin read would create the row with. This path never creates
+   * it (TASK-2537): it runs at checkout, inside the order flow, and has no
+   * version to hand anyone.
    */
   async getMethodSettings(): Promise<DeliveryMethodSettings> {
-    const settings = await this.getSettings();
+    const row = await this.repository.findSettings();
+    const settings = row ? DeliverySettingDto.fromPrisma(row) : UNWRITTEN_METHODS;
     return {
       enabledMethods: METHOD_ORDER.filter((method) => settings[METHOD_FLAG[method]]),
       courier: {

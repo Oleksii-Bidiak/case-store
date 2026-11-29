@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AddonDeltaType } from '@prisma/client';
 import { AddonServiceRepository } from './addon-service.repository';
 import { PrismaService } from '../prisma';
+import { categoryTemplateVersionOf } from './category-template-version';
 
 /**
  * Unit tests for the add-on-service repository (TASK-174). Prisma is mocked —
@@ -26,7 +27,8 @@ describe('AddonServiceRepository (TASK-174)', () => {
   };
   const addonServiceDelta = { findMany: jest.fn(), upsert: jest.fn(), deleteMany: jest.fn() };
 
-  const tx = { categoryAddonTemplate };
+  const $executeRaw = jest.fn().mockResolvedValue(1);
+  const tx = { categoryAddonTemplate, $executeRaw };
   const $transaction = jest.fn((cb: (t: typeof tx) => Promise<unknown>) => cb(tx));
 
   beforeEach(async () => {
@@ -107,7 +109,11 @@ describe('AddonServiceRepository (TASK-174)', () => {
         { addonServiceId: 'svc-b' },
       ]);
 
-      await repo.replaceCategoryTemplate('cat-1', ['svc-b', 'svc-c']);
+      await repo.replaceCategoryTemplate(
+        'cat-1',
+        ['svc-b', 'svc-c'],
+        categoryTemplateVersionOf(['svc-a', 'svc-b']),
+      );
 
       expect($transaction).toHaveBeenCalledTimes(1);
       expect(categoryAddonTemplate.deleteMany).toHaveBeenCalledWith({
@@ -121,7 +127,7 @@ describe('AddonServiceRepository (TASK-174)', () => {
     it('writes nothing when the list is unchanged (no-op save keeps createdAt)', async () => {
       categoryAddonTemplate.findMany.mockResolvedValue([{ addonServiceId: 'svc-a' }]);
 
-      await repo.replaceCategoryTemplate('cat-1', ['svc-a']);
+      await repo.replaceCategoryTemplate('cat-1', ['svc-a'], categoryTemplateVersionOf(['svc-a']));
 
       expect(categoryAddonTemplate.deleteMany).not.toHaveBeenCalled();
       expect(categoryAddonTemplate.createMany).not.toHaveBeenCalled();
@@ -133,11 +139,30 @@ describe('AddonServiceRepository (TASK-174)', () => {
         { addonServiceId: 'svc-b' },
       ]);
 
-      await repo.replaceCategoryTemplate('cat-1', []);
+      await repo.replaceCategoryTemplate(
+        'cat-1',
+        [],
+        categoryTemplateVersionOf(['svc-b', 'svc-a']),
+      );
 
       expect(categoryAddonTemplate.deleteMany).toHaveBeenCalledWith({
         where: { categoryId: 'cat-1', addonServiceId: { in: ['svc-a', 'svc-b'] } },
       });
+      expect(categoryAddonTemplate.createMany).not.toHaveBeenCalled();
+    });
+
+    // TASK-2537: the version is compared under the template's advisory lock, inside
+    // the same transaction as the replace.
+    it('takes the category-addon-template lock, then refuses a stale version with STALE_WRITE', async () => {
+      categoryAddonTemplate.findMany.mockResolvedValue([{ addonServiceId: 'svc-a' }]);
+
+      await expect(
+        repo.replaceCategoryTemplate('cat-1', ['svc-c'], categoryTemplateVersionOf([])),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
+
+      expect($executeRaw).toHaveBeenCalledTimes(1);
+      expect($executeRaw.mock.calls[0].slice(1)).toEqual(['category-addon-template:cat-1']);
+      expect(categoryAddonTemplate.deleteMany).not.toHaveBeenCalled();
       expect(categoryAddonTemplate.createMany).not.toHaveBeenCalled();
     });
   });

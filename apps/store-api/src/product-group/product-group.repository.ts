@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 
 /** Page size used when the caller asks for a page but names no `limit` (TASK-357). */
@@ -136,9 +137,26 @@ export class ProductGroupRepository {
   /**
    * Update a group's name/active flag and, when `axes` is provided, replace its
    * axes wholesale. Runs in a transaction so the replace is atomic.
+   *
+   * TASK-2537: only if the group still carries the `updatedAt` the form loaded —
+   * {@link guardedUpdate} first, so its row lock (held to COMMIT) also serialises the
+   * axes replace that follows; a group saved since → 409 STALE_WRITE, a group that is
+   * gone → 404, nothing written. `updatedAt` is set explicitly: an axes-only save
+   * changes no column of the row, and must still move the version.
    */
-  async update(id: string, data: UpdateProductGroupData) {
+  async update(id: string, data: UpdateProductGroupData, expectedUpdatedAt: string) {
     return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(
+        tx.productGroup,
+        { id, expectedUpdatedAt },
+        {
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+          updatedAt: new Date(),
+        },
+        { notFound: () => new NotFoundException('Product group not found') },
+      );
+
       if (data.axes !== undefined) {
         await tx.productGroupAxis.deleteMany({ where: { groupId: id } });
         if (data.axes.length > 0) {
@@ -152,12 +170,8 @@ export class ProductGroupRepository {
         }
       }
 
-      return tx.productGroup.update({
+      return tx.productGroup.findUniqueOrThrow({
         where: { id },
-        data: {
-          ...(data.name !== undefined ? { name: data.name } : {}),
-          ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
-        },
         include: GROUP_DETAIL_INCLUDE,
       });
     });

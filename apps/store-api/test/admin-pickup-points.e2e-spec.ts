@@ -11,8 +11,12 @@ import { PrismaService } from '../src/prisma';
 import { HttpExceptionFilter } from '../src/common/filters';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
+import { sortOrderRowsOf } from './sort-order-writes.mock';
 import { NovaPoshtaClient } from '../src/delivery';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-10-01T00:00:00.000Z'; // = the seeded rows' updatedAt
 
 /**
  * E2E for the admin pickup-point CRUD (TASK-645):
@@ -143,6 +147,13 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
         return row ? project(row, args.select) : null;
       },
     ),
+    findUniqueOrThrow: jest.fn(
+      async (args: { where: { id: string }; select?: Record<string, unknown> }) => {
+        const row = table.find((r) => r.id === args.where.id);
+        if (!row) throw new Error('P2025');
+        return project(row, args.select);
+      },
+    ),
     aggregate: jest.fn(async () => ({
       _max: { sortOrder: table.length ? Math.max(...table.map((r) => r.sortOrder)) : null },
     })),
@@ -175,11 +186,19 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
         return project(row, args.select);
       },
     ),
-    updateMany: jest.fn(async (args: { where: { id: string }; data: Partial<PointRow> }) => {
-      const row = table.find((r) => r.id === args.where.id);
-      if (row) Object.assign(row, args.data);
-      return { count: row ? 1 : 0 };
-    }),
+    // TASK-2537: the guarded edit matches the version too, and moves it like `@updatedAt`.
+    updateMany: jest.fn(
+      async (args: { where: { id: string; updatedAt?: Date }; data: Partial<PointRow> }) => {
+        const row = table.find(
+          (r) =>
+            r.id === args.where.id &&
+            (args.where.updatedAt === undefined ||
+              r.updatedAt.getTime() === args.where.updatedAt.getTime()),
+        );
+        if (row) Object.assign(row, args.data, { updatedAt: new Date() });
+        return { count: row ? 1 : 0 };
+      },
+    ),
     delete: jest.fn(async (args: { where: { id: string } }) => {
       const row = table.find((r) => r.id === args.where.id);
       table = table.filter((r) => r.id !== args.where.id);
@@ -187,7 +206,18 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
     }),
   };
 
-  const txClient = { pickupPoint, $executeRaw: jest.fn() };
+  // The advisory lock resolves; the raw sort-order write (TASK-2667) is applied to the table
+  // and, like the real statement, leaves `updatedAt` alone.
+  const txClient = {
+    pickupPoint,
+    $executeRaw: jest.fn(async (query: unknown) => {
+      for (const write of sortOrderRowsOf(query) ?? []) {
+        const row = table.find((r) => r.id === write.id);
+        if (row) row.sortOrder = write.sortOrder;
+      }
+      return 1;
+    }),
+  };
 
   const prismaServiceMock = {
     $connect: jest.fn(),
@@ -317,6 +347,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
             isActive: true,
             sortOrder: 0,
             ordersCount: 3,
+            updatedAt: LOADED_AT,
           },
           {
             id: ID_B,
@@ -329,6 +360,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
             isActive: false,
             sortOrder: 1,
             ordersCount: 0,
+            updatedAt: LOADED_AT,
           },
         ],
       });
@@ -360,6 +392,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
         isActive: true,
         sortOrder: 2,
         ordersCount: 0,
+        updatedAt: expect.any(String),
       });
     });
 
@@ -412,7 +445,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       const res = await request(app.getHttpServer())
         .put(`/api/admin/pickup-points/${ID_A}`)
         .set('Authorization', admin())
-        .send({ workingHours: 'Щодня 9–21', phone: null })
+        .send({ expectedUpdatedAt: LOADED_AT, workingHours: 'Щодня 9–21', phone: null })
         .expect(200);
 
       expect(res.body.data).toMatchObject({
@@ -422,6 +455,34 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
         phone: null,
         ordersCount: 3,
       });
+      // The echo carries the version this save produced — the row's next token.
+      expect(res.body.data.updatedAt).not.toBe(LOADED_AT);
+    });
+
+    // TASK-2537: the token is required, and a stale one is a 409 the panel keys off.
+    it('answers 400 naming expectedUpdatedAt when the row sends no token', async () => {
+      const res = await request(app.getHttpServer())
+        .put(`/api/admin/pickup-points/${ID_A}`)
+        .set('Authorization', admin())
+        .send({ isActive: false })
+        .expect(400);
+
+      expect(JSON.stringify(res.body.message)).toContain('expectedUpdatedAt');
+    });
+
+    it('answers 409 STALE_WRITE for a version the point no longer carries — nothing written', async () => {
+      const res = await request(app.getHttpServer())
+        .put(`/api/admin/pickup-points/${ID_A}`)
+        .set('Authorization', admin())
+        .send({ expectedUpdatedAt: '2026-09-01T00:00:00.000Z', isActive: false })
+        .expect(409);
+
+      expect(res.body.error).toBe('STALE_WRITE');
+      const list = await request(app.getHttpServer())
+        .get('/api/admin/pickup-points')
+        .set('Authorization', admin())
+        .expect(200);
+      expect(list.body.data[0]).toMatchObject({ id: ID_A, isActive: true });
     });
 
     it.each([
@@ -433,7 +494,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/pickup-points/${ID_A}`)
         .set('Authorization', admin())
-        .send(body)
+        .send({ expectedUpdatedAt: LOADED_AT, ...body })
         .expect(400);
     });
 
@@ -441,7 +502,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/pickup-points/${UNKNOWN}`)
         .set('Authorization', admin())
-        .send({ name: 'x' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'x' })
         .expect(404);
     });
 
@@ -453,7 +514,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/pickup-points/${ID_A}`)
         .set('Authorization', admin())
-        .send({ isActive: false })
+        .send({ expectedUpdatedAt: LOADED_AT, isActive: false })
         .expect(200);
 
       const after = await request(app.getHttpServer()).get('/api/delivery/methods').expect(200);
@@ -496,7 +557,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       const res = await request(app.getHttpServer())
         .patch('/api/admin/pickup-points/reorder')
         .set('Authorization', admin())
-        .send({ orderedIds: [ID_B, ID_A] })
+        .send({ orderedIds: [ID_B, ID_A], expectedIds: [ID_A, ID_B] })
         .expect(200);
 
       expect(
@@ -512,7 +573,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       const res = await request(app.getHttpServer())
         .patch('/api/admin/pickup-points/reorder')
         .set('Authorization', admin())
-        .send({ orderedIds: [ID_A] })
+        .send({ orderedIds: [ID_A], expectedIds: [ID_A, ID_B] })
         .expect(409);
 
       expect(res.body.error).toBe('REORDER_STALE');
@@ -522,7 +583,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       const res = await request(app.getHttpServer())
         .patch('/api/admin/pickup-points/reorder')
         .set('Authorization', admin())
-        .send({ orderedIds: [ID_A, UNKNOWN] })
+        .send({ orderedIds: [ID_A, UNKNOWN], expectedIds: [ID_A, ID_B] })
         .expect(404);
 
       expect(res.body.error).toBe('REORDER_NOT_FOUND');
@@ -532,7 +593,7 @@ describe('Admin pickup points (e2e, TASK-645)', () => {
       const res = await request(app.getHttpServer())
         .patch('/api/admin/pickup-points/reorder')
         .set('Authorization', admin())
-        .send({ orderedIds: [ID_A, ID_A] })
+        .send({ orderedIds: [ID_A, ID_A], expectedIds: [ID_A, ID_B] })
         .expect(400);
 
       expect(res.body.error).toBe('REORDER_DUPLICATE_ID');

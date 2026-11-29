@@ -17,9 +17,10 @@ import {
   type ReorderDeviceBrandsDto,
 } from "@/entities/device";
 import {
+  flatReorderPayload,
   flatReorderStrings,
+  freshListRead,
   isFlatReorderConflict,
-  orderedIdsIfChanged,
   type ReorderLifecycleApi,
 } from "@/shared/lib/list-reorder";
 import type { TreeItem } from "@/shared/lib/sortable-tree";
@@ -49,11 +50,10 @@ export function useDeviceBrandReorder({
   const reorder = useAdminDeviceControllerReorderBrands();
   const { mutate: rawMutate } = reorder;
 
+  // TASK-2606: the full new order plus the order it was made from.
   const toPayload = useCallback(
-    (from: TreeItem[], to: TreeItem[]): ReorderDeviceBrandsDto | null => {
-      const orderedIds = orderedIdsIfChanged(from, to);
-      return orderedIds === null ? null : { orderedIds };
-    },
+    (from: TreeItem[], to: TreeItem[]): ReorderDeviceBrandsDto | null =>
+      flatReorderPayload(from, to),
     [],
   );
 
@@ -74,7 +74,9 @@ export function useDeviceBrandReorder({
   const refetch = useCallback(
     () =>
       queryClient
-        .fetchQuery(getAdminDeviceControllerFindBrandsQueryOptions())
+        .fetchQuery(
+          freshListRead(getAdminDeviceControllerFindBrandsQueryOptions()),
+        )
         .then((fresh: AdminDeviceBrandListResponse) =>
           deviceBrandsToItems(fresh?.data ?? []),
         ),

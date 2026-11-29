@@ -34,6 +34,15 @@ describe('UpdateOrderDetailsDto — delivery', () => {
   });
 
   it('leaves every delivery field optional', () => {
-    expect(validateSync(plainToInstance(UpdateOrderDetailsDto, {}))).toEqual([]);
+    const dto = plainToInstance(UpdateOrderDetailsDto, {
+      expectedUpdatedAt: '2026-11-28T10:00:00.000Z',
+    });
+    expect(validateSync(dto)).toEqual([]);
+  });
+
+  // TASK-2537: the version is required for every edit, notes and waybill included.
+  it('requires expectedUpdatedAt', () => {
+    const errors = validateSync(plainToInstance(UpdateOrderDetailsDto, { internalNotes: 'x' }));
+    expect(errors.map((error) => error.property)).toEqual(['expectedUpdatedAt']);
   });
 });

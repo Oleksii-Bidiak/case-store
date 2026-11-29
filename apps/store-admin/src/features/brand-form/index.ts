@@ -1,4 +1,9 @@
-export { BrandForm, type BrandFormSetError } from "./ui/brand-form";
+export {
+  BrandForm,
+  type BrandFormLock,
+  type BrandFormSetError,
+  type BrandSaveLock,
+} from "./ui/brand-form";
 export {
   brandSchema,
   brandFormValuesToDto,

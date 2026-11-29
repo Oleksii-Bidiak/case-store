@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PageKind } from '@prisma/client';
 import { PrismaService } from '../prisma';
+import { ensureSingleton } from '../common/concurrency';
 import { SEO_SETTINGS_SINGLETON_ID as SEO_SETTINGS_ID } from '../seo-settings';
 
 /** What a preview link points at: enough to build its storefront path. */
@@ -32,15 +33,23 @@ export class PreviewTokenRepository {
     return row?.previewTokenVersion ?? 0;
   }
 
-  /** Bump the generation (revoke every issued token); returns the new one. */
+  /**
+   * Bump the generation (revoke every issued token); returns the new one.
+   *
+   * Raw SQL on purpose (TASK-2537): the row's `updated_at` is the SEO form's edit version,
+   * and Prisma's `@updatedAt` would move it — an operator with the SEO form open would be
+   * refused with 409 STALE_WRITE after revoking previews, for a change that is not on the
+   * form. The increment stays one atomic statement; the row is ensured first because the
+   * UPDATE needs one to bump.
+   */
   async bumpVersion(): Promise<number> {
-    const row = await this.prisma.seoSettings.upsert({
-      where: { id: SEO_SETTINGS_ID },
-      create: { id: SEO_SETTINGS_ID, previewTokenVersion: 1 },
-      update: { previewTokenVersion: { increment: 1 } },
-      select: { previewTokenVersion: true },
-    });
-    return row.previewTokenVersion;
+    await ensureSingleton(this.prisma.seoSettings, SEO_SETTINGS_ID);
+    const [row] = await this.prisma.$queryRaw<[{ version: number }]>`
+      UPDATE "seo_settings"
+         SET "preview_token_version" = "preview_token_version" + 1
+       WHERE "id" = ${SEO_SETTINGS_ID}
+      RETURNING "preview_token_version" AS "version"`;
+    return row.version;
   }
 
   findProduct(id: string): Promise<PreviewTargetRecord | null> {

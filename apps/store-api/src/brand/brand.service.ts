@@ -136,9 +136,14 @@ export class BrandService {
   /**
    * Update a brand (admin). Validates slug uniqueness when the slug changes.
    * Throws NotFoundException when the brand is missing, ConflictException on a
-   * duplicate slug.
+   * duplicate slug, 409 STALE_WRITE when `expectedUpdatedAt` — the `updatedAt` the form
+   * loaded — is no longer the row's (TASK-2537); nothing is written then.
    */
-  async update(id: string, dto: UpdateBrandDto): Promise<BrandEntity> {
+  async update(
+    id: string,
+    dto: Omit<UpdateBrandDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<BrandEntity> {
     const brand = await this.brandRepository.findById(id);
     if (!brand) {
       throw new NotFoundException('Brand not found');
@@ -161,7 +166,7 @@ export class BrandService {
       isActive: dto.isActive,
     };
 
-    const updated = await this.brandRepository.update(id, input);
+    const updated = await this.brandRepository.update(id, input, expectedUpdatedAt);
     await this.purgeBrandLists();
     return BrandEntity.fromPrisma(updated);
   }

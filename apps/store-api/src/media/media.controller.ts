@@ -32,7 +32,7 @@ import { PermissionGuard, RequirePermission } from '../auth/permissions';
 import { CurrentUser } from '../auth/decorators';
 import { imageMulterOptions } from '../uploads';
 import { MediaService } from './media.service';
-import { MediaListQueryDto, MediaMetadataDto } from './dto';
+import { MediaListQueryDto, MediaMetadataDto, UpdateMediaMetadataDto } from './dto';
 import { MediaAssetDetailEntity, MediaAssetEntity, MediaUsageEntity } from './entities';
 
 /** One file per request — the admin panel uploads a batch as N requests. */
@@ -214,15 +214,32 @@ export class MediaController {
     operationId: 'mediaControllerUpdate',
   })
   @ApiParam({ name: 'id', description: 'Media asset UUID' })
-  @ApiResponse({ status: 200, description: 'Asset updated', type: MediaAssetResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Asset updated. Its `updatedAt` is the version the next autosave echoes (TASK-2537)',
+    type: MediaAssetResponseEnvelope,
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — media:write required' })
   @ApiResponse({ status: 404, description: 'Media asset not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the asset’s `updatedAt`: a ' +
+      'colleague edited its alt text or tags since the panel loaded; nothing was written, ' +
+      'reload and retry (TASK-2537)',
+  })
   async update(
     @Param('id') id: string,
-    @Body() dto: MediaMetadataDto,
+    @Body() dto: UpdateMediaMetadataDto,
   ): Promise<MediaAssetResponseEnvelope> {
-    const asset = await this.media.update(id, dto);
+    const { expectedUpdatedAt, ...metadata } = dto;
+    const asset = await this.media.update(id, metadata, expectedUpdatedAt);
 
     return { data: asset };
   }
@@ -242,8 +259,9 @@ export class MediaController {
   @ApiResponse({
     status: 409,
     description:
-      'Still in use. The message names every place that references it; the full ' +
-      'structured list is on GET /api/admin/media/:id.',
+      'error: MEDIA_IN_USE — still in use (including as the store logo, even one picked a ' +
+      'moment ago: the check runs under the asset lock, TASK-2517). The message names every ' +
+      'place that references it; the full structured list is on GET /api/admin/media/:id.',
   })
   async delete(@Param('id') id: string): Promise<void> {
     await this.media.delete(id);

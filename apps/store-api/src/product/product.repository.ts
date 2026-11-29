@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma';
 import { Product, Prisma, AttributeType, PaymentStatus, SlugRedirectEntity } from '@prisma/client';
 import { SlugRedirectRepository } from '../slug-redirect';
@@ -20,7 +20,9 @@ import {
   ProductRestoreConflictError,
   uniqueClashFromPrismaMeta,
 } from './product.errors';
-import { acquireSharedAdvisoryLocks } from '../common/reorder';
+import { acquireAdvisoryLocks, acquireSharedAdvisoryLocks } from '../common/reorder';
+import { guardedUpdate } from '../common/concurrency';
+import { specsLockKey } from './product-list-locks';
 // eslint-disable-next-line local/no-deep-module-import -- cycle: category barrel > category.module > ... > product barrel > this file; a dependency-free leaf
 import { CATEGORY_TREE_LOCK_KEY } from '../category/category-locks';
 
@@ -1276,10 +1278,27 @@ export class ProductRepository {
    * `categoryId` too: a form re-sending the category it loaded would otherwise write a
    * product a concurrent delete has just moved straight back into the tombstone. A tree
    * lock held past the wait throws {@link ProductCategoryBusyError} (nothing written).
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the admin edit form loaded: the
+   * write goes through {@link guardedUpdate}, so of two tabs saving one product the
+   * later one is refused with 409 STALE_WRITE — and a product deleted meanwhile with
+   * 404 — and nothing (not the slug redirect either) is written. It is the first write
+   * of the transaction; only the SHARED category tree lock comes before it, keeping
+   * the order a category delete takes (tree key, then product rows). `null` is for a
+   * writer with no loaded form behind it (the catalog import): the plain update.
+   *
+   * A sale moves `updatedAt` too (the checkout decrements `stock`), and that is right:
+   * `stock` is a field of this form, so a form loaded before the sale must not put the
+   * sold unit back.
    */
-  update(id: string, data: UpdateProductInput, slugRename?: SlugRenameInput): Promise<Product> {
+  update(
+    id: string,
+    data: UpdateProductInput,
+    slugRename: SlugRenameInput | undefined,
+    expectedUpdatedAt: string | null,
+  ): Promise<Product> {
     const { attributes, ...rest } = data;
-    const updateData: Prisma.ProductUncheckedUpdateInput = {
+    const updateData: Prisma.ProductUncheckedUpdateManyInput = {
       ...rest,
       ...(attributes !== undefined
         ? { attributes: (attributes ?? {}) as Prisma.InputJsonValue }
@@ -1287,7 +1306,7 @@ export class ProductRepository {
     };
     const filesCategory = data.categoryId !== undefined;
 
-    if (!slugRename && !filesCategory) {
+    if (!slugRename && !filesCategory && expectedUpdatedAt === null) {
       return this.prisma.product.update({ where: { id }, data: updateData });
     }
 
@@ -1295,7 +1314,18 @@ export class ProductRepository {
       if (data.categoryId !== undefined) {
         await this.lockLiveCategory(tx, data.categoryId);
       }
-      const updated = await tx.product.update({ where: { id }, data: updateData });
+      let updated: Product;
+      if (expectedUpdatedAt === null) {
+        updated = await tx.product.update({ where: { id }, data: updateData });
+      } else {
+        await guardedUpdate(
+          tx.product,
+          { where: { id, deletedAt: null }, expectedUpdatedAt },
+          updateData,
+          { notFound: () => new NotFoundException('Product not found') },
+        );
+        updated = await tx.product.findUniqueOrThrow({ where: { id } });
+      }
       if (slugRename) {
         await this.slugRedirectRepository.recordRename(
           tx,
@@ -1537,6 +1567,10 @@ export class ProductRepository {
     siblings: Array<Pick<Product, 'id' | 'slug'>>;
   }> {
     return this.prisma.$transaction(async (tx) => {
+      // TASK-2537: the spec half rewrites these products' spec rows, so it takes the
+      // `product-specs` lock every writer of them takes — first, before any row lock,
+      // the same order the guarded specs save uses (it never locks a product row).
+      await acquireAdvisoryLocks(tx, ids.map(specsLockKey));
       const products = await tx.product.findMany({
         where: { id: { in: ids }, deletedAt: null },
         select: { id: true, slug: true, isActive: true, groupId: true, attributes: true },

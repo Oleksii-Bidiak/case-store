@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { assertCollectionVersion } from '../../common/concurrency';
+import { acquireAdvisoryLocks } from '../../common/reorder';
+import { GRANTS_LOCK_RESOURCE, grantsLockKey } from './grants-lock';
 import { PrismaService } from '../../prisma';
 
 /**
@@ -52,26 +56,58 @@ export class PermissionGrantRepository {
    * reappear in the database. The GUARD applies the catalogue filter instead
    * (`PermissionRepository.findActor`), so a stale row grants nothing meanwhile.
    */
-  async findByUserId(userId: string): Promise<string[]> {
-    const rows = await this.prisma.userPermission.findMany({
-      where: { userId },
-      select: { permission: true },
-      orderBy: { permission: 'asc' },
-    });
-
-    return rows.map((row) => row.permission);
+  findByUserId(userId: string): Promise<string[]> {
+    return readKeys(this.prisma, userId);
   }
 
   /**
-   * Make `permissions` the complete set this person holds.
+   * Make `permissions` the complete set this person holds, and report the set it
+   * replaced (the audit row's pre-image).
    *
    * Callers MUST have validated the keys (`assertGrantablePermissions`) and the
    * level (`assertMayManage`) first — this method is deliberately dumb about
    * policy, exactly like `StaffRepository.updateRole`, so that the rules live in
    * one place each and are provable without a database.
+   *
+   * ── THE VERSION AND THE LOCK (TASK-2537, TASK-2463) ──────────────────────────
+   *
+   * The set has no version column, so its version is a fingerprint of the keys
+   * (`collectionVersion`, the `version` the read answers). Every writer takes the
+   * advisory lock {@link grantsLockKey} first, then reads the set — so the
+   * pre-image is the committed state another writer left, not a read that a
+   * concurrent replace could still change, and two writers of one person never
+   * interleave their delete and insert.
+   *
+   * `expectedVersion` is the version the operator's screen loaded; a set that has
+   * moved on since is refused with 409 STALE_WRITE and nothing is written. `null`
+   * is for a writer with no screen behind it (leaving the staff clears the set):
+   * it still takes the lock — a writer that skipped it would make the lock
+   * serialise nothing — but has no version to compare.
    */
-  async replaceForUser(userId: string, permissions: readonly string[]): Promise<string[]> {
-    await this.prisma.$transaction(async (tx) => {
+  async replaceForUser(
+    userId: string,
+    permissions: readonly string[],
+    guard: { expectedVersion: string | null },
+  ): Promise<{ before: string[]; after: string[] }> {
+    return this.prisma.$transaction(async (tx) => {
+      let before: string[] = [];
+      const readCurrent = async (client: Prisma.TransactionClient) => {
+        before = await readKeys(client, userId);
+        return before;
+      };
+
+      if (guard.expectedVersion === null) {
+        await acquireAdvisoryLocks(tx, [grantsLockKey(userId)]);
+        await readCurrent(tx);
+      } else {
+        await assertCollectionVersion(
+          tx,
+          [GRANTS_LOCK_RESOURCE, userId],
+          readCurrent,
+          guard.expectedVersion,
+        );
+      }
+
       await tx.userPermission.deleteMany({ where: { userId } });
 
       if (permissions.length > 0) {
@@ -80,8 +116,22 @@ export class PermissionGrantRepository {
           skipDuplicates: true,
         });
       }
-    });
 
-    return [...permissions];
+      return { before, after: [...permissions] };
+    });
   }
+}
+
+/** The keys as stored, sorted — through the caller's client, so a tx sees its own lock. */
+async function readKeys(
+  client: Pick<Prisma.TransactionClient, 'userPermission'>,
+  userId: string,
+): Promise<string[]> {
+  const rows = await client.userPermission.findMany({
+    where: { userId },
+    select: { permission: true },
+    orderBy: { permission: 'asc' },
+  });
+
+  return rows.map((row) => row.permission);
 }

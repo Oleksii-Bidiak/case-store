@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsDateString,
   IsEnum,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
@@ -142,15 +143,13 @@ export class UpdateOrderDetailsDto {
    */
   @ApiProperty({
     description:
-      "The order's `updatedAt` as the client last read it. When supplied and no longer " +
-      'current, the request is rejected with 409 ORDER_STALE. REQUIRED with any delivery field ' +
-      '(shippingAddress, deliveryMethod, pickupPointId, shippingCost) — 400 ORDER_VERSION_REQUIRED ' +
-      'otherwise (TASK-1973); optional for a waybill or notes edit.',
-    required: false,
+      "The order's `updatedAt` as the client last read it — REQUIRED for every edit, notes " +
+      'and waybill included (TASK-2537). If it is no longer current, the request is rejected ' +
+      'with 409 ORDER_STALE.',
     format: 'date-time',
     example: '2026-07-28T10:15:30.000Z',
   })
-  @IsOptional()
+  @IsNotEmpty()
   @IsDateString()
-  expectedUpdatedAt?: string;
+  expectedUpdatedAt!: string;
 }

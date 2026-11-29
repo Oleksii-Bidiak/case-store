@@ -25,6 +25,15 @@ export class DeviceBrandEntity {
   sortOrder!: number;
 
   @ApiProperty({
+    description:
+      'Last update timestamp — the version token of the admin edit form (TASK-2537): send it ' +
+      'back as `expectedUpdatedAt` to `PUT /admin/devices/brands/:id`; if the record changed since, the save is ' +
+      'refused with 409 STALE_WRITE.',
+    example: '2026-11-28T10:15:30.123Z',
+  })
+  updatedAt!: Date;
+
+  @ApiProperty({
     description: 'Number of device models under this brand (admin listings only)',
     example: 12,
     required: false,
@@ -42,6 +51,7 @@ export class DeviceBrandEntity {
       slug: string;
       isActive: boolean;
       sortOrder: number;
+      updatedAt: Date;
     },
     modelCount?: number,
   ): DeviceBrandEntity {
@@ -51,6 +61,7 @@ export class DeviceBrandEntity {
     entity.slug = brand.slug;
     entity.isActive = brand.isActive;
     entity.sortOrder = brand.sortOrder;
+    entity.updatedAt = brand.updatedAt;
     if (modelCount !== undefined) {
       entity.modelCount = modelCount;
     }

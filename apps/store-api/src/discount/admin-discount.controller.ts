@@ -133,9 +133,18 @@ export class AdminDiscountController {
   @ApiOperation({ summary: 'Update a discount (admin)', operationId: 'adminUpdateDiscount' })
   @ApiParam({ name: 'id', description: 'Discount UUID' })
   @ApiResponse({ status: 200, description: 'Discount updated', type: DiscountResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid input or duplicate code' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input (including a missing expectedUpdatedAt) or duplicate code',
+  })
   @ApiResponse({ status: 404, description: 'Discount not found' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; ' +
+      'reload and retry, TASK-2537)',
+  })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateDiscountDto,

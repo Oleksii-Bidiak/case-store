@@ -192,9 +192,16 @@ describe('Order money — payouts on returns (integration, R2 A3)', () => {
       items: [{ orderItemId: lineIds[1], quantity: 1 }],
     });
     await returns.decideReturn(opened.id, operatorId, { decision: ReturnDecision.REFUND });
-    await returns.resolveReturn(opened.id, { status: ReturnStatus.RECEIVED });
+    await returns.resolveReturn(opened.id, {
+      status: ReturnStatus.RECEIVED,
+      expectedUpdatedAt: await versionOf(opened.id),
+    });
     return opened.id;
   };
+
+  /** The version an operator reads off the card before saving (TASK-2537). */
+  const versionOf = async (id: string) =>
+    (await prisma.return.findUniqueOrThrow({ where: { id } })).updatedAt.toISOString();
 
   const payOut = async (returnId: string, amountKop: number, at?: Date) =>
     money.recordPayout(orderId, operator, {
@@ -351,6 +358,7 @@ describe('Order money — payouts on returns (integration, R2 A3)', () => {
     const returnId = await returnMiddleLine();
 
     await returns.reduceReturnCredit(returnId, operatorId, {
+      expectedUpdatedAt: await versionOf(returnId),
       creditKop: 40_000,
       reason: 'Без чохла з комплекту',
     });
@@ -361,7 +369,11 @@ describe('Order money — payouts on returns (integration, R2 A3)', () => {
     expect(await orderMoney()).toMatchObject({ returnCreditKop: 40_000, balanceKop: -40_000 });
 
     const caught = await returns
-      .reduceReturnCredit(returnId, operatorId, { creditKop: 47_223, reason: 'x' })
+      .reduceReturnCredit(returnId, operatorId, {
+        expectedUpdatedAt: await versionOf(returnId),
+        creditKop: 47_223,
+        reason: 'x',
+      })
       .catch((e: unknown) => e);
     expect((caught as { getResponse(): unknown }).getResponse()).toMatchObject({
       error: 'RETURN_CREDIT_ABOVE_COMPUTED',

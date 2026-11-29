@@ -80,3 +80,5 @@ export {
   type OrderLine,
   type ReturnableLine,
 } from "./model/returnable-units";
+// TASK-2537 — the return past the cache, after a write refused as stale.
+export { fetchFreshReturn } from "./lib/fetch-fresh-return";

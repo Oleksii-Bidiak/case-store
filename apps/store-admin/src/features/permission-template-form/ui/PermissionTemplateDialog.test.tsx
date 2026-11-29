@@ -1,9 +1,21 @@
 import { http, HttpResponse } from "msw";
-import { renderWithProviders, screen, userEvent } from "@/shared/test/render";
+import {
+  renderWithProviders,
+  screen,
+  userEvent,
+  waitFor,
+} from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { PermissionTemplateDialog } from "./PermissionTemplateDialog";
+
+// The unsaved-changes guard (TASK-2538) navigates through the App Router.
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+  usePathname: () => "/staff/templates",
+}));
 
 jest.mock("@/shared/ui/toast", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -23,6 +35,7 @@ function stubCatalogue() {
           level: 3,
           holdsEverythingByLevel: true,
           permissions: [],
+          version: "a".repeat(64),
           catalogue: [
             {
               key: "orders:read",
@@ -192,6 +205,7 @@ describe("PermissionTemplateDialog", () => {
             level: 3,
             holdsEverythingByLevel: true,
             permissions: [],
+            version: "a".repeat(64),
             catalogue: [
               {
                 key: "orders:read",
@@ -334,5 +348,154 @@ describe("PermissionTemplateDialog — field standard (TASK-1984)", () => {
       await screen.findByText("staff:write cannot be granted"),
     ).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A template edited in two tabs (TASK-2537) and a dialog closed over a draft
+ * (TASK-2538): the edit sends the `updatedAt` it was opened on, a 409
+ * STALE_WRITE opens the panel inside the dialog, and closing a dirty dialog
+ * asks first.
+ */
+describe("PermissionTemplateDialog — a colleague saved the template first", () => {
+  const d = dict.staff;
+  const c = dict.canon;
+  const FRESH_AT = "2026-09-02T00:00:00.000Z";
+  const COLLEAGUES = {
+    ...TEMPLATE,
+    description: "Змінив колега",
+    updatedAt: FRESH_AT,
+  };
+  const nameField = () => screen.getByLabelText(d.templateName);
+  const save = () =>
+    userEvent.click(screen.getByRole("button", { name: dict.common.save }));
+
+  /** PATCH: stale on the first call; GET one: the colleague's version. */
+  function stubStale() {
+    const patches: Array<Record<string, unknown>> = [];
+    server.use(
+      http.patch(
+        "*/api/admin/permission-templates/:id",
+        async ({ request }) => {
+          patches.push((await request.json()) as Record<string, unknown>);
+          if (patches.length === 1) {
+            return HttpResponse.json(
+              { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          return HttpResponse.json({ data: COLLEAGUES });
+        },
+      ),
+      http.get("*/api/admin/permission-templates/:id", () =>
+        HttpResponse.json({ data: COLLEAGUES }),
+      ),
+    );
+    return patches;
+  }
+
+  function renderEdit(onOpenChange: (open: boolean) => void = () => {}) {
+    stubCatalogue();
+    return renderWithProviders(
+      <UnsavedChangesProvider>
+        <WithAuth isOwner>
+          <PermissionTemplateDialog
+            template={TEMPLATE}
+            open
+            onOpenChange={onOpenChange}
+          />
+        </WithAuth>
+      </UnsavedChangesProvider>,
+    );
+  }
+
+  async function renameAndSave() {
+    const field = await screen.findByLabelText(d.templateName);
+    await userEvent.clear(field);
+    await userEvent.type(field, "Оператор черги");
+    await save();
+  }
+
+  it("shows the panel in the dialog, keeps the typed name, sends the opened version", async () => {
+    const patches = stubStale();
+    renderEdit();
+
+    await renameAndSave();
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(patches[0]).toMatchObject({ expectedUpdatedAt: TEMPLATE.updatedAt });
+    expect(nameField()).toHaveValue("Оператор черги");
+    expect(screen.queryByText(d.templateNameTaken)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: dict.common.save }),
+    ).toBeDisabled();
+  });
+
+  it("«Перечитати» shows the colleague's version", async () => {
+    stubStale();
+    renderEdit();
+    await renameAndSave();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(nameField()).toHaveValue(TEMPLATE.name));
+    expect(screen.getByLabelText(d.templateDescription)).toHaveValue(
+      "Змінив колега",
+    );
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» keeps the name; the next save sends the fresh version and the colleague's description", async () => {
+    const patches = stubStale();
+    const onOpenChange = jest.fn();
+    renderEdit(onOpenChange);
+    await renameAndSave();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(nameField()).toHaveValue("Оператор черги");
+    expect(screen.getByLabelText(d.templateDescription)).toHaveValue(
+      "Змінив колега",
+    );
+
+    await save();
+
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1]).toMatchObject({
+      name: "Оператор черги",
+      description: "Змінив колега",
+      expectedUpdatedAt: FRESH_AT,
+    });
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it("asks before «Скасувати» drops a draft, and closes a clean one at once", async () => {
+    const onOpenChange = jest.fn();
+    renderEdit(onOpenChange);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: dict.common.cancel }),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
+    onOpenChange.mockClear();
+
+    await userEvent.type(nameField(), " 2");
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.common.cancel }),
+    );
+
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole("button", { name: c.unsavedLeaveConfirm }),
+    );
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 });

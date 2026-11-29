@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { DeviceRepository, escapeLikePattern } from './device.repository';
 import { PrismaService } from '../prisma';
-import { ReorderDuplicateIdError } from '../common/reorder';
+import { ReorderDuplicateIdError, buildSortOrderUpdate } from '../common/reorder';
 import { SlugRedirectEntity } from '@prisma/client';
 import { SlugRedirectRepository } from '../slug-redirect';
 
@@ -24,7 +24,12 @@ describe('DeviceRepository', () => {
   };
 
   /** Model writes made INSIDE the rename transaction (TASK-699). */
-  const txDeviceModel = { update: jest.fn() };
+  const txDeviceModel = {
+    update: jest.fn(),
+    updateMany: jest.fn(),
+    findFirst: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
+  };
 
   const txMock = {
     deviceBrand: deviceBrandDelegate,
@@ -63,33 +68,79 @@ describe('DeviceRepository', () => {
   // ─── models: update + slug rename (TASK-699) ──────────────────────────────
 
   describe('updateModel', () => {
-    it('writes directly — no transaction, no ledger row — when there is no rename', async () => {
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
+    const guardedWhere = { id: 'model-1', updatedAt: new Date(LOADED_AT) };
+    const withBrand = { include: { brand: { select: { name: true } } } };
+
+    it('writes directly — no transaction, no ledger row — for the status toggle (no form, no token)', async () => {
       prismaMock.deviceModel.update.mockResolvedValue({ id: 'model-1' });
 
-      await repo.updateModel('model-1', { name: 'iPhone 15 Pro (2023)' });
+      await repo.updateModel('model-1', { isActive: false }, undefined, null);
 
       expect(prismaMock.deviceModel.update).toHaveBeenCalledWith({
         where: { id: 'model-1' },
-        data: { name: 'iPhone 15 Pro (2023)' },
+        data: { isActive: false },
+        ...withBrand,
       });
       expect(prismaMock.$transaction).not.toHaveBeenCalled();
       expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
     });
 
+    it('guards a form save by the loaded updatedAt and echoes the row it wrote (TASK-2537)', async () => {
+      const saved = { id: 'model-1', name: 'iPhone 15 Pro (2023)', brand: { name: 'Apple' } };
+      txDeviceModel.updateMany.mockResolvedValue({ count: 1 });
+      txDeviceModel.findUniqueOrThrow.mockResolvedValue(saved);
+
+      const result = await repo.updateModel(
+        'model-1',
+        { name: 'iPhone 15 Pro (2023)' },
+        undefined,
+        LOADED_AT,
+      );
+
+      expect(result).toBe(saved);
+      expect(txDeviceModel.updateMany).toHaveBeenCalledWith({
+        where: guardedWhere,
+        data: { name: 'iPhone 15 Pro (2023)' },
+      });
+      expect(txDeviceModel.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { id: 'model-1' },
+        ...withBrand,
+      });
+      expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
+    });
+
+    it('refuses a stale form with STALE_WRITE and records no redirect', async () => {
+      txDeviceModel.updateMany.mockResolvedValue({ count: 0 });
+      txDeviceModel.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(
+        repo.updateModel(
+          'model-1',
+          { slug: 'iphone-15-pro-new' },
+          { oldSlug: 'iphone-15-pro', newSlug: 'iphone-15-pro-new' },
+          LOADED_AT,
+        ),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
+      expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
+    });
+
     it('commits the model update and the DEVICE_MODEL ledger row in ONE transaction', async () => {
-      const renamed = { id: 'model-1', slug: 'iphone-15-pro-new' };
-      txDeviceModel.update.mockResolvedValue(renamed);
+      const renamed = { id: 'model-1', slug: 'iphone-15-pro-new', brand: { name: 'Apple' } };
+      txDeviceModel.updateMany.mockResolvedValue({ count: 1 });
+      txDeviceModel.findUniqueOrThrow.mockResolvedValue(renamed);
 
       const result = await repo.updateModel(
         'model-1',
         { slug: 'iphone-15-pro-new' },
         { oldSlug: 'iphone-15-pro', newSlug: 'iphone-15-pro-new' },
+        LOADED_AT,
       );
 
       expect(result).toBe(renamed);
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
-      expect(txDeviceModel.update).toHaveBeenCalledWith({
-        where: { id: 'model-1' },
+      expect(txDeviceModel.updateMany).toHaveBeenCalledWith({
+        where: guardedWhere,
         data: { slug: 'iphone-15-pro-new' },
       });
       expect(prismaMock.deviceModel.update).not.toHaveBeenCalled();
@@ -102,13 +153,14 @@ describe('DeviceRepository', () => {
     });
 
     it('never records the redirect when the model update itself fails', async () => {
-      txDeviceModel.update.mockRejectedValue(new Error('P2002'));
+      txDeviceModel.updateMany.mockRejectedValue(new Error('P2002'));
 
       await expect(
         repo.updateModel(
           'model-1',
           { slug: 'taken' },
           { oldSlug: 'iphone-15-pro', newSlug: 'taken' },
+          LOADED_AT,
         ),
       ).rejects.toThrow('P2002');
       expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
@@ -168,7 +220,7 @@ describe('DeviceRepository', () => {
           { id: a, name: 'Apple', _count: { models: 7 } },
         ]);
 
-      const result = await repo.reorderBrands([b, a]);
+      const result = await repo.reorderBrands([b, a], [a, b]);
 
       expect(result).toEqual({
         brands: [
@@ -177,21 +229,22 @@ describe('DeviceRepository', () => {
         ],
         total: 2,
       });
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
-      expect(deviceBrandDelegate.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b },
-        data: { sortOrder: 0 },
-      });
-      expect(deviceBrandDelegate.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a },
-        data: { sortOrder: 1 },
-      });
+      // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('deviceBrand', [
+          { id: b, sortOrder: 0 },
+          { id: a, sortOrder: 1 },
+        ]),
+      );
     });
 
     it('rejects a duplicate id (DUPLICATE_ID) and writes nothing', async () => {
       deviceBrandDelegate.findMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
-      await expect(repo.reorderBrands([a, a])).rejects.toBeInstanceOf(ReorderDuplicateIdError);
+      await expect(repo.reorderBrands([a, a], [a, b])).rejects.toBeInstanceOf(
+        ReorderDuplicateIdError,
+      );
 
       expect(deviceBrandDelegate.updateMany).not.toHaveBeenCalled();
     });

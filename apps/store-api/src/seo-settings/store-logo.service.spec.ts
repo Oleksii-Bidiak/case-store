@@ -12,6 +12,9 @@ import { SeoSettingsEntity } from './entities';
 import { ImageProcessor, STORAGE_SERVICE } from '../storage';
 import { MediaService } from '../media';
 
+/** The transaction the asset lock hands the library pick (TASK-2517). */
+const LOCK_TX = { tx: 'media-asset-lock' };
+
 const SAFE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z" fill="#1e78d2"/></svg>`;
 const HOSTILE_SVG = `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`;
 
@@ -32,26 +35,36 @@ function makeFile(overrides: Partial<Express.Multer.File> = {}): Express.Multer.
 }
 
 function makeSettings(logoUrl: string | null): SeoSettingsEntity {
-  const entity = SeoSettingsEntity.empty();
-  entity.logoUrl = logoUrl;
-  return entity;
+  return Object.assign(new SeoSettingsEntity(), {
+    id: '00000000-0000-0000-0000-000000000002',
+    logoUrl,
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+  });
 }
 
 describe('StoreLogoService', () => {
   let service: StoreLogoService;
-  let settings: { getSettings: jest.Mock; updateSettings: jest.Mock };
+  let settings: {
+    getSettings: jest.Mock;
+    setLogoUrl: jest.Mock;
+    revalidateStorefront: jest.Mock;
+  };
   let storage: { save: jest.Mock; delete: jest.Mock };
   let imageProcessor: { process: jest.Mock; detectFormat: jest.Mock };
-  let media: { recordStored: jest.Mock; isLibraryAsset: jest.Mock; findById: jest.Mock };
+  let media: {
+    recordStored: jest.Mock;
+    isLibraryAsset: jest.Mock;
+    lockedAsset: jest.Mock;
+    withLockedAsset: jest.Mock;
+  };
 
   beforeEach(async () => {
     settings = {
       getSettings: jest.fn().mockResolvedValue(makeSettings(null)),
-      updateSettings: jest
+      setLogoUrl: jest
         .fn()
-        .mockImplementation((input: { logoUrl: string | null }) =>
-          Promise.resolve(makeSettings(input.logoUrl)),
-        ),
+        .mockImplementation((logoUrl: string | null) => Promise.resolve(makeSettings(logoUrl))),
+      revalidateStorefront: jest.fn().mockResolvedValue(undefined),
     };
     storage = {
       save: jest.fn().mockResolvedValue('branding/abc.svg'),
@@ -72,7 +85,13 @@ describe('StoreLogoService', () => {
       recordStored: jest.fn().mockResolvedValue({ id: 'asset-new' }),
       // Default: a previous logo is a legacy branding file with no library row.
       isLibraryAsset: jest.fn().mockResolvedValue(false),
-      findById: jest.fn(),
+      // TASK-2517: the asset as read under its lock (a rejection = it is gone → 404) …
+      lockedAsset: jest.fn(),
+      // … and the lock itself, handing the body that asset and the transaction.
+      withLockedAsset: jest.fn(
+        async (id: string, body: (asset: unknown, tx: unknown) => Promise<unknown>) =>
+          body(await media.lockedAsset(id), LOCK_TX),
+      ),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -136,15 +155,15 @@ describe('StoreLogoService', () => {
 
       await expect(service.uploadLogo(hostile)).rejects.toThrow(BadRequestException);
       expect(storage.save).not.toHaveBeenCalled();
-      expect(settings.updateSettings).not.toHaveBeenCalled();
+      expect(settings.setLogoUrl).not.toHaveBeenCalled();
     });
 
     it('persists the public logo URL on the settings singleton', async () => {
       const result = await service.uploadLogo(makeFile());
 
-      expect(settings.updateSettings).toHaveBeenCalledWith({
-        logoUrl: 'http://localhost:3001/uploads/branding/abc.svg',
-      });
+      expect(settings.setLogoUrl).toHaveBeenCalledWith(
+        'http://localhost:3001/uploads/branding/abc.svg',
+      );
       expect(result.logoUrl).toBe('http://localhost:3001/uploads/branding/abc.svg');
     });
 
@@ -234,7 +253,7 @@ describe('StoreLogoService', () => {
       await service.uploadLogo(makeFile(), 'admin-1');
 
       expect(media.recordStored.mock.invocationCallOrder[0]).toBeLessThan(
-        settings.updateSettings.mock.invocationCallOrder[0],
+        settings.setLogoUrl.mock.invocationCallOrder[0],
       );
     });
 
@@ -242,7 +261,7 @@ describe('StoreLogoService', () => {
       media.recordStored.mockRejectedValue(new Error('db down'));
 
       await expect(service.uploadLogo(makeFile(), 'admin-1')).rejects.toThrow('db down');
-      expect(settings.updateSettings).not.toHaveBeenCalled();
+      expect(settings.setLogoUrl).not.toHaveBeenCalled();
       expect(storage.delete).toHaveBeenCalledWith('branding/abc.svg');
     });
   });
@@ -267,7 +286,7 @@ describe('StoreLogoService', () => {
       await service.uploadLogo(makeFile(), 'admin-1');
 
       expect(storage.delete).toHaveBeenCalledWith('branding/old.svg');
-      const updateOrder = settings.updateSettings.mock.invocationCallOrder[0];
+      const updateOrder = settings.setLogoUrl.mock.invocationCallOrder[0];
       const deleteOrder = storage.delete.mock.invocationCallOrder[0];
       expect(deleteOrder).toBeGreaterThan(updateOrder);
     });
@@ -293,36 +312,41 @@ describe('StoreLogoService', () => {
     const LIBRARY_URL = 'http://localhost:3001/uploads/media/pick.webp';
 
     it('points logoUrl at the chosen asset', async () => {
-      media.findById.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/webp' });
+      media.lockedAsset.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/webp' });
 
       const result = await service.setLogoFromLibrary('a1');
 
-      expect(media.findById).toHaveBeenCalledWith('a1');
-      expect(settings.updateSettings).toHaveBeenCalledWith({ logoUrl: LIBRARY_URL });
+      expect(media.withLockedAsset).toHaveBeenCalledWith('a1', expect.any(Function));
+      // Written inside the asset's lock, and the storefront purged only after it.
+      expect(settings.setLogoUrl).toHaveBeenCalledWith(LIBRARY_URL, LOCK_TX);
+      expect(settings.revalidateStorefront).toHaveBeenCalledTimes(1);
+      expect(settings.revalidateStorefront.mock.invocationCallOrder[0]).toBeGreaterThan(
+        media.withLockedAsset.mock.invocationCallOrder[0],
+      );
       expect(result.logoUrl).toBe(LIBRARY_URL);
     });
 
     it.each(['image/svg+xml', 'image/png', 'image/jpeg', 'image/webp'])(
       'accepts a %s asset',
       async (mime) => {
-        media.findById.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime });
+        media.lockedAsset.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime });
 
         await expect(service.setLogoFromLibrary('a1')).resolves.toBeDefined();
       },
     );
 
     it('rejects a GIF asset with 400 and leaves the logo alone', async () => {
-      media.findById.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/gif' });
+      media.lockedAsset.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/gif' });
 
       await expect(service.setLogoFromLibrary('a1')).rejects.toThrow(BadRequestException);
-      expect(settings.updateSettings).not.toHaveBeenCalled();
+      expect(settings.setLogoUrl).not.toHaveBeenCalled();
     });
 
     it('propagates 404 for an unknown asset', async () => {
-      media.findById.mockRejectedValue(new NotFoundException('Media asset not found'));
+      media.lockedAsset.mockRejectedValue(new NotFoundException('Media asset not found'));
 
       await expect(service.setLogoFromLibrary('missing')).rejects.toThrow(NotFoundException);
-      expect(settings.updateSettings).not.toHaveBeenCalled();
+      expect(settings.setLogoUrl).not.toHaveBeenCalled();
     });
 
     it('keeps the previous logo file when it is a library asset', async () => {
@@ -330,7 +354,7 @@ describe('StoreLogoService', () => {
         makeSettings('http://localhost:3001/uploads/branding/old.svg'),
       );
       media.isLibraryAsset.mockResolvedValue(true);
-      media.findById.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/webp' });
+      media.lockedAsset.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/webp' });
 
       await service.setLogoFromLibrary('a1');
 
@@ -341,7 +365,7 @@ describe('StoreLogoService', () => {
       settings.getSettings.mockResolvedValue(
         makeSettings('http://localhost:3001/uploads/branding/old.svg'),
       );
-      media.findById.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/webp' });
+      media.lockedAsset.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/webp' });
 
       await service.setLogoFromLibrary('a1');
 
@@ -350,7 +374,7 @@ describe('StoreLogoService', () => {
 
     it('does nothing to the file when the same asset is picked again', async () => {
       settings.getSettings.mockResolvedValue(makeSettings(LIBRARY_URL));
-      media.findById.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/webp' });
+      media.lockedAsset.mockResolvedValue({ id: 'a1', url: LIBRARY_URL, mime: 'image/webp' });
 
       await service.setLogoFromLibrary('a1');
 
@@ -366,7 +390,7 @@ describe('StoreLogoService', () => {
 
       const result = await service.deleteLogo();
 
-      expect(settings.updateSettings).toHaveBeenCalledWith({ logoUrl: null });
+      expect(settings.setLogoUrl).toHaveBeenCalledWith(null);
       expect(storage.delete).toHaveBeenCalledWith('branding/old.svg');
       expect(result.logoUrl).toBeNull();
     });
@@ -379,7 +403,7 @@ describe('StoreLogoService', () => {
 
       const result = await service.deleteLogo();
 
-      expect(settings.updateSettings).toHaveBeenCalledWith({ logoUrl: null });
+      expect(settings.setLogoUrl).toHaveBeenCalledWith(null);
       expect(storage.delete).not.toHaveBeenCalled();
       expect(result.logoUrl).toBeNull();
     });
@@ -387,7 +411,7 @@ describe('StoreLogoService', () => {
     it('is a no-op on disk when no logo is set', async () => {
       const result = await service.deleteLogo();
 
-      expect(settings.updateSettings).toHaveBeenCalledWith({ logoUrl: null });
+      expect(settings.setLogoUrl).toHaveBeenCalledWith(null);
       expect(storage.delete).not.toHaveBeenCalled();
       expect(result.logoUrl).toBeNull();
     });

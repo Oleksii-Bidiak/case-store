@@ -7,6 +7,9 @@ import { DeviceService } from './device.service';
 import { DeviceModelListQueryDto } from './dto';
 import { DEVICE_HUBS_REVALIDATE_TARGET, RevalidationNotifier } from '../publishing';
 
+/** TASK-2537: every admin edit save echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 const mockBrand = {
   id: 'brand-1',
   name: 'Apple',
@@ -293,12 +296,13 @@ describe('DeviceService', () => {
     it('hands the repository the rename when an ACTIVE model changes its slug', async () => {
       deviceRepositoryMock.findModelById.mockResolvedValue(mockModel);
 
-      await service.updateModel('model-1', { slug: 'iphone-15-pro-new' });
+      await service.updateModel('model-1', { slug: 'iphone-15-pro-new' }, LOADED_AT);
 
       expect(deviceRepositoryMock.updateModel).toHaveBeenCalledWith(
         'model-1',
         { slug: 'iphone-15-pro-new' },
         { oldSlug: 'iphone-15-pro', newSlug: 'iphone-15-pro-new' },
+        LOADED_AT,
       );
     });
 
@@ -306,44 +310,52 @@ describe('DeviceService', () => {
       // The PRE-write snapshot decides: the old URL was reachable until this call.
       deviceRepositoryMock.findModelById.mockResolvedValue(mockModel);
 
-      await service.updateModel('model-1', { slug: 'iphone-15-pro-new', isActive: false });
+      await service.updateModel(
+        'model-1',
+        { slug: 'iphone-15-pro-new', isActive: false },
+        LOADED_AT,
+      );
 
       expect(deviceRepositoryMock.updateModel).toHaveBeenCalledWith(
         'model-1',
         { slug: 'iphone-15-pro-new', isActive: false },
         { oldSlug: 'iphone-15-pro', newSlug: 'iphone-15-pro-new' },
+        LOADED_AT,
       );
     });
 
     it('records nothing for a model that was hidden — its URL never answered', async () => {
       deviceRepositoryMock.findModelById.mockResolvedValue({ ...mockModel, isActive: false });
 
-      await service.updateModel('model-1', { slug: 'iphone-15-pro-new' });
+      await service.updateModel('model-1', { slug: 'iphone-15-pro-new' }, LOADED_AT);
 
       expect(deviceRepositoryMock.updateModel).toHaveBeenCalledWith(
         'model-1',
         { slug: 'iphone-15-pro-new' },
         undefined,
+        LOADED_AT,
       );
     });
 
     it('records nothing when the slug is absent or unchanged', async () => {
       deviceRepositoryMock.findModelById.mockResolvedValue(mockModel);
 
-      await service.updateModel('model-1', { name: 'iPhone 15 Pro (2023)' });
-      await service.updateModel('model-1', { slug: 'iphone-15-pro' });
+      await service.updateModel('model-1', { name: 'iPhone 15 Pro (2023)' }, LOADED_AT);
+      await service.updateModel('model-1', { slug: 'iphone-15-pro' }, LOADED_AT);
 
       expect(deviceRepositoryMock.updateModel).toHaveBeenNthCalledWith(
         1,
         'model-1',
         { name: 'iPhone 15 Pro (2023)' },
         undefined,
+        LOADED_AT,
       );
       expect(deviceRepositoryMock.updateModel).toHaveBeenNthCalledWith(
         2,
         'model-1',
         { slug: 'iphone-15-pro' },
         undefined,
+        LOADED_AT,
       );
     });
 
@@ -352,10 +364,10 @@ describe('DeviceService', () => {
       deviceRepositoryMock.findModelBySlug.mockResolvedValue({ ...mockModel, id: 'model-2' });
 
       await expect(
-        service.updateModel('model-1', { slug: 'iphone-15-pro-max' }),
+        service.updateModel('model-1', { slug: 'iphone-15-pro-max' }, LOADED_AT),
       ).rejects.toBeInstanceOf(ConflictException);
       await expect(
-        service.updateModel('model-1', { slug: 'iphone-15-pro-max' }),
+        service.updateModel('model-1', { slug: 'iphone-15-pro-max' }, LOADED_AT),
       ).rejects.toMatchObject({ response: { error: 'DEVICE_MODEL_SLUG_CONFLICT' } });
       expect(deviceRepositoryMock.updateModel).not.toHaveBeenCalled();
     });
@@ -396,7 +408,7 @@ describe('DeviceService', () => {
       deviceRepositoryMock.findModelById.mockResolvedValue(mockModel);
       deviceRepositoryMock.updateModel.mockResolvedValue(mockModel);
 
-      await service.updateModel('model-1', { metaTitle: 'Все для iPhone 15 Pro' });
+      await service.updateModel('model-1', { metaTitle: 'Все для iPhone 15 Pro' }, LOADED_AT);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(DEVICE_HUBS_REVALIDATE_TARGET);
     });
@@ -405,7 +417,7 @@ describe('DeviceService', () => {
       deviceRepositoryMock.findBrandById.mockResolvedValue(mockBrand);
       deviceRepositoryMock.updateBrand.mockResolvedValue({ ...mockBrand, name: 'Apple Inc.' });
 
-      await service.updateBrand('brand-1', { name: 'Apple Inc.' });
+      await service.updateBrand('brand-1', { name: 'Apple Inc.' }, LOADED_AT);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(DEVICE_HUBS_REVALIDATE_TARGET);
     });
@@ -413,7 +425,7 @@ describe('DeviceService', () => {
     it('does not purge on a rejected edit', async () => {
       deviceRepositoryMock.findModelById.mockResolvedValue(null);
 
-      await expect(service.updateModel('ghost', { name: 'x' })).rejects.toBeInstanceOf(
+      await expect(service.updateModel('ghost', { name: 'x' }, LOADED_AT)).rejects.toBeInstanceOf(
         NotFoundException,
       );
       expect(revalidationMock.revalidate).not.toHaveBeenCalled();
@@ -435,9 +447,12 @@ describe('DeviceService', () => {
         total: 2,
       });
 
-      const result = await service.reorderBrands({ orderedIds: [b, a] }, 'admin-1');
+      const result = await service.reorderBrands(
+        { orderedIds: [b, a], expectedIds: [b, a] },
+        'admin-1',
+      );
 
-      expect(deviceRepositoryMock.reorderBrands).toHaveBeenCalledWith([b, a]);
+      expect(deviceRepositoryMock.reorderBrands).toHaveBeenCalledWith([b, a], [b, a]);
       expect(result.items).toHaveLength(2);
       expect(result.items[0]).toMatchObject({ id: b, modelCount: 4 });
       // Shape parity with the admin list — the panel writes this straight into its cache.
@@ -451,9 +466,9 @@ describe('DeviceService', () => {
     it('maps a duplicate id onto a 400 carrying the stable code', async () => {
       deviceRepositoryMock.reorderBrands.mockRejectedValue(new ReorderDuplicateIdError());
 
-      await expect(service.reorderBrands({ orderedIds: [a, a] }, 'admin-1')).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      await expect(
+        service.reorderBrands({ orderedIds: [a, a], expectedIds: [a, a] }, 'admin-1'),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 });

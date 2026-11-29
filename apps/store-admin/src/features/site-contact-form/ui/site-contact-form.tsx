@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
@@ -12,8 +12,10 @@ import { dict } from "@/shared/config";
 import { apiErrorMessage, apiErrorStatus } from "@/shared/lib";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
 import { EMAIL_MAX_LENGTH } from "@/shared/lib/form-fields";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import {
   getSiteContactControllerGetSettingsQueryKey,
+  getSiteContactControllerGetSettingsQueryOptions,
   useAdminSiteContactControllerUpdate,
   type SiteContactSettingsEntity,
 } from "@/entities/site-contact";
@@ -86,17 +88,19 @@ function baselineWorkingHours(stored: string): string {
 }
 
 /**
- * Singleton contact-settings form. Seeded from the fetched entity and submits an
- * upsert. Because the row is a singleton, `settings.id` is always the same
- * constant, so the forms.md Rule 2b reset fires once on first data arrival and
- * never clobbers an in-progress edit on a background refetch.
+ * Singleton contact-settings form. Follows the fetched entity (forms.md Rule 2a,
+ * `values` + `keepDirtyValues`) and submits an upsert: a refetch refreshes the
+ * fields the operator has not touched and keeps the ones they have — which is
+ * what «Залишити мої зміни» after a stale save (TASK-2537) relies on to carry a
+ * colleague's untouched values. Every explicit `reset()` therefore passes
+ * `keepDirtyValues: false`, or the form-level option would keep the edits.
  *
  * `workingHours` (TASK-221): the API field stays a plain string. In structured
  * mode the per-day model is the source of truth and is serialized into the
  * submitted string at submit time; the RHF field is only used directly in raw
- * (legacy free-text) mode. The local editor state is re-seeded under the same
- * `settings.id` guard as the RHF reset (forms.md Rule 1 sync guard — identical
- * identity key, so editor and form can never diverge).
+ * (legacy free-text) mode. The local editor state follows the stored hours the
+ * same way the RHF fields do: re-derived while the hours are untouched, kept
+ * while they are edited (forms.md Rule 1a render-time guard).
  *
  * Wave 198 (TASK-1053, Н1): three section cards, «Так побачать на сайті» beside
  * them (the same serializer output the storefront gets), «Як у понеділок — на
@@ -119,18 +123,7 @@ export function SiteContactForm({ settings }: SiteContactFormProps) {
     baselineWorkingHours(settings.workingHours ?? ""),
   );
 
-  // forms.md Rule 1a: the editor state is seeded from async server data, so a
-  // render-time guard re-derives it when the entity identity changes — the
-  // same identity key the RHF reset below uses, so editor and form can never
-  // diverge. (For the singleton row the id is constant, so this never fires
-  // on background refetches and cannot clobber an in-progress edit.)
-  const [syncedSettingsId, setSyncedSettingsId] = useState(settings.id);
-  if (settings.id !== syncedSettingsId) {
-    setSyncedSettingsId(settings.id);
-    setWorkingHoursState(deriveWorkingHoursState(settings.workingHours ?? ""));
-    setHoursBaseline(baselineWorkingHours(settings.workingHours ?? ""));
-  }
-
+  const values = useMemo(() => mapSettingsToFormValues(settings), [settings]);
   const {
     register,
     control,
@@ -140,25 +133,34 @@ export function SiteContactForm({ settings }: SiteContactFormProps) {
     formState: { errors, dirtyFields },
   } = useForm<SiteContactFormInput, unknown, SiteContactFormValues>({
     resolver: zodResolver(siteContactSchema),
-    defaultValues: mapSettingsToFormValues(settings),
+    values,
+    resetOptions: { keepDirtyValues: true },
   });
-
-  // forms.md Rule 2b: re-seed only when the entity identity changes.
-  useEffect(() => {
-    reset(mapSettingsToFormValues(settings));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.id]);
 
   const live = useWatch({ control });
   const currentHours = effectiveWorkingHours(
     workingHoursState,
     live.workingHours ?? "",
   );
+  const hoursDirty = currentHours !== hoursBaseline;
+
+  // forms.md Rule 1a: the hours editor is seeded from async server data, so a
+  // render-time guard follows the stored hours while the editor is untouched
+  // — the per-field rule `keepDirtyValues` applies to the RHF fields above.
+  const storedHours = settings.workingHours ?? "";
+  const [syncedHours, setSyncedHours] = useState(storedHours);
+  if (storedHours !== syncedHours) {
+    setSyncedHours(storedHours);
+    if (!hoursDirty) {
+      setWorkingHoursState(deriveWorkingHoursState(storedHours));
+      setHoursBaseline(baselineWorkingHours(storedHours));
+    }
+  }
 
   const dirtySections: string[] = [];
   if (dirtyFields.email || dirtyFields.phone)
     dirtySections.push(t.dirtyContact);
-  if (currentHours !== hoursBaseline) dirtySections.push(t.dirtyHours);
+  if (hoursDirty) dirtySections.push(t.dirtyHours);
   if (
     dirtyFields.viberLink ||
     dirtyFields.telegramLink ||
@@ -166,6 +168,33 @@ export function SiteContactForm({ settings }: SiteContactFormProps) {
   ) {
     dirtySections.push(t.dirtyMessengers);
   }
+
+  /** The editor and the RHF fields onto one stored version, dirty flags gone. */
+  const seedFrom = (input: SiteContactFormInput) => {
+    reset(input, { keepDirtyValues: false });
+    setWorkingHoursState(deriveWorkingHoursState(input.workingHours ?? ""));
+    setHoursBaseline(baselineWorkingHours(input.workingHours ?? ""));
+  };
+
+  // TASK-2537: the save carries the version the operator started editing; a
+  // colleague's save in between is a 409 and the panel in the bar.
+  const stale = useStaleWriteGuard<SiteContactFormInput>({
+    isDirty: dirtySections.length > 0,
+    current: settings.updatedAt,
+    fetchFresh: async () => {
+      const response = await queryClient.fetchQuery({
+        ...getSiteContactControllerGetSettingsQueryOptions(),
+        staleTime: 0,
+      });
+      return {
+        version: response.data.updatedAt,
+        values: mapSettingsToFormValues(response.data),
+      };
+    },
+    resetTo: (fresh) => {
+      if (fresh.values) seedFrom(fresh.values);
+    },
+  });
 
   const handleDayChange = (index: number, day: DaySchedule) => {
     setWorkingHoursState((prev) => {
@@ -189,7 +218,7 @@ export function SiteContactForm({ settings }: SiteContactFormProps) {
   };
 
   const discard = () => {
-    reset();
+    reset(undefined, { keepDirtyValues: false });
     setWorkingHoursState(deriveWorkingHoursState(hoursBaseline));
   };
 
@@ -203,26 +232,41 @@ export function SiteContactForm({ settings }: SiteContactFormProps) {
     const saved = { ...values, workingHours };
 
     update.mutate(
-      { data: siteContactFormValuesToDto(saved) },
       {
-        onSuccess: () => {
+        data: {
+          ...siteContactFormValuesToDto(saved),
+          expectedUpdatedAt: stale.token,
+        },
+      },
+      {
+        onSuccess: (response) => {
           // The new baseline is what was just stored: the bar empties and
           // «Скасувати зміни» returns here, not to the pre-save values.
-          reset({
-            email: saved.email,
-            phone: saved.phone,
-            workingHours: saved.workingHours ?? "",
-            viberLink: saved.viberLink ?? "",
-            telegramLink: saved.telegramLink ?? "",
-            instagramLink: saved.instagramLink ?? "",
-          });
+          reset(
+            {
+              email: saved.email,
+              phone: saved.phone,
+              workingHours: saved.workingHours ?? "",
+              viberLink: saved.viberLink ?? "",
+              telegramLink: saved.telegramLink ?? "",
+              instagramLink: saved.instagramLink ?? "",
+            },
+            { keepDirtyValues: false },
+          );
           setHoursBaseline((saved.workingHours ?? "").trim());
-          void queryClient.invalidateQueries({
-            queryKey: getSiteContactControllerGetSettingsQueryKey(),
-          });
+          // The saved row straight into the cache: the lock token must move
+          // before any refetch, or an edit begun in between would be judged
+          // against the version this very save replaced.
+          queryClient.setQueryData(
+            getSiteContactControllerGetSettingsQueryKey(),
+            response,
+          );
+          stale.rebaseAfterSave(response.data.updatedAt);
           toast.success(dict.siteContact.toastUpdated);
         },
         onError: (error) => {
+          // A colleague saved first: the panel in the bar, not a toast.
+          if (stale.onSaveError(error)) return;
           // TASK-1984 Rule 6b: a 400 lands under the field it is about; only
           // what no rendered input can take becomes the toast. In structured
           // mode the hours have no text input, so their error stays a toast.
@@ -447,6 +491,8 @@ export function SiteContactForm({ settings }: SiteContactFormProps) {
         onDiscard={discard}
         saveLabel={update.isPending ? dict.common.saving : t.submit}
         isSaving={update.isPending}
+        guardUnsaved
+        conflict={stale.panel}
       />
     </form>
   );

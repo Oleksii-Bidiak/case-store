@@ -22,6 +22,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
+  isFlatReorderMissingRow,
   useReorderLifecycle,
   type ReorderLifecycleApi,
   type ReorderMutationCallbacks,
@@ -104,6 +105,8 @@ export function useUndoToastReorder<TPayload, TResponse>(
   );
 
   const lifecycle = useReorderLifecycle<TPayload, TResponse>({
+    // Every flat list re-reads after a `REORDER_NOT_FOUND` (TASK-2607).
+    isMissingRow: isFlatReorderMissingRow,
     ...options,
     mutate,
   });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, type FormEvent, type ReactNode } from "react";
+import { useId, type FormEvent, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { SparklesIcon } from "lucide-react";
@@ -22,6 +22,10 @@ import {
 } from "@/shared/ui";
 import { FormSectionCard } from "@/shared/ui/form-section-card";
 import { cn, formatCurrency } from "@/shared/lib";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import { dict } from "@/shared/config";
 import {
   DISCOUNT_CODE_MAX_LENGTH,
@@ -35,20 +39,50 @@ import { generateDiscountCode } from "../model/generate-code";
 const f = dict.discountForm;
 const FORM_ID = "discount-form";
 
+/**
+ * Edit mode's optimistic lock (TASK-2537): what the form needs to answer a
+ * save refused as stale.
+ */
+export interface DiscountFormLock {
+  /** The record's `updatedAt` as the page holds it now. */
+  current: string;
+  /**
+   * The record past the cache, mapped to form input —
+   * `fetchFreshDiscount` + `discountToFormInput`.
+   */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<DiscountFormInput>>>;
+}
+
+/** Handed to `onSubmit`: the token to send and the 409 hook. */
+export interface DiscountSaveLock {
+  /** `expectedUpdatedAt` for the PATCH (edit mode). */
+  expectedUpdatedAt: string;
+  /**
+   * Call first in the save's `onError`: `true` — it was a stale 409 and the
+   * form's panel now handles it (no toast); `false` — handle it as before.
+   */
+  onSaveError: (error: unknown) => boolean;
+}
+
 interface DiscountFormProps {
-  /** Entity id (edit mode). Re-seeds the form only when navigating to a
-   *  different discount (forms.md Rule 2b), never on background refetch. */
+  /** Entity id (edit mode). The form follows the record (forms.md Rule 2a,
+   *  `values` + `keepDirtyValues`): a refetch refreshes untouched fields and
+   *  keeps the operator's edits. */
   id?: string;
-  /** Edit mode: re-seeded by `id`. Create mode: a synchronous seed (the copy
+  /** Edit mode: the record, live. Create mode: a synchronous seed (the copy
    *  «Дублювати» opens with), read once on mount. */
   defaultValues?: Partial<DiscountFormInput>;
+  /** Edit mode: the optimistic lock (TASK-2537). */
+  lock?: DiscountFormLock;
   /**
    * The page's save. `setError` is how a server refusal lands under its field
-   * (TASK-1984, Rule 6b) — hand it to `placeDiscountSaveError`.
+   * (TASK-1984, Rule 6b) — hand it to `placeDiscountSaveError`. `save` carries
+   * the lock token and the stale-409 hook (TASK-2537).
    */
   onSubmit: (
     values: DiscountFormValues,
     setError: DiscountFormSetError,
+    save: DiscountSaveLock,
   ) => void;
   isPending: boolean;
   submitLabel?: string;
@@ -265,15 +299,21 @@ function DiscountReadOnly({
   );
 }
 
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new discount has no saved version"));
+
 function EditableDiscountForm({
   id,
   defaultValues,
+  lock,
   onSubmit,
   isPending,
   submitLabel = f.submit,
   lockCode = false,
   aside,
 }: Omit<DiscountFormProps, "readOnly">) {
+  const seed: DiscountFormInput = { ...EMPTY_VALUES, ...defaultValues };
   const {
     register,
     control,
@@ -284,16 +324,12 @@ function EditableDiscountForm({
     formState: { errors, dirtyFields, submitCount },
   } = useForm<DiscountFormInput, unknown, DiscountFormValues>({
     resolver: zodResolver(discountSchema),
-    defaultValues: id ? EMPTY_VALUES : { ...EMPTY_VALUES, ...defaultValues },
+    // forms.md Rule 2a in edit mode: follow the record, keep the edits — so
+    // «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. Create mode seeds once.
+    ...(id ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
   });
-
-  // forms.md Rule 2b: re-seed only when the edited entity id changes.
-  useEffect(() => {
-    if (id && defaultValues) {
-      reset({ ...EMPTY_VALUES, ...defaultValues });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
 
   const typeLabelId = useId();
   const unitId = useId();
@@ -325,10 +361,25 @@ function EditableDiscountForm({
     section.fields.some((field) => dirtyFields[field]),
   ).map((section) => section.label);
 
+  // TASK-2537: the token is the version the operator started editing; a
+  // colleague's save in between is a 409 and the panel in the bar.
+  const stale = useStaleWriteGuard<Partial<DiscountFormInput>>({
+    isDirty: dirtySections.length > 0,
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset({ ...EMPTY_VALUES, ...fresh.values }, { keepDirtyValues: false }),
+  });
+
   const onFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     // A submit bubbling through a portal (a dialog's own form) is not ours.
     if (event.target !== event.currentTarget) return;
-    void handleSubmit((values) => onSubmit(values, setError))(event);
+    void handleSubmit((values) =>
+      onSubmit(values, setError, {
+        expectedUpdatedAt: stale.token,
+        onSaveError: stale.onSaveError,
+      }),
+    )(event);
   };
 
   const fieldA11y = (field: FieldName, ...extraIds: (string | undefined)[]) => {
@@ -620,10 +671,13 @@ function EditableDiscountForm({
       <FormActionsBar
         variant="sticky"
         dirtySections={dirtySections}
-        onDiscard={() => reset()}
+        // The form-level `keepDirtyValues` would otherwise keep the edits.
+        onDiscard={() => reset(undefined, { keepDirtyValues: false })}
         saveLabel={isPending ? dict.common.saving : submitLabel}
         formId={FORM_ID}
         isSaving={isPending}
+        guardUnsaved
+        conflict={stale.panel}
       />
     </form>
   );

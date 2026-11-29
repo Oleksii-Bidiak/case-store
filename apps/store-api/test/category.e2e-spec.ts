@@ -22,6 +22,10 @@ import { PrismaService } from '../src/prisma';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+import { StaleWriteException } from '../src/common/concurrency';
+
+/** TASK-2537: every admin category save echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
 /**
  * E2E tests for the Category module.
@@ -667,7 +671,7 @@ describe('CategoryController (e2e)', () => {
       await request(server)
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', auth)
-        .send({ name: 'Renamed' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Renamed' })
         .expect(403);
       await request(server)
         .patch('/api/admin/categories/cat-e2e-1/deactivate')
@@ -845,7 +849,7 @@ describe('CategoryController (e2e)', () => {
     it('should return 401 without auth token', async () => {
       await request(app.getHttpServer())
         .put('/api/admin/categories/cat-e2e-1')
-        .send({ name: 'Updated Name' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Name' })
         .expect(401);
     });
 
@@ -855,7 +859,7 @@ describe('CategoryController (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Updated Name' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Name' })
         .expect(403);
     });
 
@@ -875,7 +879,7 @@ describe('CategoryController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Updated Category Name' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Category Name' })
         .expect(200);
 
       expect(response.body).toHaveProperty('data');
@@ -897,6 +901,7 @@ describe('CategoryController (e2e)', () => {
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', `Bearer ${token}`)
         .send({
+          expectedUpdatedAt: LOADED_AT,
           name: 'Чохли',
           image: 'http://localhost:3001/uploads/products/seed-0123456789abcdef.webp',
         })
@@ -916,13 +921,14 @@ describe('CategoryController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ icon: null })
+        .send({ expectedUpdatedAt: LOADED_AT, icon: null })
         .expect(200);
 
       expect(categoryRepositoryMock.update).toHaveBeenCalledWith(
         'cat-e2e-1',
         expect.objectContaining({ icon: null }),
         undefined,
+        LOADED_AT,
       );
       expect(response.body.data).toHaveProperty('icon', null);
     });
@@ -939,14 +945,14 @@ describe('CategoryController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ icon: 'glass' })
+        .send({ expectedUpdatedAt: LOADED_AT, icon: 'glass' })
         .expect(200);
       expect(response.body.data).toHaveProperty('icon', 'glass');
 
       await request(app.getHttpServer())
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Phone Cases' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Phone Cases' })
         .expect(200);
       expect(categoryRepositoryMock.update.mock.calls[1][1]).not.toHaveProperty('icon');
     });
@@ -959,7 +965,7 @@ describe('CategoryController (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ icon: 'rocket' })
+        .send({ expectedUpdatedAt: LOADED_AT, icon: 'rocket' })
         .expect(400);
 
       expect(categoryRepositoryMock.update).not.toHaveBeenCalled();
@@ -973,7 +979,7 @@ describe('CategoryController (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/categories/nonexistent-id')
         .set('Authorization', `Bearer ${token}`)
-        .send({ name: 'Updated Name' })
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Name' })
         .expect(404);
     });
 
@@ -990,7 +996,7 @@ describe('CategoryController (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ slug: 'taken-slug' })
+        .send({ expectedUpdatedAt: LOADED_AT, slug: 'taken-slug' })
         .expect(409);
     });
 
@@ -1018,7 +1024,7 @@ describe('CategoryController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/admin/categories/cat-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ parentId: descendantId })
+        .send({ expectedUpdatedAt: LOADED_AT, parentId: descendantId })
         .expect(400);
 
       // TASK-408 (AD-CAT-08): the STATUS alone is not enough for the admin form —
@@ -1026,6 +1032,41 @@ describe('CategoryController (e2e)', () => {
       // return by the stable `error` code, exactly as the reorder route does.
       expect(response.body).toHaveProperty('error', 'CATEGORY_CYCLE');
       expect(categoryRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    // TASK-2537: the token is required, and a stale one is a 409 the panel keys off.
+    it('should return 400 naming expectedUpdatedAt when the form sends no token', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .put('/api/admin/categories/cat-e2e-1')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ name: 'Updated Name' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(categoryRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    it('should return 409 STALE_WRITE when the category changed since the form loaded', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      categoryRepositoryMock.findById.mockResolvedValue(testCategory);
+      categoryRepositoryMock.update.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .put('/api/admin/categories/cat-e2e-1')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT, name: 'Updated Name' })
+        .expect(409);
+
+      expect(response.body).toHaveProperty('error', 'STALE_WRITE');
+      expect(categoryRepositoryMock.update).toHaveBeenCalledWith(
+        'cat-e2e-1',
+        { name: 'Updated Name' },
+        undefined,
+        LOADED_AT,
+      );
     });
   });
 

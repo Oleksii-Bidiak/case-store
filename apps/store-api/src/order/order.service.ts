@@ -60,7 +60,6 @@ import {
   paymentAccountRequiredError,
   manualOrderDeliveryPaymentNotAllowedError,
   orderDeliveryLockedError,
-  orderVersionRequiredError,
   invalidTransitionError,
   reviveRefundedPaymentError,
   staleOrderError,
@@ -1636,8 +1635,11 @@ export class OrderService {
    * @throws NotFoundException when the order does not exist.
    * @throws ConflictException `ORDER_STALE` on a concurrent edit, or when the
    *   address is edited on an order that has already shipped.
-   * @throws BadRequestException `ORDER_VERSION_REQUIRED` for a delivery edit
-   *   (address, method, point, cost) without `expectedUpdatedAt` (TASK-1973).
+   *
+   * `expectedUpdatedAt` is required for every edit (TASK-2537): the method change,
+   * the payment-matrix verdict and the price are decided from `existing`, and a
+   * notes-only edit must not silently overwrite a colleague's either — so every
+   * write is guarded by the version the operator read.
    */
   async adminUpdateDetails(
     orderId: string,
@@ -1649,7 +1651,7 @@ export class OrderService {
       pickupPointId?: string;
       shippingCost?: number;
     },
-    options: { expectedUpdatedAt?: Date; changedBy?: string } = {},
+    options: { expectedUpdatedAt: Date; changedBy?: string },
   ): Promise<OrderEntity> {
     const existing = await this.orderRepository.findById(orderId);
 
@@ -1668,12 +1670,6 @@ export class OrderService {
 
     if (deliveryEdit && !PRE_SHIPMENT_STATUSES.has(existing.status)) {
       throw orderDeliveryLockedError();
-    }
-    // The method change, the payment-matrix verdict and the price below are all
-    // decided from `existing`; the write must be guarded by that same version,
-    // or a concurrent edit could be re-priced from a state that is gone.
-    if (deliveryEdit && !options.expectedUpdatedAt) {
-      throw orderVersionRequiredError();
     }
 
     const write = deliveryEdit

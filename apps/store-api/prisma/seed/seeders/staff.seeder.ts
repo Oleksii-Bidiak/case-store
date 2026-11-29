@@ -4,6 +4,8 @@ import {
   GRANTABLE_PERMISSION_KEYS,
   READ_BACKFILL_PAIRS,
 } from '../../../src/auth/permissions/permission.catalog';
+import { grantsLockKey } from '../../../src/auth/permissions/grants-lock';
+import { acquireAdvisoryLocks } from '../../../src/common/reorder';
 import { managersData, permissionTemplatesData } from '../data/staff.data';
 import { deterministicUuid } from '../lib/ids';
 
@@ -99,12 +101,15 @@ export async function seedStaff(
     });
 
     // One transaction: a failure between the two must not leave a manager with no rights.
-    await prisma.$transaction([
-      prisma.userPermission.deleteMany({ where: { userId: user.id } }),
-      prisma.userPermission.createMany({
+    // The grants lock first, like every writer of the set (TASK-2537) — a re-seed of a
+    // live stand must not interleave with an owner saving the same person's grid.
+    await prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLocks(tx, [grantsLockKey(user.id)]);
+      await tx.userPermission.deleteMany({ where: { userId: user.id } });
+      await tx.userPermission.createMany({
         data: template.permissions.map((permission) => ({ userId: user.id, permission })),
-      }),
-    ]);
+      });
+    });
 
     // Same shape as PermissionTemplateController.apply's audit row. The person
     // started with no rights (StaffService.create grants none), so `from` is [].

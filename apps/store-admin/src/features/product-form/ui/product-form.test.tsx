@@ -1067,6 +1067,9 @@ describe("ProductForm — sections, dots and the one sticky bar (TASK-1050)", ()
       mainDirty: true,
       mainSections: [dict.productForm.sectionMain],
       setError: expect.any(Function),
+      // Create-mode form here: no lock, so no token to carry.
+      expectedUpdatedAt: "",
+      onSaveError: expect.any(Function),
     });
     await waitFor(() =>
       expect(

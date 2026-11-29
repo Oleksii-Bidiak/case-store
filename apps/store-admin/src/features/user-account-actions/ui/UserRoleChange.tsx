@@ -35,6 +35,7 @@ import {
   Separator,
 } from "@/shared/ui";
 import { apiErrorMessage } from "@/shared/lib";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 
 const d = dict.users;
@@ -100,12 +101,18 @@ export function UserRoleChange({
   // when the fetched role changes (e.g. after another tab updated it).
   const [syncedRole, setSyncedRole] = useState(currentRole);
   const [role, setRole] = useState(currentRole);
+  // The role just saved, until the refetch brings it back as `currentRole`.
+  const [savedRole, setSavedRole] = useState<string | null>(null);
   if (currentRole !== syncedRole) {
     setSyncedRole(currentRole);
     setRole(currentRole);
+    setSavedRole(null);
   }
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // TASK-2538: a picked but unapplied role asks before a menu link drops it.
+  useUnsavedChangesGuard(role !== currentRole && role !== savedRole);
 
   const isSelf = actorId === userId;
   const isBlocked = isSelf || disabled;
@@ -139,6 +146,7 @@ export function UserRoleChange({
           void queryClient.invalidateQueries({
             queryKey: getGetStaffPermissionsQueryKey(userId),
           });
+          setSavedRole(nextRole);
           setConfirmOpen(false);
           toast.success(d.roleChangeToastDone(roleLabel(nextRole)));
           onChanged?.(nextRole);

@@ -1,5 +1,6 @@
 import { IsArray, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * Body of `PATCH /api/admin/permission-templates/:id` (TASK-477, plan 181).
@@ -40,4 +41,8 @@ export class UpdatePermissionTemplateDto {
   @IsString({ each: true, message: 'Each permission must be a string key' })
   @MaxLength(100, { each: true, message: 'Permission keys are at most 100 characters' })
   permissions?: string[];
+
+  /** TASK-2537: two operators editing one template — the later save must not win silently. */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

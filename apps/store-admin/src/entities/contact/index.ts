@@ -19,6 +19,9 @@ export {
   BulkContactMessageStatusDtoStatus,
 } from "@/shared/api";
 
+// TASK-2537 — the message past the cache, for a note save refused as stale.
+export { fetchFreshContactMessage } from "./lib/fetch-fresh-contact-message";
+
 export type {
   ContactMessageEntity,
   ContactInboxResponse,

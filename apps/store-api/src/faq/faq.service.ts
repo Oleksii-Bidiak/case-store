@@ -94,9 +94,14 @@ export class FaqService {
 
   /**
    * Update a FAQ item (admin). Throws NotFoundException when the item is
-   * missing, then revalidates the `faq` tag.
+   * missing, then revalidates the `faq` tag. 409 STALE_WRITE when `expectedUpdatedAt` —
+   * the `updatedAt` the form loaded — is no longer the item's (TASK-2537).
    */
-  async update(id: string, dto: UpdateFaqItemDto): Promise<FaqItemEntity> {
+  async update(
+    id: string,
+    dto: Omit<UpdateFaqItemDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<FaqItemEntity> {
     const existing = await this.repository.findById(id);
     if (!existing) {
       throw new NotFoundException('FAQ item not found');
@@ -109,7 +114,7 @@ export class FaqService {
       isActive: dto.isActive,
     };
 
-    const updated = await this.repository.update(id, input);
+    const updated = await this.repository.update(id, input, expectedUpdatedAt);
     await this.revalidation.revalidate({ tags: [FAQ_TAG] });
     return FaqItemEntity.fromPrisma(updated);
   }
@@ -144,7 +149,7 @@ export class FaqService {
     let items;
     let total;
     try {
-      ({ items, total } = await this.repository.reorderAll(dto.orderedIds));
+      ({ items, total } = await this.repository.reorderAll(dto.orderedIds, dto.expectedIds));
     } catch (error) {
       throw reorderErrorToHttp(error);
     }

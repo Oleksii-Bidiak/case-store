@@ -146,13 +146,15 @@ export class AdminBannerController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Validation error, an unknown placement, or REORDER_DUPLICATE_ID',
+    description:
+      'Validation error (e.g. no `expectedIds`), an unknown placement, or REORDER_DUPLICATE_ID',
   })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   @ApiResponse({ status: 404, description: 'REORDER_NOT_FOUND — an id is not in this bucket' })
   @ApiResponse({
     status: 409,
-    description: 'REORDER_STALE — another admin changed this placement first',
+    description:
+      'REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry',
   })
   async reorder(
     @Body() dto: ReorderBannersDto,
@@ -194,15 +196,26 @@ export class AdminBannerController {
   @ApiOperation({ summary: 'Update a banner (admin)' })
   @ApiParam({ name: 'id', description: 'Banner UUID' })
   @ApiResponse({ status: 200, description: 'Banner updated', type: BannerResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Banner not found' })
-  @ApiResponse(PROMO_TILE_LIMIT_409)
+  @ApiResponse({
+    ...PROMO_TILE_LIMIT_409,
+    description:
+      `${PROMO_TILE_LIMIT_409.description}. Also error: STALE_WRITE — expectedUpdatedAt is no ` +
+      'longer the banner’s `updatedAt`: a colleague saved, published or moved it since the ' +
+      'form loaded; nothing was written, reload and retry (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateBannerDto,
   ): Promise<BannerResponseEnvelope> {
-    const banner = await this.bannerService.update(id, dto);
+    const { expectedUpdatedAt, ...input } = dto;
+    const banner = await this.bannerService.update(id, input, expectedUpdatedAt);
 
     return { data: banner };
   }

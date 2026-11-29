@@ -51,6 +51,7 @@ export { AddonApplicabilityResolver } from '../../../src/addon-service/addon-app
 export { AddonServiceRepository } from '../../../src/addon-service/addon-service.repository';
 export { CategoryRepository } from '../../../src/category/category.repository';
 export { ReviewRepository } from '../../../src/review/review.repository';
+export { reviewReplyVersionOf } from '../../../src/review/review-reply-version';
 export {
   ONE_STAR_RUN_THRESHOLD,
   ONE_STAR_RUN_WINDOW_HOURS,

@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ReturnStatus } from '@prisma/client';
+import { IsExpectedUpdatedAt } from '../../../common/concurrency';
 
 /**
  * The operator's step on a return (TASK-340) — or, without a status, just the
@@ -64,4 +65,8 @@ export class ResolveReturnDto {
   })
   @IsBoolean({ message: 'restock must be true or false' })
   restock?: boolean;
+
+  /** TASK-2537: both the status step and a notes-only save are guarded by it. */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

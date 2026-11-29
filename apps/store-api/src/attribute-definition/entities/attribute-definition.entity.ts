@@ -64,6 +64,15 @@ export class AttributeDefinitionEntity {
   @ApiProperty({ description: 'Display sort order (lower = first)', example: 0 })
   sortOrder!: number;
 
+  @ApiProperty({
+    description:
+      'Last update timestamp — the version token of the admin edit form (TASK-2537): send it ' +
+      'back as `expectedUpdatedAt` to `PATCH /attribute-definitions/:id`; if the record changed since, the save is ' +
+      'refused with 409 STALE_WRITE.',
+    example: '2026-11-28T10:15:30.123Z',
+  })
+  updatedAt!: Date;
+
   /**
    * Create an AttributeDefinitionEntity from a Prisma AttributeDefinition model.
    * Normalizes the `options` JSON column into a string array.
@@ -78,6 +87,7 @@ export class AttributeDefinitionEntity {
     options: unknown;
     isFilterable: boolean;
     sortOrder: number;
+    updatedAt: Date;
   }): AttributeDefinitionEntity {
     const entity = new AttributeDefinitionEntity();
     entity.id = def.id;
@@ -91,6 +101,7 @@ export class AttributeDefinitionEntity {
       : [];
     entity.isFilterable = def.isFilterable;
     entity.sortOrder = def.sortOrder;
+    entity.updatedAt = def.updatedAt;
     return entity;
   }
 }

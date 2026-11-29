@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ContactMessage, ContactMessageStatus, Prisma } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { normalizeUaPhone, phoneDigits } from '../common/validators';
 import { CONTACT_MESSAGE_SORT_FIELDS } from './dto';
@@ -213,15 +214,28 @@ export class ContactRepository {
   }
 
   /**
-   * Apply a partial update (status and/or admin note) to a message.
+   * Apply a partial update (status and/or admin note) to a message — only if it still
+   * carries `expectedUpdatedAt`, the `updatedAt` the operator loaded (TASK-2537): through
+   * {@link guardedUpdate}, so of two operators the later save is refused with 409
+   * STALE_WRITE (404 for a message gone meanwhile). The echo is re-read in the same
+   * transaction, so it carries the version THIS write produced.
    */
-  update(id: string, data: UpdateContactMessageInput): Promise<ContactMessage> {
-    return this.prisma.contactMessage.update({
-      where: { id },
-      data: {
-        ...(data.status !== undefined && { status: data.status }),
-        ...(data.adminNote !== undefined && { adminNote: data.adminNote }),
-      },
+  update(
+    id: string,
+    data: UpdateContactMessageInput,
+    expectedUpdatedAt: string,
+  ): Promise<ContactMessage> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(
+        tx.contactMessage,
+        { id, expectedUpdatedAt },
+        {
+          ...(data.status !== undefined && { status: data.status }),
+          ...(data.adminNote !== undefined && { adminNote: data.adminNote }),
+        },
+        { notFound: () => new NotFoundException('Contact message not found') },
+      );
+      return tx.contactMessage.findUniqueOrThrow({ where: { id } });
     });
   }
 

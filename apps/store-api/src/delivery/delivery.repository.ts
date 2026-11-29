@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DeliverySetting } from '@prisma/client';
 import { PrismaService } from '../prisma';
+import { ensureSingleton, guardedUpdate, readSingleton } from '../common/concurrency';
 
 /**
  * Well-known fixed ID for the singleton delivery-settings row.
@@ -56,14 +57,29 @@ export class DeliveryRepository {
   }
 
   /**
-   * Upsert the singleton delivery-settings row. Creates it (with the well-known
-   * ID) on first write, updates it thereafter. Only provided fields are written.
+   * The admin form's read: the singleton, created bare (schema defaults — the same values
+   * the form showed for a never-written row) when it does not exist yet, so its
+   * `updatedAt` is always a real version to echo back (TASK-2537). The checkout's origin
+   * lookup keeps {@link findSettings}: a missing row there still means "fall back".
    */
-  upsertSettings(data: UpsertDeliverySettingInput): Promise<DeliverySetting> {
-    return this.prisma.deliverySetting.upsert({
-      where: { id: SINGLETON_ID },
-      create: { id: SINGLETON_ID, ...data },
-      update: { ...data },
+  findOrCreateSettings(): Promise<DeliverySetting> {
+    return readSingleton(this.prisma.deliverySetting, SINGLETON_ID);
+  }
+
+  /**
+   * Write the provided fields — only if the row still carries the `updatedAt` the form was
+   * loaded with (TASK-2537): of two admin tabs saving the settings, the later one gets 409
+   * STALE_WRITE instead of silently undoing the first. A missing row is created first, so
+   * a save from a form that never saw it is a 409, not a 404.
+   */
+  updateSettings(
+    data: UpsertDeliverySettingInput,
+    expectedUpdatedAt: Date,
+  ): Promise<DeliverySetting> {
+    return this.prisma.$transaction(async (tx) => {
+      await ensureSingleton(tx.deliverySetting, SINGLETON_ID);
+      await guardedUpdate(tx.deliverySetting, { id: SINGLETON_ID, expectedUpdatedAt }, data);
+      return tx.deliverySetting.findUniqueOrThrow({ where: { id: SINGLETON_ID } });
     });
   }
 }

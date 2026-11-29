@@ -2275,6 +2275,8 @@ export const dict = {
     toastUpdated: "Характеристику оновлено",
     toastRemoved: "Характеристику видалено",
     toastReordered: "Порядок оновлено",
+    toastReorderStale:
+      "Список характеристик щойно змінив інший співробітник — список оновлено, повторіть переміщення",
     toastError: "Не вдалося зберегти. Спробуйте ще раз.",
     errors: {
       keyRequired: "Вкажіть ключ",
@@ -2404,6 +2406,9 @@ export const dict = {
       `Копія промокоду ${code}: умови й період перенесено, код придумайте новий. Копія вимкнена — увімкніть її, коли перевірите період.`,
     statsUsed: "Використано",
     statsTimes: (n: number) => countLabel(n, ["раз", "рази", "разів"]),
+    // TASK-2537: «Увімкнути» from the list refused as stale (409 STALE_WRITE).
+    toastActivateStale:
+      "Знижку щойно змінив інший співробітник — список оновлено",
   },
 
   discountForm: {
@@ -3059,6 +3064,8 @@ export const dict = {
     deleteDescription:
       "Цю дію не можна скасувати. Якщо банер ще знадобиться — краще «Зняти з публікації».",
     deleteConfirmLabel: "Видалити банер",
+    // TASK-2537: «Перенести в» refused as stale (409 STALE_WRITE).
+    toastMoveStale: "Банер щойно змінив інший співробітник — список оновлено",
   },
 
   bannerForm: {
@@ -3693,6 +3700,9 @@ export const dict = {
       "Це зображення не підходить для логотипа. Оберіть SVG, PNG, WebP або JPG.",
     errorPickFailed:
       "Не вдалося встановити логотип з медіатеки. Спробуйте ще раз.",
+    // TASK-2517 — the asset was deleted (another tab) while it was being picked.
+    errorPickGone:
+      "Цього файлу вже немає в медіатеці — його щойно видалили. Оберіть інший або завантажте новий.",
   },
 
   // --- FAQ (TASK-242) ---------------------------------------------------------
@@ -3750,6 +3760,9 @@ export const dict = {
       `«${question}» зникне зі сторінки /info. Цю дію не можна скасувати — якщо запитання ще знадобиться, краще «Приховати».`,
     deleteAction: "Видалити запитання",
     notFound: "Запитання не знайдено — можливо, його вже видалили.",
+    // TASK-2537: «Показати» / «Приховати» refused as stale (409 STALE_WRITE).
+    toastStatusStale:
+      "Запитання щойно змінив інший співробітник — список оновлено",
   },
 
   faqForm: {
@@ -4508,6 +4521,9 @@ export const dict = {
     sourceForm: "форма на сайті",
     noteHidden: "клієнт не бачить",
     noteHint: "Бачить лише команда. Клієнту не надсилається.",
+    // TASK-2537: a status change from the list refused as stale (409).
+    rowStatusStale:
+      "Звернення щойно змінив інший співробітник — список оновлено",
   },
 
   orderStatus: {
@@ -7585,8 +7601,10 @@ export const dict = {
         `Категорію „${name}“ не можна зробити батьківською для самої себе. Переміщення скасовано.`,
       CATEGORY_DUPLICATE_ID: (name: string) =>
         `Помилка запиту: категорія „${name}“ вказана двічі. Переміщення скасовано.`,
-      CATEGORY_NOT_FOUND: (name: string) =>
-        `Категорію „${name}“ або її нову батьківську категорію не знайдено — можливо, її щойно видалив інший адміністратор. Список оновлено.`,
+      // TASK-2607: the missing category is whichever one another tab removed —
+      // the dragged row, its new parent or a sibling — so no name is guessed.
+      CATEGORY_NOT_FOUND:
+        "Однієї з категорій, яких стосується переміщення, більше немає — можливо, її щойно видалив інший адміністратор. Дерево оновлено — повторіть переміщення.",
       CATEGORY_TREE_STALE:
         "Дерево категорій змінив інший адміністратор. Список оновлено — повторіть переміщення.",
     },
@@ -7657,8 +7675,10 @@ export const dict = {
     rejected: {
       REORDER_DUPLICATE_ID: (name: string) =>
         `Помилка запиту: рядок „${name}“ вказано двічі. Переміщення скасовано.`,
-      REORDER_NOT_FOUND: (name: string) =>
-        `Рядка „${name}“ більше немає у списку — можливо, його щойно видалив інший адміністратор. Список оновлено.`,
+      // TASK-2607: the missing row is whichever one another tab removed, not
+      // necessarily the dragged one — so the message names no row.
+      REORDER_NOT_FOUND:
+        "Одного з рядків більше немає у списку — можливо, його щойно видалив інший адміністратор. Список оновлено — повторіть переміщення.",
       REORDER_STALE:
         "Список змінив інший адміністратор. Список оновлено — повторіть переміщення.",
     },
@@ -7807,6 +7827,9 @@ export const dict = {
       changed > 0
         ? `синоніми (${countLabel(changed, ["група", "групи", "груп"])})`
         : "синоніми",
+    // TASK-2537: the list is saved whole, so «keep mine» is not a merge.
+    staleKeepMineHint:
+      "«Залишити мої зміни» збереже ваш список цілком — замість списку колеги, без злиття груп.",
   },
 
   // --- Канон примітивів (хвиля 198) -------------------------------------------
@@ -7843,6 +7866,21 @@ export const dict = {
     treeNestInto: (name: string) => `Вкласти в «${name}»`,
     treePlaceBefore: (name: string) => `Поставити перед «${name}»`,
     treePlaceAfter: (name: string) => `Поставити після «${name}»`,
+    // StaleWritePanel — a save refused as stale (409 STALE_WRITE, TASK-2537).
+    staleWriteTitle: "Запис змінився",
+    staleWriteBody:
+      "Цей запис змінив інший співробітник, поки ви редагували. Ваші зміни не збережено.",
+    staleWriteReload: "Перечитати",
+    staleWriteReloadHint:
+      "«Перечитати» покаже збережену версію, ваші правки буде відкинуто.",
+    staleWriteKeepMine: "Залишити мої зміни",
+    staleWriteFetchFailed:
+      "Не вдалося завантажити свіжу версію — спробуйте ще раз",
+    // Unsaved-changes guard — leaving a dirty form (TASK-2538).
+    unsavedLeaveTitle: "Вийти без збереження?",
+    unsavedLeaveBody: "Зміни на цій сторінці не збережено.",
+    unsavedLeaveConfirm: "Вийти",
+    unsavedLeaveStay: "Залишитися",
   },
 
   // Спільний редактор тексту (`shared/ui/rich-text-editor`) — картинки в тексті
@@ -8394,6 +8432,8 @@ export const dict = {
     // TASK-1979: the point's map link in the list.
     mapLink: "Відкрити на карті ↗",
     mapLinkAria: (name: string) => `Відкрити «${name}» на карті (нова вкладка)`,
+    // TASK-2537: «Увімкнути» / «Вимкнути» refused as stale (409 STALE_WRITE).
+    toastStatusStale: "Точку щойно змінив інший співробітник — список оновлено",
   },
 
   // Діалог точки самовивозу (TASK-645; макет ДН-1.4 / ДН-1.5).
@@ -8630,6 +8670,8 @@ export const dict = {
     submit: "Додати на головну",
     toastAdded: (title: string) => `«${title}» тепер на головній`,
     toastFailed: "Не вдалося додати карусель на головну",
+    // TASK-1906: the tab append refused as stale (409 STALE_WRITE).
+    staleBlock: "Блок щойно змінили — вкладки оновлено, спробуйте ще раз.",
   },
 
   // --- Перегляд без права редагувати (plan 186, TASK-667, ReadOnlyTemplate РО-1…РО-5)

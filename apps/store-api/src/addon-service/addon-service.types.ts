@@ -61,6 +61,15 @@ export interface CategoryTemplateRow {
 }
 
 /**
+ * A category's OWN template as the admin category page reads and saves it: the service
+ * ids plus the version the next save echoes back as `expectedVersion` (TASK-2537).
+ */
+export interface CategoryTemplateIds {
+  addonServiceIds: string[];
+  templateVersion: string;
+}
+
+/**
  * An `AddonServiceDelta` row with its joined catalog service.
  */
 export interface ProductDeltaRow {

@@ -146,6 +146,10 @@ describe('RBAC guards (e2e)', () => {
       count: jest.fn().mockResolvedValue(0),
     },
     userPermission: { groupBy: jest.fn().mockResolvedValue([]) },
+    // TASK-2537: a product save echoes its section tokens, read through the real
+    // spec / compat repositories.
+    productAttributeValue: { findMany: jest.fn().mockResolvedValue([]) },
+    productDeviceCompat: { findMany: jest.fn().mockResolvedValue([]) },
     refreshToken: {
       findUnique: jest.fn(),
       create: jest.fn(),
@@ -276,7 +280,7 @@ describe('RBAC guards (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/products/prod-rbac-1')
         .set('Authorization', deputyAuth())
-        .send({ price: 19.99 })
+        .send({ price: 19.99, expectedUpdatedAt: '2026-01-01T00:00:00.000Z' })
         .expect(200);
     });
 
@@ -321,7 +325,7 @@ describe('RBAC guards (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/products/prod-rbac-1')
         .set('Authorization', managerAuth())
-        .send({ price: 19.99 })
+        .send({ price: 19.99, expectedUpdatedAt: '2026-01-01T00:00:00.000Z' })
         .expect(200);
 
       expect(productServiceMock.update).toHaveBeenCalledTimes(1);
@@ -429,7 +433,7 @@ describe('RBAC guards (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/products/prod-rbac-1')
         .set('Authorization', managerAuth())
-        .send({ price: 19.99 })
+        .send({ price: 19.99, expectedUpdatedAt: '2026-01-01T00:00:00.000Z' })
         .expect(200);
 
       // The row disappears. The manager's access token is untouched and still
@@ -447,7 +451,7 @@ describe('RBAC guards (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/products/prod-rbac-1')
         .set('Authorization', managerAuth())
-        .send({ price: 24.99 })
+        .send({ price: 24.99, expectedUpdatedAt: '2026-01-01T00:00:00.000Z' })
         .expect(403);
 
       expect(productServiceMock.update).not.toHaveBeenCalled();

@@ -22,9 +22,10 @@ import {
   type ReorderPickupPointsDto,
 } from "@/entities/delivery";
 import {
+  flatReorderPayload,
   flatReorderStrings,
+  freshListRead,
   isFlatReorderConflict,
-  orderedIdsIfChanged,
   type ReorderLifecycleApi,
 } from "@/shared/lib/list-reorder";
 import type { TreeItem } from "@/shared/lib/sortable-tree";
@@ -59,11 +60,10 @@ export function usePickupPointReorder({
   const reorder = useReorderPickupPoints();
   const { mutate: rawMutate } = reorder;
 
+  // TASK-2606: the full new order plus the order it was made from.
   const toPayload = useCallback(
-    (from: TreeItem[], to: TreeItem[]): ReorderPickupPointsDto | null => {
-      const orderedIds = orderedIdsIfChanged(from, to);
-      return orderedIds === null ? null : { orderedIds };
-    },
+    (from: TreeItem[], to: TreeItem[]): ReorderPickupPointsDto | null =>
+      flatReorderPayload(from, to),
     [],
   );
 
@@ -85,7 +85,7 @@ export function usePickupPointReorder({
   const refetch = useCallback(
     () =>
       queryClient
-        .fetchQuery(getListAdminPickupPointsQueryOptions())
+        .fetchQuery(freshListRead(getListAdminPickupPointsQueryOptions()))
         .then((fresh: AdminPickupPointListResponse) =>
           pickupPointsToItems(fresh?.data ?? []),
         ),

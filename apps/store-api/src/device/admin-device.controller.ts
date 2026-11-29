@@ -162,12 +162,16 @@ export class AdminDeviceController {
     description: 'The refreshed admin device-brand list',
     type: AdminDeviceBrandListResponse,
   })
-  @ApiResponse({ status: 400, description: 'Validation error, or REORDER_DUPLICATE_ID' })
+  @ApiResponse({
+    status: 400,
+    description: 'Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   @ApiResponse({ status: 404, description: 'REORDER_NOT_FOUND — an unknown device brand id' })
   @ApiResponse({
     status: 409,
-    description: 'REORDER_STALE — another admin changed the list first',
+    description:
+      'REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry',
   })
   async reorderBrands(
     @Body() dto: ReorderDeviceBrandsDto,
@@ -207,12 +211,25 @@ export class AdminDeviceController {
     description: 'Device brand updated',
     type: DeviceBrandResponseEnvelope,
   })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Device brand not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the device brand’s `updatedAt`: a ' +
+      'colleague saved, toggled or reordered it since the form loaded; nothing was written, ' +
+      'reload and retry (TASK-2537). Also DEVICE_BRAND_SLUG_CONFLICT when the slug is taken',
+  })
   async updateBrand(
     @Param('id') id: string,
     @Body() dto: UpdateDeviceBrandDto,
   ): Promise<DeviceBrandResponseEnvelope> {
-    return { data: await this.deviceService.updateBrand(id, dto) };
+    const { expectedUpdatedAt, ...input } = dto;
+    return { data: await this.deviceService.updateBrand(id, input, expectedUpdatedAt) };
   }
 
   @Patch('brands/:id/activate')
@@ -287,12 +304,26 @@ export class AdminDeviceController {
     description: 'Device model updated',
     type: DeviceModelResponseEnvelope,
   })
-  @ApiResponse({ status: 404, description: 'Device model not found' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
+  @ApiResponse({ status: 404, description: 'Device model (or the new device brand) not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the device model’s `updatedAt`: a ' +
+      'colleague saved or toggled it since the form loaded; nothing was written (no slug ' +
+      'redirect either), reload and retry (TASK-2537). Also DEVICE_MODEL_SLUG_CONFLICT when ' +
+      'the slug is taken',
+  })
   async updateModel(
     @Param('id') id: string,
     @Body() dto: UpdateDeviceModelDto,
   ): Promise<DeviceModelResponseEnvelope> {
-    return { data: await this.deviceService.updateModel(id, dto) };
+    const { expectedUpdatedAt, ...input } = dto;
+    return { data: await this.deviceService.updateModel(id, input, expectedUpdatedAt) };
   }
 
   @Patch('models/:id/activate')

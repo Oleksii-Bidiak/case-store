@@ -150,6 +150,7 @@ describe("CategoryForm — parent persistence (TASK-149)", () => {
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ name: "New Category", parentId: UUID_A }),
       expect.anything(),
+      expect.anything(),
     );
   });
 
@@ -216,6 +217,7 @@ describe("CategoryForm — parent persistence (TASK-149)", () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ parentId: UUID_B }),
+      expect.anything(),
       expect.anything(),
     );
   });
@@ -303,6 +305,7 @@ describe("CategoryForm — parent survives late-loading options (TASK-201)", () 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ parentId: UUID_A }),
       expect.anything(),
+      expect.anything(),
     );
   });
 
@@ -329,6 +332,7 @@ describe("CategoryForm — parent survives late-loading options (TASK-201)", () 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ parentId: UUID_B }),
       expect.anything(),
+      expect.anything(),
     );
   });
 
@@ -354,6 +358,7 @@ describe("CategoryForm — parent survives late-loading options (TASK-201)", () 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ parentId: "" }),
+      expect.anything(),
       expect.anything(),
     );
   });
@@ -578,6 +583,7 @@ describe("CategoryForm — SEO meta fields (TASK-236)", () => {
         metaTitle: "Best Cases",
         metaDescription: "Shop the best cases",
       }),
+      expect.anything(),
       expect.anything(),
     );
   });

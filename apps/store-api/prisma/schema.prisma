@@ -1940,6 +1940,10 @@ model DeviceBrand {
 
   models DeviceModel[]
 
+  /// Version token of the admin edit form (TASK-2537): a save carries the value it loaded as
+  /// `expectedUpdatedAt` and is refused with 409 STALE_WRITE once it moved on.
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
   @@map("device_brands")
 }
 
@@ -1979,6 +1983,10 @@ model DeviceModel {
   compat      ProductDeviceCompat[]
   /// Accounts that saved this model to «Мої пристрої» (TASK-1959).
   userDevices UserDevice[]
+
+  /// Version token of the admin edit form (TASK-2537): a save carries the value it loaded as
+  /// `expectedUpdatedAt` and is refused with 409 STALE_WRITE once it moved on.
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@index([deviceBrandId])
   @@map("device_models")
@@ -2070,6 +2078,10 @@ model AttributeDefinition {
   sortOrder    Int           @default(0) @map("sort_order")
 
   values ProductAttributeValue[]
+
+  /// Version token of the admin edit form (TASK-2537): a save carries the value it loaded as
+  /// `expectedUpdatedAt` and is refused with 409 STALE_WRITE once it moved on.
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@unique([categoryId, key])
   @@index([categoryId, sortOrder])

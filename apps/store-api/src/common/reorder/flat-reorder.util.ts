@@ -2,11 +2,11 @@ import { Prisma } from '@prisma/client';
 import { ReorderDuplicateIdError, ReorderNotFoundError, ReorderStaleError } from './reorder.errors';
 import {
   SiblingSnapshotRow,
-  SortableDelegate,
   acquireAdvisoryLocks,
   lockKey,
   writeSiblingOrder,
 } from './sibling-order.util';
+import type { SortableTable } from './sort-order-sql.util';
 
 /**
  * The FLAT (single-bucket, reparent-free) reorder recipe (TASK-295).
@@ -59,7 +59,8 @@ export interface ReorderTransactionClient {
  * silently overwrites the first tab's saved order. When given, it is compared right after
  * check 1: a snapshot that is not exactly `expectedIds`, in that order, is STALE — so a row
  * removed since the load is a 409 the client reloads from, not a NOT_FOUND. Without it the
- * three checks above are the whole contract (every list but the home blocks, for now).
+ * three checks above are the whole contract — no list on {@link reorderBucket} relies on that
+ * since TASK-2606 (it requires the loaded order).
  */
 export function assertFlatReorder(
   snapshotIds: readonly string[],
@@ -109,11 +110,12 @@ export interface ReorderBucketParams<T> {
   /** The COMPLETE, FINAL ordering of the bucket. The array index becomes `sortOrder`. */
   orderedIds: readonly string[];
   /**
-   * The order the client loaded (TASK-2547) — see {@link assertFlatReorder}. When given, the
+   * The order the client loaded (TASK-2547; REQUIRED since TASK-2606, so a new list cannot
+   * forget it) — see {@link assertFlatReorder}. The
    * `snapshot` MUST be read in the same order the list endpoint returns, or every request
    * would be stale.
    */
-  expectedIds?: readonly string[];
+  expectedIds: readonly string[];
   /** Extra WHERE guard on every write, so a foreign id can never be stolen into this bucket. */
   scope?: Record<string, unknown>;
   /**
@@ -127,8 +129,11 @@ export interface ReorderBucketParams<T> {
    * `resolveSiblingOrderWrites`.
    */
   snapshot: (tx: ReorderTx) => Promise<SiblingSnapshotRow[]>;
-  /** The Prisma model delegate to write through, bound to this transaction. */
-  delegate: (tx: ReorderTx) => SortableDelegate;
+  /**
+   * The list's table (TASK-2667) — the writes are raw SQL that never moves `updatedAt`,
+   * whitelisted in `SORTABLE_TABLES`.
+   */
+  table: SortableTable;
   /** The refreshed list to return, re-read INSIDE the same transaction as the write. */
   result: (tx: ReorderTx) => Promise<T>;
 }
@@ -161,7 +166,7 @@ export function reorderBucket<T>(
       // The snapshot is handed to the writer so it can drop the no-op rows (TASK-429). It
       // is authoritative here — read under the lock, inside this transaction — so a row it
       // shows already at its target index cannot have been moved by anyone else meanwhile.
-      await writeSiblingOrder(params.delegate(tx), params.orderedIds, params.scope, snapshot);
+      await writeSiblingOrder(tx, params.table, params.orderedIds, params.scope, snapshot);
 
       return params.result(tx);
     },

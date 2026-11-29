@@ -105,7 +105,15 @@ export class ReorderTreeDto {
   groups!: ReorderGroupDto[];
 }
 
-/** A flat (single-bucket, no reparenting) reorder — banners, blog-categories, brands. */
+/**
+ * A flat (single-bucket, no reparenting) reorder — every list on `reorderBucket`.
+ *
+ * `expectedIds` (REQUIRED — TASK-2547 for the home blocks, TASK-2606 for the rest) is the
+ * order the tab LOADED, before the drag. Membership alone cannot see a second tab that only
+ * permuted the same rows; with the loaded order the server refuses it (409 REORDER_STALE)
+ * instead of silently overwriting the first tab's order, and a row removed meanwhile is a
+ * 409 the panel reloads from, not a 404.
+ */
 export class ReorderFlatDto {
   @ApiProperty({
     description: 'The complete, final ordering of the list. The index becomes `sortOrder`.',
@@ -115,4 +123,16 @@ export class ReorderFlatDto {
   @ArrayMaxSize(MAX_REORDER_IDS)
   @IsUUID('loose', { each: true })
   orderedIds!: string[];
+
+  @ApiProperty({
+    description:
+      'The order this tab loaded, before the drag (every id of the list, in order). If the ' +
+      'saved order differs — another tab reordered, added or removed an item — the request ' +
+      'is refused with 409 REORDER_STALE and nothing changes. Missing → 400.',
+    type: [String],
+  })
+  @IsArray()
+  @ArrayMaxSize(MAX_REORDER_IDS)
+  @IsUUID('loose', { each: true })
+  expectedIds!: string[];
 }

@@ -1,5 +1,6 @@
 import { IsArray, IsUUID, ArrayUnique } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsExpectedVersion } from '../../common/concurrency';
 
 /**
  * Body for replacing a product's (or a whole group's) device-compatibility set
@@ -16,4 +17,13 @@ export class SetDeviceCompatDto {
   @ArrayUnique({ message: 'deviceModelIds must not contain duplicates' })
   @IsUUID('loose', { each: true, message: 'Each device model id must be a valid UUID' })
   deviceModelIds!: string[];
+
+  /**
+   * TASK-2537: the token the page loaded — the product's `deviceCompatVersion` for
+   * `PUT /products/:id/device-compat`, its `groupDeviceCompatVersion` for
+   * `PUT /products/group/:groupId/device-compat`. A set changed since is refused
+   * with 409 STALE_WRITE instead of being silently overwritten.
+   */
+  @IsExpectedVersion()
+  expectedVersion!: string;
 }

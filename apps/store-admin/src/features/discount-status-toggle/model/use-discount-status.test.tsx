@@ -7,7 +7,10 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
-import type { DiscountEntity } from "@/entities/discount";
+import {
+  getAdminListDiscountsQueryKey,
+  type DiscountEntity,
+} from "@/entities/discount";
 import { useDiscountStatus } from "./use-discount-status";
 
 const d = dict.discounts;
@@ -147,11 +150,42 @@ describe("useDiscountStatus — «Увімкнути»", () => {
     await userEvent.click(screen.getByRole("button", { name: "on" }));
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    // TASK-2537: the row's version rides along, so a colleague's edit is a 409.
     await waitFor(() =>
-      expect(calls).toEqual([{ method: "PATCH", body: { isActive: true } }]),
+      expect(calls).toEqual([
+        {
+          method: "PATCH",
+          body: { isActive: true, expectedUpdatedAt: DISCOUNT.updatedAt },
+        },
+      ]),
     );
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith(d.toastActivated),
     );
+  });
+
+  it("re-reads the list and says a colleague changed the code on a stale 409 (TASK-2537)", async () => {
+    server.use(
+      http.patch("*/api/admin/discounts/d-1", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    const { queryClient } = renderWithProviders(
+      <Harness discount={{ ...DISCOUNT, isActive: false }} />,
+    );
+    const invalidate = jest.spyOn(queryClient, "invalidateQueries");
+
+    await userEvent.click(screen.getByRole("button", { name: "on" }));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(d.toastActivateStale),
+    );
+    expect(toastError).not.toHaveBeenCalledWith(d.toastActivateFailed);
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: getAdminListDiscountsQueryKey(),
+    });
   });
 });

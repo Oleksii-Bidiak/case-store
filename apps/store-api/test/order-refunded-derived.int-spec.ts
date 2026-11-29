@@ -196,9 +196,16 @@ describe('Order REFUNDED derived from the money ledger (integration, R2 A4)', ()
       items: indexes.map((index) => ({ orderItemId: lineIds[index], quantity: 1 })),
     });
     await returns.decideReturn(opened.id, operatorId, { decision: ReturnDecision.REFUND });
-    await returns.resolveReturn(opened.id, { status: ReturnStatus.RECEIVED });
+    await returns.resolveReturn(opened.id, {
+      status: ReturnStatus.RECEIVED,
+      expectedUpdatedAt: await versionOf(opened.id),
+    });
     return opened.id;
   };
+
+  /** The version an operator reads off the card before saving (TASK-2537). */
+  const versionOf = async (id: string) =>
+    (await prisma.return.findUniqueOrThrow({ where: { id } })).updatedAt.toISOString();
 
   const payOut = async (amountKop: number, returnId?: string) =>
     money.recordPayout(orderId, operator, {
@@ -268,7 +275,11 @@ describe('Order REFUNDED derived from the money ledger (integration, R2 A4)', ()
       items: [{ orderItemId: lineIds[2], quantity: 1 }],
     });
     await returns.decideReturn(opened.id, operatorId, { decision: ReturnDecision.REFUND });
-    await returns.reduceReturnCredit(opened.id, operatorId, { creditKop: 0, reason: 'брак' });
+    await returns.reduceReturnCredit(opened.id, operatorId, {
+      creditKop: 0,
+      reason: 'брак',
+      expectedUpdatedAt: await versionOf(opened.id),
+    });
 
     expect((await orderRow()).status).toBe(OrderStatus.DELIVERED);
     expect(await statusRows()).toEqual([]);
@@ -283,11 +294,16 @@ describe('Order REFUNDED derived from the money ledger (integration, R2 A4)', ()
     const computed = (await prisma.return.findUniqueOrThrow({ where: { id: second } })).creditKop!;
 
     // The charger came back incomplete: nothing is owed for it — everything is back.
-    await returns.reduceReturnCredit(second, operatorId, { creditKop: 0, reason: 'неповний' });
+    await returns.reduceReturnCredit(second, operatorId, {
+      expectedUpdatedAt: await versionOf(second),
+      creditKop: 0,
+      reason: 'неповний',
+    });
     expect((await orderRow()).status).toBe(OrderStatus.REFUNDED);
 
     // A mistake: it was complete after all.
     await returns.reduceReturnCredit(second, operatorId, {
+      expectedUpdatedAt: await versionOf(second),
       creditKop: computed,
       reason: 'комплект повний',
     });

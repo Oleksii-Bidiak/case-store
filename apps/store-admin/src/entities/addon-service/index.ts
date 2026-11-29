@@ -34,6 +34,13 @@ export {
   getAddonServiceControllerGetProductDeltasQueryKey,
 } from "@/shared/api";
 
+// TASK-2537: a service / a category's template past the cache, for a save
+// refused as stale.
+export {
+  fetchFreshAddonService,
+  fetchFreshCategoryTemplate,
+} from "./lib/fetch-fresh-addon-service";
+
 export type {
   AddonServiceEntity,
   ResolvedAddonEntity,
@@ -44,6 +51,7 @@ export type {
   UpdateAddonServiceDto,
   UpdateAddonServiceStatusDto,
   SetCategoryTemplateDto,
+  CategoryTemplateIds,
   SetProductDeltaDto,
   SetProductDeltaDtoType,
   AddonServiceControllerAdminFindAllParams,

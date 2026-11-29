@@ -19,6 +19,9 @@ export {
 // the row badge and the form's picker all enumerate it.
 export { PageEntityKind } from "@/shared/api";
 
+// TASK-2537: the page past the cache after a stale save.
+export { fetchFreshPage } from "./lib/fetch-fresh-page";
+
 export type {
   PageEntity,
   CreatePageDto,

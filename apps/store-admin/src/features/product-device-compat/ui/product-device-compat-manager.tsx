@@ -16,10 +16,15 @@ import {
   useProductControllerUpdateDeviceCompat,
   useProductControllerUpdateGroupDeviceCompat,
 } from "@/entities/device";
-import { getProductControllerFindByIdQueryKey } from "@/entities/product";
+import {
+  fetchFreshProduct,
+  getProductControllerFindByIdQueryKey,
+  type ProductEntity,
+} from "@/entities/product";
 import { DeviceSeriesPicker } from "@/features/device-series-picker";
 import type { SectionSaveController } from "@/shared/lib/section-save";
-import { Button, InfoHint } from "@/shared/ui";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
+import { Button, InfoHint, StaleWritePanel } from "@/shared/ui";
 import { dict } from "@/shared/config";
 
 const c = dict.productCompat;
@@ -35,6 +40,17 @@ interface ProductDeviceCompatManagerProps {
   groupId?: string | null;
   /** Device model ids the product is currently compatible with. */
   initialModelIds?: string[];
+  /**
+   * TASK-2537 — the product's `deviceCompatVersion` as loaded: this section's
+   * own lock token for its save (`expectedVersion`). The product's fields and
+   * specs carry tokens of their own.
+   */
+  version?: string;
+  /**
+   * TASK-2537 — the product's `groupDeviceCompatVersion`: the token of
+   * «Застосувати до всіх позицій групи». Null without a group.
+   */
+  groupVersion?: string | null;
   /** STAGED mode: the full next selection, after every tick/untick. */
   onStage?: (deviceModelIds: string[]) => void;
   /**
@@ -60,6 +76,38 @@ function sameSet(a: ReadonlySet<string>, b: readonly string[]): boolean {
   return a.size === b.length && b.every((id) => a.has(id));
 }
 
+const compatIdsOf = (product: ProductEntity): string[] =>
+  (product.compatibleDeviceModels ?? []).map((model) => model.id);
+
+/**
+ * forms.md Rule 2a for this section (TASK-2537): when the saved set moves (a
+ * refetch, «Залишити мої зміни»), every model the operator has not ticked or
+ * unticked follows the server; their own picks stay. Otherwise «Залишити мої
+ * зміни» would write the whole set back and undo a colleague's tick on a
+ * model this operator never touched.
+ */
+function followSaved(
+  draft: Set<string>,
+  before: readonly string[],
+  after: readonly string[],
+): Set<string> {
+  const was = new Set(before);
+  const now = new Set(after);
+  const next = new Set(draft);
+  let changed = false;
+  for (const id of new Set([...before, ...after])) {
+    if (draft.has(id) !== was.has(id)) continue;
+    if (draft.has(id) === now.has(id)) continue;
+    changed = true;
+    if (now.has(id)) next.add(id);
+    else next.delete(id);
+  }
+  return changed ? next : draft;
+}
+
+/** Content key of a set of ids — the parent hands a fresh array every render. */
+const idsKey = (ids: readonly string[]) => [...ids].sort().join(",");
+
 /**
  * ProductDeviceCompatManager — the admin «Сумісні пристрої» control (TASK-190).
  * Bound to the product's compat set via the dedicated
@@ -75,8 +123,10 @@ function sameSet(a: ReadonlySet<string>, b: readonly string[]): boolean {
  * section stays one block of the product form (stacked, not the mockup's two
  * columns: the form already has its own aside), under the page's one «Зберегти».
  *
- * `selected` seeds once from `initialModelIds` at mount — the parent only renders
- * this component after the product has loaded (docs/conventions/forms.md).
+ * `selected` seeds from `initialModelIds` at mount — the parent only renders
+ * this component after the product has loaded (docs/conventions/forms.md) —
+ * and then follows the saved set in the models the operator left alone
+ * (`followSaved`, TASK-2537).
  *
  * STAGED MODE (TASK-442). Without a `productId` the save and the group action
  * drop away and every tick is reported to the parent instead.
@@ -85,6 +135,8 @@ export function ProductDeviceCompatManager({
   productId,
   groupId = null,
   initialModelIds = NO_MODEL_IDS,
+  version,
+  groupVersion = null,
   onStage,
   controllerRef,
   onDirtyChange,
@@ -93,6 +145,20 @@ export function ProductDeviceCompatManager({
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(initialModelIds),
   );
+
+  // Rule 2a (see `followSaved`), render-time — forms.md Rule 1a. Edit mode
+  // only: the staged picker has no saved set to follow.
+  const initialKey = idsKey(initialModelIds);
+  const [synced, setSynced] = useState({
+    key: initialKey,
+    ids: initialModelIds,
+  });
+  if (synced.key !== initialKey) {
+    setSynced({ key: initialKey, ids: initialModelIds });
+    if (productId) {
+      setSelected((draft) => followSaved(draft, synced.ids, initialModelIds));
+    }
+  }
 
   const { data: brandsData } = useDeviceControllerFindBrands();
   const { data: modelsData, isLoading } = useDeviceControllerFindModels({
@@ -126,6 +192,34 @@ export function ProductDeviceCompatManager({
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
 
+  // TASK-2537: two tokens, one draft. The section's own save is judged by this
+  // position's set; «Застосувати до всіх позицій групи» by the WHOLE group's.
+  // A refusal of either shows its panel HERE, over the picks it is about —
+  // not in the page's bar, which speaks for the product's fields.
+  const fetchFresh = async (pick: (fresh: ProductEntity) => string) => {
+    if (!productId) throw new Error("A staged picker has no saved set");
+    const fresh = await fetchFreshProduct(queryClient, productId);
+    return { version: pick(fresh), values: compatIdsOf(fresh) };
+  };
+  const resetTo = (fresh: { values?: string[] }) =>
+    setSelected(new Set(fresh.values ?? []));
+  const stale = useStaleWriteGuard<string[]>({
+    isDirty,
+    current: version ?? "",
+    fetchFresh: () => fetchFresh((fresh) => fresh.deviceCompatVersion ?? ""),
+    resetTo,
+  });
+  const groupStale = useStaleWriteGuard<string[]>({
+    isDirty,
+    current: groupVersion ?? "",
+    fetchFresh: () =>
+      fetchFresh((fresh) => fresh.groupDeviceCompatVersion ?? ""),
+    resetTo,
+  });
+  const panel = stale.panel ?? groupStale.panel;
+  const { token, onSaveError, rebaseAfterSave } = stale;
+  const rebaseGroup = groupStale.rebaseAfterSave;
+
   // Read at CALL time by the page's save chain — hence refs, refreshed after
   // every render.
   const saveRef = useRef<() => Promise<void>>(async () => {});
@@ -134,7 +228,21 @@ export function ProductDeviceCompatManager({
   useEffect(() => {
     saveRef.current = async () => {
       if (!productId) return;
-      await mutateAsync({ id: productId, data: { deviceModelIds } });
+      let response;
+      try {
+        response = await mutateAsync({
+          id: productId,
+          data: { deviceModelIds, expectedVersion: token },
+        });
+      } catch (error) {
+        // Stale: the panel in this section; the page's chain still stops.
+        onSaveError(error);
+        throw error;
+      }
+      // Hold the new versions until the refetch marks the section clean. A
+      // position's own set is part of its group's version, so both move.
+      rebaseAfterSave(response.data.deviceCompatVersion);
+      rebaseGroup(response.data.groupDeviceCompatVersion ?? undefined);
       await queryClient.invalidateQueries({
         queryKey: getProductControllerFindByIdQueryKey(productId),
       });
@@ -153,13 +261,18 @@ export function ProductDeviceCompatManager({
   const handleSave = () => {
     if (!productId) return;
     update.mutate(
-      { id: productId, data: { deviceModelIds } },
+      { id: productId, data: { deviceModelIds, expectedVersion: token } },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          rebaseAfterSave(response.data.deviceCompatVersion);
+          rebaseGroup(response.data.groupDeviceCompatVersion ?? undefined);
           void invalidate();
           toast.success(c.toastSaved);
         },
-        onError: () => toast.error(c.toastSaveFailed),
+        onError: (error) => {
+          if (onSaveError(error)) return;
+          toast.error(c.toastSaveFailed);
+        },
       },
     );
   };
@@ -167,22 +280,36 @@ export function ProductDeviceCompatManager({
   const handleApplyToGroup = () => {
     if (!groupId) return;
     updateGroup.mutate(
-      { groupId, data: { deviceModelIds } },
+      {
+        groupId,
+        data: { deviceModelIds, expectedVersion: groupStale.token },
+      },
       {
         onSuccess: (response) => {
+          // This position now holds the applied set too.
+          rebaseAfterSave(response.data.deviceCompatVersion);
+          rebaseGroup(response.data.groupDeviceCompatVersion);
           void invalidate();
           toast.success(c.toastGroupApplied(response.data.updatedCount));
         },
-        onError: () => toast.error(c.toastGroupFailed),
+        onError: (error) => {
+          if (groupStale.onSaveError(error)) return;
+          toast.error(c.toastGroupFailed);
+        },
       },
     );
   };
 
-  const pending = update.isPending || updateGroup.isPending;
+  const blocked =
+    update.isPending ||
+    updateGroup.isPending ||
+    stale.conflict ||
+    groupStale.conflict;
   const ready = !isLoading && models.length > 0;
 
   return (
     <div className="flex flex-col gap-4">
+      {panel ? <StaleWritePanel {...panel} /> : null}
       <DeviceSeriesPicker
         models={models}
         brands={brands}
@@ -196,7 +323,7 @@ export function ProductDeviceCompatManager({
       {!ready ? null : productId ? (
         <div className="flex flex-wrap items-center gap-3">
           {controllerRef ? null : (
-            <Button type="button" onClick={handleSave} disabled={pending}>
+            <Button type="button" onClick={handleSave} disabled={blocked}>
               {update.isPending ? dict.common.saving : c.save}
             </Button>
           )}
@@ -208,7 +335,7 @@ export function ProductDeviceCompatManager({
                 type="button"
                 variant="outline"
                 onClick={handleApplyToGroup}
-                disabled={pending}
+                disabled={blocked}
               >
                 {c.applyToGroup}
               </Button>

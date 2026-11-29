@@ -327,11 +327,19 @@ describe("AdminCarouselTable — row «⋯» (publish toggle, duplicate, delete)
               },
             },
           ],
+          meta: { version: "1".repeat(64) },
         }),
+      ),
+      // TASK-2537: the copy's (empty) list version, read before writing it.
+      http.get("*/api/admin/carousels/copy-1/items", () =>
+        HttpResponse.json({ data: [], meta: { version: "0".repeat(64) } }),
       ),
       http.put("*/api/admin/carousels/:id/items", async ({ request }) => {
         itemWrites.push({ url: request.url, body: await request.json() });
-        return HttpResponse.json({ data: [] });
+        return HttpResponse.json({
+          data: [],
+          meta: { version: "2".repeat(64) },
+        });
       }),
     );
     await renderGrids();
@@ -351,6 +359,7 @@ describe("AdminCarouselTable — row «⋯» (publish toggle, duplicate, delete)
     expect(itemWrites[0].url).toContain("/api/admin/carousels/copy-1/items");
     expect(itemWrites[0].body).toEqual({
       items: [{ productId: "p1", sortOrder: 0 }],
+      expectedVersion: "0".repeat(64),
     });
   });
 
@@ -448,7 +457,10 @@ describe("AdminCarouselTable — keyboard reorder", () => {
 
     await waitFor(() => expect(bodies).toHaveLength(1));
     // One list: the payload names EVERY carousel, and carries no placement.
-    expect(bodies[0]).toEqual({ orderedIds: [TAB, R2, R1] });
+    expect(bodies[0]).toEqual({
+      orderedIds: [TAB, R2, R1],
+      expectedIds: ALL,
+    });
   });
 
   it("resyncs the list from the PATCH RESPONSE alone — no refetch", async () => {
@@ -475,7 +487,10 @@ describe("AdminCarouselTable — keyboard reorder", () => {
     fireEvent.click(undo);
 
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ orderedIds: ALL });
+    expect(bodies[1]).toEqual({
+      orderedIds: ALL,
+      expectedIds: [TAB, R2, R1],
+    });
   });
 });
 

@@ -94,7 +94,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
     it('never opens a transaction nor records a redirect when slugRename is absent', async () => {
       prismaMock.product.update.mockResolvedValue({ id: 'product-1' });
 
-      await repository.update('product-1', { name: 'Renamed' });
+      await repository.update('product-1', { name: 'Renamed' }, undefined, null);
 
       expect(prismaMock.product.update).toHaveBeenCalledTimes(1);
       expect(prismaMock.$transaction).not.toHaveBeenCalled();
@@ -109,6 +109,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
         'product-1',
         { slug: 'new-slug' },
         { oldSlug: 'old-slug', newSlug: 'new-slug' },
+        null,
       );
 
       expect(result).toBe(renamed);
@@ -177,7 +178,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
     });
 
     it('update with a categoryId: lock → check → write, in one transaction', async () => {
-      await repository.update('product-1', { categoryId: 'cat-1', name: 'Moved' });
+      await repository.update('product-1', { categoryId: 'cat-1', name: 'Moved' }, undefined, null);
 
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
       expect(prismaMock.product.update).not.toHaveBeenCalled();
@@ -194,7 +195,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
       txMock.category.findFirst.mockResolvedValue(null);
 
       await expect(
-        repository.update('product-1', { categoryId: 'cat-gone' }),
+        repository.update('product-1', { categoryId: 'cat-gone' }, undefined, null),
       ).rejects.toBeInstanceOf(ProductCategoryGoneError);
       expect(txMock.product.update).not.toHaveBeenCalled();
     });
@@ -204,6 +205,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
         'product-1',
         { categoryId: 'cat-1', slug: 'new-slug' },
         { oldSlug: 'old-slug', newSlug: 'new-slug' },
+        null,
       );
 
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
@@ -230,7 +232,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
 
     it.each([
       ['create', () => repository.create({ name: 'C', slug: 'c', price: 1, categoryId: 'cat-1' })],
-      ['update', () => repository.update('product-1', { categoryId: 'cat-1' })],
+      ['update', () => repository.update('product-1', { categoryId: 'cat-1' }, undefined, null)],
     ])(
       '%s: a lock wait that times out (55P03) → ProductCategoryBusyError, nothing written',
       async (_name, write) => {
@@ -250,9 +252,9 @@ describe('ProductRepository (soft-delete behaviour)', () => {
     it('a transaction that outlived its budget (P2028) is busy too', async () => {
       prismaMock.$transaction.mockRejectedValueOnce(prismaError('P2028', { operation: 'commit' }));
 
-      await expect(repository.update('product-1', { categoryId: 'cat-1' })).rejects.toBeInstanceOf(
-        ProductCategoryBusyError,
-      );
+      await expect(
+        repository.update('product-1', { categoryId: 'cat-1' }, undefined, null),
+      ).rejects.toBeInstanceOf(ProductCategoryBusyError);
     });
 
     it('a slug rename alone takes no lock and is never reported busy', async () => {
@@ -260,7 +262,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
       prismaMock.$transaction.mockRejectedValueOnce(expired);
 
       await expect(
-        repository.update('product-1', { slug: 'new' }, { oldSlug: 'old', newSlug: 'new' }),
+        repository.update('product-1', { slug: 'new' }, { oldSlug: 'old', newSlug: 'new' }, null),
       ).rejects.toBe(expired);
     });
 
@@ -278,7 +280,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
     it('update without a categoryId takes no lock (the hot, single-statement path)', async () => {
       prismaMock.product.update.mockResolvedValue({ id: 'product-1' });
 
-      await repository.update('product-1', { price: 10 });
+      await repository.update('product-1', { price: 10 }, undefined, null);
 
       expect(prismaMock.$transaction).not.toHaveBeenCalled();
       expect(txMock.$executeRaw).not.toHaveBeenCalled();
@@ -1575,7 +1577,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
     it('update forwards keywords/ogImage, an empty list clearing the tags', async () => {
       prismaMock.product.update.mockResolvedValue({ id: 'product-6' });
 
-      await repository.update('product-6', { keywords: [], ogImage: null });
+      await repository.update('product-6', { keywords: [], ogImage: null }, undefined, null);
 
       const updateArgs = prismaMock.product.update.mock.calls[0][0];
       expect(updateArgs.data.keywords).toEqual([]);
@@ -1585,10 +1587,15 @@ describe('ProductRepository (soft-delete behaviour)', () => {
     it('update forwards metaTitle/metaDescription through the spread', async () => {
       prismaMock.product.update.mockResolvedValue({ id: 'product-3' });
 
-      await repository.update('product-3', {
-        metaTitle: 'Updated Title',
-        metaDescription: 'Updated description.',
-      });
+      await repository.update(
+        'product-3',
+        {
+          metaTitle: 'Updated Title',
+          metaDescription: 'Updated description.',
+        },
+        undefined,
+        null,
+      );
 
       const updateArgs = prismaMock.product.update.mock.calls[0][0];
       expect(updateArgs.data.metaTitle).toBe('Updated Title');
@@ -1598,10 +1605,15 @@ describe('ProductRepository (soft-delete behaviour)', () => {
     it('update forwards an explicit null to clear the override (TASK-245)', async () => {
       prismaMock.product.update.mockResolvedValue({ id: 'product-4' });
 
-      await repository.update('product-4', {
-        metaTitle: null,
-        metaDescription: null,
-      });
+      await repository.update(
+        'product-4',
+        {
+          metaTitle: null,
+          metaDescription: null,
+        },
+        undefined,
+        null,
+      );
 
       const updateArgs = prismaMock.product.update.mock.calls[0][0];
       // null must survive untouched (not stripped to undefined) so Prisma

@@ -227,10 +227,16 @@ export function pageFormValuesToCreateDto(
 }
 
 /**
+ * The update payload without its lock token: the page adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type PageUpdateFields = Omit<UpdatePageDto, "expectedUpdatedAt">;
+
+/**
  * Update payload mirrors the create mapper — all fields are optional on the DTO.
  */
 export function pageFormValuesToUpdateDto(
   values: PageFormValues,
-): UpdatePageDto {
+): PageUpdateFields {
   return pageFormValuesToCreateDto(values);
 }

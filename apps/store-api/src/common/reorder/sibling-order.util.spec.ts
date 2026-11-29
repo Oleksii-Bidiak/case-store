@@ -6,8 +6,8 @@ import {
   resolveSiblingOrderWrites,
   treeLockKey,
   writeSiblingOrder,
-  type SortableDelegate,
 } from './sibling-order.util';
+import { buildSortOrderUpdate } from './sort-order-sql.util';
 
 /**
  * Unit spec for the shared reorder primitive (TASK-291-E, plan 158 §4).
@@ -71,67 +71,56 @@ describe('sibling-order.util', () => {
   // ─── writeSiblingOrder ──────────────────────────────────────────────────────
 
   describe('writeSiblingOrder', () => {
-    let delegate: SortableDelegate & { updateMany: jest.Mock };
+    let client: { $executeRaw: jest.Mock };
 
     beforeEach(() => {
-      delegate = { updateMany: jest.fn().mockResolvedValue({ count: 1 }) };
+      client = { $executeRaw: jest.fn().mockResolvedValue(1) };
     });
 
-    it('writes the array index as sortOrder, one updateMany per id, in order', async () => {
-      await writeSiblingOrder(delegate, ['b', 'a', 'c']);
+    // TASK-2667: ONE raw statement naming only `sort_order` — never `updateMany`, which
+    // would re-stamp `@updatedAt`, the version token every edit form carries.
+    it('writes the array index as sortOrder, in ONE raw statement', async () => {
+      await writeSiblingOrder(client, 'banner', ['b', 'a', 'c']);
 
-      expect(delegate.updateMany).toHaveBeenCalledTimes(3);
-      expect(delegate.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: 'b' },
-        data: { sortOrder: 0 },
-      });
-      expect(delegate.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: 'a' },
-        data: { sortOrder: 1 },
-      });
-      expect(delegate.updateMany).toHaveBeenNthCalledWith(3, {
-        where: { id: 'c' },
-        data: { sortOrder: 2 },
-      });
+      expect(client.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(client.$executeRaw).toHaveBeenCalledWith(
+        buildSortOrderUpdate('banner', [
+          { id: 'b', sortOrder: 0 },
+          { id: 'a', sortOrder: 1 },
+          { id: 'c', sortOrder: 2 },
+        ]),
+      );
     });
 
-    // `updateMany` (not `update`) + the scope guard: a row that vanished concurrently, or
-    // an id forged from another scope, is a silent no-op instead of a P2025 abort.
+    // The scope guard: an id forged from another scope matches nothing.
     it('merges the scope guard into the WHERE clause', async () => {
-      await writeSiblingOrder(delegate, ['a'], { productId: 'p-1' });
+      await writeSiblingOrder(client, 'banner', ['a'], { placement: 'HERO_SLIDE' });
 
-      expect(delegate.updateMany).toHaveBeenCalledWith({
-        where: { id: 'a', productId: 'p-1' },
-        data: { sortOrder: 0 },
-      });
+      expect(client.$executeRaw).toHaveBeenCalledWith(
+        buildSortOrderUpdate('banner', [{ id: 'a', sortOrder: 0 }], { placement: 'HERO_SLIDE' }),
+      );
     });
 
     it('is a no-op for an empty list (a parent losing its last child is legal)', async () => {
-      await writeSiblingOrder(delegate, []);
+      await writeSiblingOrder(client, 'banner', []);
 
-      expect(delegate.updateMany).not.toHaveBeenCalled();
+      expect(client.$executeRaw).not.toHaveBeenCalled();
     });
 
-    // TASK-429 / review finding #3. Every sortable model stamps `updatedAt` via
-    // `@updatedAt`, and `Page.updatedAt` is published by the storefront as the document's
-    // revision date — so a write to a row that did not move is not a wasted statement, it
-    // is a LIE to the customer ("privacy policy updated today"). Skipping it is the fix.
+    // TASK-429 / review finding #3: a row that did not move is not even named.
     it('does NOT write a row the snapshot already shows at its target index', async () => {
-      await writeSiblingOrder(delegate, ['a', 'c', 'b'], {}, [
+      await writeSiblingOrder(client, 'page', ['a', 'c', 'b'], {}, [
         { id: 'a', sortOrder: 0 },
         { id: 'b', sortOrder: 1 },
         { id: 'c', sortOrder: 2 },
       ]);
 
-      expect(delegate.updateMany).toHaveBeenCalledTimes(2);
-      expect(delegate.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: 'c' },
-        data: { sortOrder: 1 },
-      });
-      expect(delegate.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: 'b' },
-        data: { sortOrder: 2 },
-      });
+      expect(client.$executeRaw).toHaveBeenCalledWith(
+        buildSortOrderUpdate('page', [
+          { id: 'c', sortOrder: 1 },
+          { id: 'b', sortOrder: 2 },
+        ]),
+      );
     });
   });
 
@@ -205,41 +194,28 @@ describe('sibling-order.util', () => {
   // ─── applySortOrderWrites ───────────────────────────────────────────────────
 
   describe('applySortOrderWrites', () => {
-    let delegate: SortableDelegate & { updateMany: jest.Mock };
+    let client: { $executeRaw: jest.Mock };
 
     beforeEach(() => {
-      delegate = { updateMany: jest.fn().mockResolvedValue({ count: 1 }) };
+      client = { $executeRaw: jest.fn().mockResolvedValue(1) };
     });
 
-    it('writes each resolved row exactly once, including a parent change', async () => {
-      await applySortOrderWrites(delegate, [
+    it('writes every resolved row in one statement, including a parent change', async () => {
+      const writes = [
         { id: 'a', parentId: 'p-2', sortOrder: 0 },
         { id: 'b', parentId: null, sortOrder: 1 },
-      ]);
+      ];
 
-      expect(delegate.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: 'a' },
-        data: { sortOrder: 0, parentId: 'p-2' },
-      });
-      expect(delegate.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: 'b' },
-        data: { sortOrder: 1, parentId: null },
-      });
-    });
+      await applySortOrderWrites(client, 'category', writes);
 
-    it('omits parentId from the data when the row does not carry one (flat resources)', async () => {
-      await applySortOrderWrites(delegate, [{ id: 'a', sortOrder: 2 }]);
-
-      expect(delegate.updateMany).toHaveBeenCalledWith({
-        where: { id: 'a' },
-        data: { sortOrder: 2 },
-      });
+      expect(client.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(client.$executeRaw).toHaveBeenCalledWith(buildSortOrderUpdate('category', writes));
     });
 
     it('writes nothing when there are no resolved rows (an idempotent replay)', async () => {
-      await applySortOrderWrites(delegate, []);
+      await applySortOrderWrites(client, 'category', []);
 
-      expect(delegate.updateMany).not.toHaveBeenCalled();
+      expect(client.$executeRaw).not.toHaveBeenCalled();
     });
   });
 });

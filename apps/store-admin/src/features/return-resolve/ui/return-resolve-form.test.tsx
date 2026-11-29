@@ -16,9 +16,17 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import type { ReturnEntity } from "@/entities/return";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { ReturnResolveForm } from "./return-resolve-form";
 
 const d = dict.returns;
+
+// The unsaved-changes guard (TASK-2538) navigates through the App Router.
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn() }),
+  usePathname: () => "/returns/return-uuid-1234",
+}));
 
 const toastSuccess = jest.fn();
 const toastError = jest.fn();
@@ -50,6 +58,7 @@ function makeReturn(overrides: Partial<ReturnEntity> = {}): ReturnEntity {
     reason: "Не підійшов розмір",
     operatorNotes: null,
     requestedAt: "2026-07-01T10:00:00.000Z",
+    updatedAt: "2026-07-01T10:00:00.000Z",
     resolvedAt: null,
     restockedAt: null,
     refundedAmount: null,
@@ -542,7 +551,11 @@ describe("ReturnResolveForm — «Зберегти примітки» on every s
       await userEvent.click(screen.getByRole("button", { name: d.notesSave }));
 
       await waitFor(() => expect(bodies).toHaveLength(1));
-      expect(bodies[0]).toEqual({ operatorNotes: "Дзвонив" });
+      expect(bodies[0]).toEqual({
+        operatorNotes: "Дзвонив",
+        // TASK-2537: the notes are guarded like any other write.
+        expectedUpdatedAt: makeReturn().updatedAt,
+      });
       await waitFor(() =>
         expect(toastSuccess).toHaveBeenCalledWith(d.notesSaved),
       );
@@ -569,7 +582,10 @@ describe("ReturnResolveForm — «Зберегти примітки» on every s
     await userEvent.click(screen.getByRole("button", { name: d.notesSave }));
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ operatorNotes: null });
+    expect(bodies[0]).toEqual({
+      operatorNotes: null,
+      expectedUpdatedAt: makeReturn().updatedAt,
+    });
   });
 
   it("keeps an over-long note out of the request and says why", async () => {
@@ -693,5 +709,225 @@ describe("ReturnResolveForm — returns:write gate (TASK-716)", () => {
       screen.getByRole("button", { name: d.markReceived }),
     ).toBeInTheDocument();
     expect(screen.queryByText(dict.common.viewOnly)).not.toBeInTheDocument();
+  });
+});
+
+/* ── TASK-2537 / TASK-2538 / TASK-1745 ──────────────────────────────────── */
+
+const c = dict.canon;
+const FRESH_AT = "2026-07-05T09:00:00.000Z";
+
+/** The return as a colleague left it — served by the detail GET. */
+function serveFresh(fresh: ReturnEntity) {
+  const reads: string[] = [];
+  server.use(
+    http.get("*/api/admin/returns/:returnId", ({ params }) => {
+      reads.push(String(params.returnId));
+      return HttpResponse.json({ data: fresh });
+    }),
+  );
+  return reads;
+}
+
+const staleWrite = () =>
+  HttpResponse.json(
+    {
+      statusCode: 409,
+      error: "STALE_WRITE",
+      message: "The record was changed by someone else",
+    },
+    { status: 409 },
+  );
+
+describe("ReturnResolveForm — a save refused as stale (TASK-2537)", () => {
+  const rma = () =>
+    makeReturn({
+      status: "RECEIVED",
+      decision: "REPAIR",
+      operatorNotes: "Стара",
+    });
+
+  async function typeAndSave(text: string) {
+    await userEvent.click(screen.getByRole("button", { name: d.notesEdit }));
+    const field = screen.getByLabelText(d.operatorNotes);
+    await userEvent.clear(field);
+    await userEvent.type(field, text);
+    await userEvent.click(screen.getByRole("button", { name: d.notesSave }));
+  }
+
+  it("shows the panel instead of a toast and keeps the typed note", async () => {
+    const bodies = stubResolve(staleWrite);
+    renderAsWriter(<ReturnResolveForm rma={rma()} />);
+
+    await typeAndSave("Моя");
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(bodies[0]).toMatchObject({
+      expectedUpdatedAt: makeReturn().updatedAt,
+    });
+    expect(screen.getByLabelText(d.operatorNotes)).toHaveValue("Моя");
+    expect(toastError).not.toHaveBeenCalled();
+    // Undecided, «Зберегти» cannot overwrite the colleague by accident.
+    expect(screen.getByRole("button", { name: d.notesSave })).toBeDisabled();
+  });
+
+  it("«Перечитати» refetches and resets the note to the colleague's", async () => {
+    stubResolve(staleWrite);
+    const reads = serveFresh(
+      makeReturn({ ...rma(), operatorNotes: "Колега", updatedAt: FRESH_AT }),
+    );
+    renderAsWriter(<ReturnResolveForm rma={rma()} />);
+
+    await typeAndSave("Моя");
+    await userEvent.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(reads).toEqual([makeReturn().id]);
+    // The draft is gone and the editor closed. The page would re-render from
+    // the refetched cache; here the prop stays, so the field proves the reset.
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: d.notesEdit }));
+    expect(screen.getByLabelText(d.operatorNotes)).toHaveValue("Колега");
+  });
+
+  it("«Залишити мої зміни» keeps the draft; the next save sends the fresh token", async () => {
+    let calls = 0;
+    const bodies = stubResolve(() => {
+      calls += 1;
+      return calls === 1
+        ? staleWrite()
+        : HttpResponse.json({
+            data: makeReturn({
+              ...rma(),
+              operatorNotes: "Моя",
+              updatedAt: "2026-07-06T09:00:00.000Z",
+            }),
+          });
+    });
+    serveFresh(
+      makeReturn({ ...rma(), operatorNotes: "Колега", updatedAt: FRESH_AT }),
+    );
+    renderAsWriter(<ReturnResolveForm rma={rma()} />);
+
+    await typeAndSave("Моя");
+    await userEvent.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText(d.operatorNotes)).toHaveValue("Моя");
+
+    await userEvent.click(screen.getByRole("button", { name: d.notesSave }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({
+      operatorNotes: "Моя",
+      expectedUpdatedAt: FRESH_AT,
+    });
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith(d.notesSaved),
+    );
+  });
+
+  it("keeps a transition refusal as a toast — not the panel", async () => {
+    stubResolve(() =>
+      HttpResponse.json(
+        {
+          statusCode: 409,
+          error: "RETURN_TRANSITION_INVALID",
+          message: "Invalid transition",
+        },
+        { status: 409 },
+      ),
+    );
+    renderAsWriter(<ReturnResolveForm rma={makeReturn()} />);
+
+    await userEvent.click(screen.getByRole("button", { name: d.markReceived }));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+});
+
+describe("ReturnResolveForm — notes «Скасувати» (TASK-1745)", () => {
+  it("restores the saved note and leaves edit mode without a request", async () => {
+    const bodies = stubResolve(() => HttpResponse.json({ data: makeReturn() }));
+    renderAsWriter(
+      <ReturnResolveForm rma={makeReturn({ operatorNotes: "Збережена" })} />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: d.notesEdit }));
+    const field = screen.getByLabelText(d.operatorNotes);
+    await userEvent.clear(field);
+    await userEvent.type(field, "Недописана");
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.common.cancel }),
+    );
+
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByText("Збережена")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: d.notesEdit }));
+    expect(screen.getByLabelText(d.operatorNotes)).toHaveValue("Збережена");
+    expect(bodies).toHaveLength(0);
+  });
+});
+
+describe("ReturnResolveForm — leaving with an unsaved note (TASK-2538)", () => {
+  function renderGuarded(rma: ReturnEntity, onMenuClick: jest.Mock) {
+    return renderAsWriter(
+      <UnsavedChangesProvider>
+        <nav>
+          {/* A plain anchor stands in for the menu's next/link: the guard
+              reads the DOM click, not the component. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/orders" onClick={onMenuClick}>
+            Замовлення
+          </a>
+        </nav>
+        <ReturnResolveForm rma={rma} />
+      </UnsavedChangesProvider>,
+    );
+  }
+  // A click React sees is a click the guard let through; preventDefault keeps
+  // jsdom from attempting the navigation.
+  const menuProbe = () =>
+    jest.fn((event: { preventDefault: () => void }) => event.preventDefault());
+
+  it("asks on a menu link while a note is half-written", async () => {
+    const onMenuClick = menuProbe();
+    renderGuarded(makeReturn(), onMenuClick);
+
+    await userEvent.click(screen.getByRole("button", { name: d.notesEdit }));
+    await userEvent.type(screen.getByLabelText(d.operatorNotes), "Недописана");
+    await userEvent.click(screen.getByRole("link", { name: "Замовлення" }));
+
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(onMenuClick).not.toHaveBeenCalled();
+  });
+
+  it("lets the menu through with a clean form and after a successful save", async () => {
+    stubResolve(() =>
+      HttpResponse.json({ data: makeReturn({ operatorNotes: "Готово" }) }),
+    );
+    const onMenuClick = menuProbe();
+    renderGuarded(makeReturn(), onMenuClick);
+
+    await userEvent.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(onMenuClick).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("button", { name: d.notesEdit }));
+    await userEvent.type(screen.getByLabelText(d.operatorNotes), "Готово");
+    await userEvent.click(screen.getByRole("button", { name: d.notesSave }));
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith(d.notesSaved),
+    );
+
+    await userEvent.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(onMenuClick).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
   });
 });

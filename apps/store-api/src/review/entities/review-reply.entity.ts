@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { ReviewReply } from '@prisma/client';
+import { reviewReplyVersionOf } from '../review-reply-version';
 
 /**
  * The shop's answer to a review, as everybody outside the database sees it
@@ -30,6 +31,31 @@ export class ReviewReplyEntity {
     const entity = new ReviewReplyEntity();
     entity.body = reply.body;
     entity.createdAt = reply.createdAt;
+    return entity;
+  }
+}
+
+/**
+ * The answer of `POST /admin/reviews/:id/reply` (TASK-2537): the reply as above plus the
+ * `version` the save produced, so the panel can correct its own answer at once without
+ * a reload. ADMIN ONLY — the storefront keeps {@link ReviewReplyEntity}: the version is
+ * a fingerprint of the text, meaningless to a customer.
+ */
+export class AdminReviewReplyEntity extends ReviewReplyEntity {
+  @ApiProperty({
+    description:
+      'The reply version this save produced (same meaning as `replyVersion` on the ' +
+      'moderation row). Send it as `expectedReplyVersion` with the next correction',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+  })
+  version!: string;
+
+  static fromPrismaWithVersion(reply: ReviewReply): AdminReviewReplyEntity {
+    const entity = new AdminReviewReplyEntity();
+    entity.body = reply.body;
+    entity.createdAt = reply.createdAt;
+    entity.version = reviewReplyVersionOf(reply);
     return entity;
   }
 }

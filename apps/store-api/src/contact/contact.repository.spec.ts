@@ -26,6 +26,7 @@ const prismaMock = {
     create: jest.fn(),
     findMany: jest.fn(),
     findUnique: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
     findFirst: jest.fn(),
     update: jest.fn(),
     updateMany: jest.fn(),
@@ -314,44 +315,64 @@ describe('ContactRepository', () => {
   });
 
   describe('update', () => {
-    it('writes only the status when only status is provided', async () => {
-      const updated = makeMessage({ status: ContactMessageStatus.READ });
-      prismaMock.contactMessage.update.mockResolvedValue(updated);
+    /** TASK-2537: every admin edit echoes the `updatedAt` the operator loaded. */
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
+    const guardedWhere = { id: 'msg-uuid-1', updatedAt: new Date(LOADED_AT) };
 
-      const result = await repository.update('msg-uuid-1', {
-        status: ContactMessageStatus.READ,
-      });
+    beforeEach(() => {
+      prismaMock.contactMessage.updateMany.mockResolvedValue({ count: 1 });
+    });
+
+    it('writes only the status when only status is provided, and echoes the re-read row', async () => {
+      const updated = makeMessage({ status: ContactMessageStatus.READ });
+      prismaMock.contactMessage.findUniqueOrThrow.mockResolvedValue(updated);
+
+      const result = await repository.update(
+        'msg-uuid-1',
+        { status: ContactMessageStatus.READ },
+        LOADED_AT,
+      );
 
       expect(result).toBe(updated);
-      expect(prismaMock.contactMessage.update).toHaveBeenCalledWith({
-        where: { id: 'msg-uuid-1' },
+      expect(prismaMock.contactMessage.updateMany).toHaveBeenCalledWith({
+        where: guardedWhere,
         data: { status: ContactMessageStatus.READ },
       });
     });
 
     it('writes both status and adminNote when both are provided', async () => {
-      prismaMock.contactMessage.update.mockResolvedValue(makeMessage());
+      prismaMock.contactMessage.findUniqueOrThrow.mockResolvedValue(makeMessage());
 
-      await repository.update('msg-uuid-1', {
-        status: ContactMessageStatus.ARCHIVED,
-        adminNote: 'Resolved by phone',
-      });
+      await repository.update(
+        'msg-uuid-1',
+        { status: ContactMessageStatus.ARCHIVED, adminNote: 'Resolved by phone' },
+        LOADED_AT,
+      );
 
-      expect(prismaMock.contactMessage.update).toHaveBeenCalledWith({
-        where: { id: 'msg-uuid-1' },
+      expect(prismaMock.contactMessage.updateMany).toHaveBeenCalledWith({
+        where: guardedWhere,
         data: { status: ContactMessageStatus.ARCHIVED, adminNote: 'Resolved by phone' },
       });
     });
 
     it('omits undefined fields from the update payload', async () => {
-      prismaMock.contactMessage.update.mockResolvedValue(makeMessage());
+      prismaMock.contactMessage.findUniqueOrThrow.mockResolvedValue(makeMessage());
 
-      await repository.update('msg-uuid-1', {});
+      await repository.update('msg-uuid-1', {}, LOADED_AT);
 
-      expect(prismaMock.contactMessage.update).toHaveBeenCalledWith({
-        where: { id: 'msg-uuid-1' },
+      expect(prismaMock.contactMessage.updateMany).toHaveBeenCalledWith({
+        where: guardedWhere,
         data: {},
       });
+    });
+
+    it('refuses a stale edit with 409 STALE_WRITE (TASK-2537)', async () => {
+      prismaMock.contactMessage.updateMany.mockResolvedValue({ count: 0 });
+      prismaMock.contactMessage.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(
+        repository.update('msg-uuid-1', { adminNote: 'Late' }, LOADED_AT),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
     });
   });
 

@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * Accepts either a bare verification token or a full `<meta ...>` tag copy-pasted
@@ -150,4 +151,12 @@ export class UpdateSeoSettingsDto {
   )
   @MaxLength(500, { each: true })
   additionalSameAsLinks?: string[];
+
+  /**
+   * REQUIRED (TASK-2537): of two admin tabs saving the form, the later save is refused
+   * with 409 STALE_WRITE instead of silently undoing the first. The `updatedAt` of the
+   * last `GET /api/seo-settings` — or of a logo route's answer, which moves it too.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

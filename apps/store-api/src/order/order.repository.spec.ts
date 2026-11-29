@@ -97,8 +97,9 @@ const makeTx = () => ({
   },
   discount: {
     findUnique: jest.fn(),
-    updateMany: jest.fn(),
   },
+  // TASK-2656: the promo counter writes are raw SQL (they leave `updated_at` alone).
+  $executeRaw: jest.fn().mockResolvedValue(1),
 });
 
 const prismaMock = {
@@ -1002,7 +1003,7 @@ describe('OrderRepository', () => {
           discountId: 'discount-1',
         });
         tx.discountRedemption.deleteMany.mockResolvedValue({ count: 1 });
-        tx.discount.updateMany.mockResolvedValue({ count: 1 });
+        tx.$executeRaw.mockResolvedValue(1);
 
         await repository.cancelAndRestock('order-1', null);
 
@@ -1013,11 +1014,16 @@ describe('OrderRepository', () => {
         expect(tx.discountRedemption.deleteMany).toHaveBeenCalledWith({
           where: { id: 'redemption-1' },
         });
-        // Guarded so a drifted counter can never go negative.
-        expect(tx.discount.updateMany).toHaveBeenCalledWith({
-          where: { id: 'discount-1', redeemedCount: { gte: 1 } },
-          data: { redeemedCount: { decrement: 1 } },
-        });
+        // Guarded so a drifted counter can never go negative; raw SQL so it does
+        // not move the code's edit version (TASK-2656).
+        expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+        const [sql, ...params] = tx.$executeRaw.mock.calls[0] as [
+          TemplateStringsArray,
+          ...unknown[],
+        ];
+        expect(sql.join('?')).toMatch(/"redeemed_count" >= \?/);
+        expect(sql.join('?')).not.toMatch(/updated_at/);
+        expect(params).toEqual([1, 'discount-1', 1]);
       });
 
       it('does not decrement when no redemption row was actually deleted', async () => {
@@ -1030,7 +1036,7 @@ describe('OrderRepository', () => {
 
         await repository.cancelAndRestock('order-1', null);
 
-        expect(tx.discount.updateMany).not.toHaveBeenCalled();
+        expect(tx.$executeRaw).not.toHaveBeenCalled();
       });
 
       it('touches no discount when the order redeemed no promo code', async () => {
@@ -1041,7 +1047,7 @@ describe('OrderRepository', () => {
 
         expect(tx.discountRedemption.findUnique).toHaveBeenCalled();
         expect(tx.discountRedemption.deleteMany).not.toHaveBeenCalled();
-        expect(tx.discount.updateMany).not.toHaveBeenCalled();
+        expect(tx.$executeRaw).not.toHaveBeenCalled();
       });
 
       it('a losing concurrent cancel releases nothing', async () => {
@@ -1056,7 +1062,7 @@ describe('OrderRepository', () => {
         );
 
         expect(tx.discountRedemption.deleteMany).not.toHaveBeenCalled();
-        expect(tx.discount.updateMany).not.toHaveBeenCalled();
+        expect(tx.$executeRaw).not.toHaveBeenCalled();
       });
     });
   });
@@ -1230,7 +1236,7 @@ describe('OrderRepository', () => {
         tx.product.updateMany.mockResolvedValue({ count: 1 });
         tx.discountRedemption.findUnique.mockResolvedValue(null);
         tx.discount.findUnique.mockResolvedValue({ id: 'discount-1', perUserLimit: 1 });
-        tx.discount.updateMany.mockResolvedValue({ count: 1 });
+        tx.$executeRaw.mockResolvedValue(1);
         tx.discountRedemption.count.mockResolvedValue(0);
         return tx;
       };
@@ -1247,14 +1253,14 @@ describe('OrderRepository', () => {
           where: { code: 'SPRING10' },
           select: { id: true, perUserLimit: true },
         });
-        // Same conditional claim as DiscountRepository.tryIncrementRedeemed.
-        expect(tx.discount.updateMany).toHaveBeenCalledWith({
-          where: {
-            id: 'discount-1',
-            OR: [{ maxRedemptions: null }, { redeemedCount: { lt: expect.anything() } }],
-          },
-          data: { redeemedCount: { increment: 1 } },
-        });
+        // Same conditional claim as DiscountRepository.tryIncrementRedeemed (TASK-2656).
+        expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+        const [sql, ...params] = tx.$executeRaw.mock.calls[0] as [
+          TemplateStringsArray,
+          ...unknown[],
+        ];
+        expect(sql.join('?')).toMatch(/"redeemed_count" < "max_redemptions"/);
+        expect(params).toEqual(['discount-1']);
         expect(tx.discountRedemption.count).toHaveBeenCalledWith({
           where: { discountId: 'discount-1', userId: 'user-uuid-1' },
         });
@@ -1266,7 +1272,7 @@ describe('OrderRepository', () => {
 
       it('fails with MAX_REDEMPTIONS_REACHED when the global cap was used up meanwhile', async () => {
         const tx = seedPromoTx();
-        tx.discount.updateMany.mockResolvedValue({ count: 0 });
+        tx.$executeRaw.mockResolvedValue(0);
 
         const err = await revive().catch((e: unknown) => e);
 
@@ -1327,7 +1333,7 @@ describe('OrderRepository', () => {
           where: { orderId: 'order-1' },
           select: { id: true },
         });
-        expect(tx.discount.updateMany).not.toHaveBeenCalled();
+        expect(tx.$executeRaw).not.toHaveBeenCalled();
         expect(tx.discountRedemption.create).not.toHaveBeenCalled();
         expect(tx.order.update).toHaveBeenCalled();
       });

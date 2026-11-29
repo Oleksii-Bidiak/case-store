@@ -12,4 +12,7 @@ export {
   PreviewDiscountDto,
 } from './dto';
 export { DiscountErrorCode, badDiscount, conflictDiscount } from './discount.errors';
+// Counter-only writes that leave the edit version alone (TASK-2656) — for the order
+// repository's release/re-claim; they take the caller's transaction.
+export { claimRedemptionSlot, releaseRedemptionSlots } from './redemption-counter';
 export type { AppliedDiscount, UserDiscountRedemption } from './discount.types';

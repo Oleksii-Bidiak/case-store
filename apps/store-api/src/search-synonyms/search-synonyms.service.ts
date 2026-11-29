@@ -10,6 +10,7 @@ import {
   type SynonymMap,
 } from '../search/search-synonyms';
 import { SearchSynonymsRepository } from './search-synonyms.repository';
+import { synonymListVersionOf } from './search-synonyms-version';
 import type { SearchSynonymsEntity, SearchSynonymsSaveResultEntity } from './entities';
 
 /**
@@ -23,14 +24,17 @@ interface ResolvedSynonyms {
   groups: string[][];
   isDefault: boolean;
   map: SynonymMap;
+  /** The version of the STORED list this was resolved from (TASK-2537). */
+  version: string;
 }
 
-/** The built-in dictionary, as a resolved list. */
+/** The built-in dictionary, as a resolved list — what an empty table means. */
 function defaults(): ResolvedSynonyms {
   return {
     groups: DEFAULT_SYNONYM_GROUPS.map((group) => [...group]),
     isDefault: true,
     map: UA_EN_SYNONYMS,
+    version: synonymListVersionOf([]),
   };
 }
 
@@ -75,7 +79,10 @@ export class SearchSynonymsService {
     return (await this.resolve()).map;
   }
 
-  /** The list for the admin screen — always a fresh database read. */
+  /**
+   * The list for the admin screen — always a fresh database read — with the `version`
+   * of the stored list (TASK-2537) the next save echoes back.
+   */
   async getSettings(): Promise<SearchSynonymsEntity> {
     const resolved = await this.load();
     return toEntity(resolved);
@@ -89,9 +96,16 @@ export class SearchSynonymsService {
    * The engine push is best-effort by design: the save is the owner's intent and
    * must not be lost because Meilisearch is down. `appliedToSearch: false` tells
    * the screen to say so; the next boot or reindex applies the saved list.
+   *
+   * 409 STALE_WRITE when `expectedVersion` — the list's `version` as the screen loaded
+   * it — is no longer the stored list's (TASK-2537); nothing is written then, and the
+   * engine is not touched.
    */
-  async replace(groups: string[][]): Promise<SearchSynonymsSaveResultEntity> {
-    await this.repository.replaceAllGroups(groups);
+  async replace(
+    groups: string[][],
+    expectedVersion: string,
+  ): Promise<SearchSynonymsSaveResultEntity> {
+    const stored = await this.repository.replaceAllGroups(groups, expectedVersion);
     // Every read already in flight may hold the PRE-save rows: bump the
     // generation so it cannot cache them over the list we just saved, and drop
     // it from single-flight so the next caller reads the committed table.
@@ -99,7 +113,7 @@ export class SearchSynonymsService {
     // skipped too; one starting after this line sees the new rows.
     this.generation += 1;
     this.loading = null;
-    const resolved = resolveGroups(groups);
+    const resolved = resolveGroups(stored);
     this.remember(resolved);
 
     const appliedToSearch = await this.pushToSearch(resolved.map);
@@ -169,12 +183,18 @@ export class SearchSynonymsService {
 /** Saved groups → what search uses; an empty list means the defaults. */
 function resolveGroups(groups: string[][]): ResolvedSynonyms {
   if (groups.length === 0) return defaults();
-  return { groups, isDefault: false, map: buildSynonymMap(groups) };
+  return {
+    groups,
+    isDefault: false,
+    map: buildSynonymMap(groups),
+    version: synonymListVersionOf(groups),
+  };
 }
 
 function toEntity(resolved: ResolvedSynonyms): SearchSynonymsEntity {
   return {
     groups: resolved.groups.map((terms) => ({ terms })),
     isDefault: resolved.isDefault,
+    version: resolved.version,
   };
 }

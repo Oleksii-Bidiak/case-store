@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Discount, DiscountRedemption } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import type { UserDiscountRedemption } from './discount.types';
+import { claimRedemptionSlot } from './redemption-counter';
 
 /**
  * Fields accepted when creating a discount. Money values arrive as Prisma
@@ -168,9 +170,19 @@ export class DiscountRepository {
     });
   }
 
-  /** Update a discount's fields (only the provided ones). */
-  update(id: string, data: UpdateDiscountInput): Promise<Discount> {
-    return this.prisma.discount.update({ where: { id }, data });
+  /**
+   * Update a discount's fields (only the provided ones) — only if the row still carries
+   * the `updatedAt` the operator's form was loaded with (TASK-2537): of two admin tabs
+   * saving one code, the later one gets 409 STALE_WRITE instead of silently undoing the
+   * first. A code that is gone answers 404.
+   */
+  update(id: string, data: UpdateDiscountInput, expectedUpdatedAt: Date): Promise<Discount> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.discount, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Discount not found'),
+      });
+      return tx.discount.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   /** Soft-deactivate a discount (sets `isActive = false`). */
@@ -222,20 +234,12 @@ export class DiscountRepository {
    * Side effect the redeem flow depends on: the UPDATE takes a row lock on the
    * discount that is held until the transaction ends, which serializes concurrent
    * redemptions of the same code.
+   *
+   * The claim does NOT move `updatedAt` (TASK-2656): that column is the admin form's edit
+   * version, and a customer's checkout is not an edit — see {@link claimRedemptionSlot}.
    */
-  async tryIncrementRedeemed(discountId: string, tx?: Prisma.TransactionClient): Promise<number> {
-    const client = tx ?? this.prisma;
-    const { count } = await client.discount.updateMany({
-      where: {
-        id: discountId,
-        OR: [
-          { maxRedemptions: null },
-          { redeemedCount: { lt: this.prisma.discount.fields.maxRedemptions } },
-        ],
-      },
-      data: { redeemedCount: { increment: 1 } },
-    });
-    return count;
+  tryIncrementRedeemed(discountId: string, tx?: Prisma.TransactionClient): Promise<number> {
+    return claimRedemptionSlot(tx ?? this.prisma, discountId);
   }
 
   /**

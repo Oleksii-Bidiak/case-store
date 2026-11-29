@@ -157,14 +157,16 @@ export class AdminReturnController {
       'RETURN_STATUS_REQUIRED (restock without a status), ' +
       'RETURN_USE_DECISION_ENDPOINT (APPROVED and REJECTED are set only by a decision), ' +
       'RETURN_REFUND_DERIVED (REFUNDED follows from the payouts), or a validation error ' +
-      '(an unknown field such as the retired refundedAmount)',
+      '(a missing expectedUpdatedAt, or an unknown field such as the retired refundedAmount)',
   })
   @ApiResponse({ status: 404, description: 'Return not found — error: RETURN_NOT_FOUND' })
   @ApiResponse({
     status: 409,
     description:
-      'error: RETURN_TRANSITION_INVALID (illegal transition) or RETURN_ALREADY_RESTOCKED ' +
-      '(the goods were already credited back to inventory)',
+      'error: RETURN_TRANSITION_INVALID (illegal transition, or the return moved since it was ' +
+      'loaded), RETURN_ALREADY_RESTOCKED (the goods were already credited back to inventory), ' +
+      'or STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; ' +
+      'reload and retry, TASK-2537)',
   })
   async resolve(
     @Param('returnId') returnId: string,
@@ -199,15 +201,16 @@ export class AdminReturnController {
     status: 400,
     description:
       'error: RETURN_CREDIT_ABOVE_COMPUTED (more than the computed value), or a validation ' +
-      'error (creditKop not a whole number ≥ 0, blank reason)',
+      'error (creditKop not a whole number ≥ 0, blank reason, missing expectedUpdatedAt)',
   })
   @ApiResponse({ status: 403, description: 'Forbidden — returns:write required' })
   @ApiResponse({ status: 404, description: 'Return not found — error: RETURN_NOT_FOUND' })
   @ApiResponse({
     status: 409,
     description:
-      'error: RETURN_CREDIT_NOT_REFUND (the return is not decided as a refund) or ' +
-      'RETURN_CREDIT_BELOW_PAID_OUT (less than was already paid out — reverse a payout first)',
+      'error: RETURN_CREDIT_NOT_REFUND (the return is not decided as a refund), ' +
+      'RETURN_CREDIT_BELOW_PAID_OUT (less than was already paid out — reverse a payout first), ' +
+      'or STALE_WRITE (expectedUpdatedAt is no longer current — reload and retry, TASK-2537)',
   })
   async reduceCredit(
     @CurrentActor() actor: PermissionActor,

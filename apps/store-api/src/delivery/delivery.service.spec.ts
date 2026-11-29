@@ -63,16 +63,23 @@ const settingRow = (over: Partial<DeliverySetting> = {}): DeliverySetting => ({
   ...over,
 });
 
-/** DeliveryRepository stub — no settings row by default. */
+/**
+ * DeliveryRepository stub — no settings row by default: the origin lookup sees none, and
+ * the admin read creates one with the schema defaults (TASK-2537).
+ */
 function makeRepository(
   overrides: Partial<jest.Mocked<DeliveryRepository>> = {},
 ): jest.Mocked<DeliveryRepository> {
   return {
     findSettings: jest.fn(async () => null),
-    upsertSettings: jest.fn(async (data) => settingRow(data as Partial<DeliverySetting>)),
+    findOrCreateSettings: jest.fn(async () => settingRow()),
+    updateSettings: jest.fn(async (data) => settingRow(data as Partial<DeliverySetting>)),
     ...overrides,
   } as unknown as jest.Mocked<DeliveryRepository>;
 }
+
+/** The version the admin form loaded the settings with (TASK-2537). */
+const VERSION = '2026-07-28T00:00:00.000Z';
 
 /** PickupPointRepository stub — no active points by default (TASK-643). */
 function makePickupPoints(
@@ -408,7 +415,7 @@ describe('DeliveryService', () => {
   });
 
   describe('getSettings', () => {
-    it('returns an all-null shape with the default weight when unwritten', async () => {
+    it('returns the schema defaults of the row created for an unwritten singleton', async () => {
       const { service } = makeService({});
 
       await expect(service.getSettings()).resolves.toEqual({
@@ -424,13 +431,14 @@ describe('DeliveryService', () => {
         courierCityName: null,
         courierPrice: '0.00',
         courierFreeFrom: null,
-        updatedAt: null,
+        // TASK-2537: a real version, never null — the form echoes it back on save.
+        updatedAt: new Date(VERSION),
       });
     });
 
     it('exposes the method flags and courier money as padded strings (TASK-643)', async () => {
       const repository = makeRepository({
-        findSettings: jest.fn(async () =>
+        findOrCreateSettings: jest.fn(async () =>
           settingRow({
             courierEnabled: true,
             pickupEnabled: true,
@@ -455,7 +463,7 @@ describe('DeliveryService', () => {
 
     it('maps the row and never leaks the singleton id', async () => {
       const repository = makeRepository({
-        findSettings: jest.fn(async () =>
+        findOrCreateSettings: jest.fn(async () =>
           settingRow({ senderCityRef: 'kyiv-ref', senderCityName: 'м. Київ' }),
         ),
       });
@@ -469,13 +477,19 @@ describe('DeliveryService', () => {
   });
 
   describe('updateSettings', () => {
-    it('upserts and returns the mapped row', async () => {
+    it('writes the fields guarded by the loaded version and returns the mapped row', async () => {
       const repository = makeRepository();
       const { service } = makeService({ repository });
 
-      const result = await service.updateSettings({ senderCityRef: 'odesa-ref' });
+      const result = await service.updateSettings({
+        senderCityRef: 'odesa-ref',
+        expectedUpdatedAt: VERSION,
+      });
 
-      expect(repository.upsertSettings).toHaveBeenCalledWith({ senderCityRef: 'odesa-ref' });
+      expect(repository.updateSettings).toHaveBeenCalledWith(
+        { senderCityRef: 'odesa-ref' },
+        new Date(VERSION),
+      );
       expect(result.senderCityRef).toBe('odesa-ref');
     });
 
@@ -483,7 +497,7 @@ describe('DeliveryService', () => {
       const cache = makeCache();
       const { service } = makeService({ cache });
 
-      await service.updateSettings({ senderCityRef: 'odesa-ref' });
+      await service.updateSettings({ senderCityRef: 'odesa-ref', expectedUpdatedAt: VERSION });
 
       expect(cache.del).toHaveBeenCalledWith('np:origin');
       expect(cache.delByPrefix).toHaveBeenCalledWith('np:estimate:');
@@ -502,9 +516,9 @@ describe('DeliveryService', () => {
         courierFreeFrom: null,
       };
 
-      const result = await service.updateSettings(input);
+      const result = await service.updateSettings({ ...input, expectedUpdatedAt: VERSION });
 
-      expect(repository.upsertSettings).toHaveBeenCalledWith(input);
+      expect(repository.updateSettings).toHaveBeenCalledWith(input, new Date(VERSION));
       expect(result).toMatchObject({ courierEnabled: true, courierFreeFrom: null });
     });
 
@@ -514,10 +528,10 @@ describe('DeliveryService', () => {
       let row: DeliverySetting | null = null;
       const repository = makeRepository({
         findSettings: jest.fn(async () => row),
-        upsertSettings: jest.fn(async (data) => {
+        updateSettings: jest.fn(async (data: unknown) => {
           row = settingRow(data as Partial<DeliverySetting>);
           return row;
-        }),
+        }) as unknown as jest.Mocked<DeliveryRepository>['updateSettings'],
       });
       const { service } = makeService({ client: c, repository, cache });
 
@@ -526,7 +540,7 @@ describe('DeliveryService', () => {
         expect.objectContaining({ senderCityRef: KYIV_CITY_REF }),
       );
 
-      await service.updateSettings({ senderCityRef: 'odesa-ref' });
+      await service.updateSettings({ senderCityRef: 'odesa-ref', expectedUpdatedAt: VERSION });
       await service.estimateShipping('city-ref-1');
 
       expect(c.estimateShipping).toHaveBeenLastCalledWith(
@@ -539,12 +553,15 @@ describe('DeliveryService', () => {
 
   describe('getMethodSettings', () => {
     it('falls back to the schema defaults when the row was never written', async () => {
-      const { service } = makeService({});
+      const repository = makeRepository();
+      const { service } = makeService({ repository });
 
       await expect(service.getMethodSettings()).resolves.toEqual({
         enabledMethods: ['NOVA_POSHTA', 'OTHER'],
         courier: { price: '0.00', freeFrom: null, cityName: null },
       });
+      // TASK-2537: only the admin read creates the row — the checkout path never writes.
+      expect(repository.findOrCreateSettings).not.toHaveBeenCalled();
     });
 
     it('lists enabled methods in the fixed order NP, PICKUP, COURIER, OTHER', async () => {

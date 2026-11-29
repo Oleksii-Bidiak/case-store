@@ -153,10 +153,17 @@ export class AdminFaqController {
     description: 'The full refreshed admin FAQ list',
     type: AdminFaqListResponse,
   })
-  @ApiResponse({ status: 400, description: 'Validation error, or REORDER_DUPLICATE_ID' })
+  @ApiResponse({
+    status: 400,
+    description: 'Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   @ApiResponse({ status: 404, description: 'REORDER_NOT_FOUND — an id is not in this list' })
-  @ApiResponse({ status: 409, description: 'REORDER_STALE — another admin changed the list first' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry',
+  })
   async reorder(@Body() dto: ReorderFaqItemsDto): Promise<AdminFaqListResponse> {
     const page = await this.faqService.reorder(dto);
     return { data: page.items, meta: page.meta };
@@ -201,14 +208,26 @@ export class AdminFaqController {
   @ApiOperation({ summary: 'Update a FAQ item (admin)' })
   @ApiParam({ name: 'id', description: 'FAQ item UUID' })
   @ApiResponse({ status: 200, description: 'FAQ item updated', type: FaqItemResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'FAQ item not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the item’s `updatedAt`: a ' +
+      'colleague edited, hid or showed it since it loaded; nothing was written, reload and ' +
+      'retry (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateFaqItemDto,
   ): Promise<FaqItemResponseEnvelope> {
-    const item = await this.faqService.update(id, dto);
+    const { expectedUpdatedAt, ...input } = dto;
+    const item = await this.faqService.update(id, input, expectedUpdatedAt);
     return { data: item };
   }
 

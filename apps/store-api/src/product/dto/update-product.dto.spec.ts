@@ -33,8 +33,15 @@ const legacySeedId = (seed: string): string => {
 
 const legacyIds = Array.from({ length: 200 }, (_, i) => legacySeedId(`group-${i}`));
 
+// TASK-2537: every save carries the version token; it is not what these cases test.
 const errorsFor = (payload: Record<string, unknown>) =>
-  validate(plainToInstance(UpdateProductDto, payload, { enableImplicitConversion: true }));
+  validate(
+    plainToInstance(
+      UpdateProductDto,
+      { expectedUpdatedAt: '2026-11-28T10:15:30.123Z', ...payload },
+      { enableImplicitConversion: true },
+    ),
+  );
 
 describe('UpdateProductDto — ids the database issued (TASK-397)', () => {
   it("the legacy seed ids are mostly rejected by validator's 'all' — which is why 'loose' is pinned", () => {

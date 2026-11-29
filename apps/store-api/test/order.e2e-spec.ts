@@ -254,6 +254,9 @@ describe('OrderController (e2e)', () => {
   // relation that `ORDERS_INCLUDE` always selects (isPrimary-first, take: 1).
   const ORDER_ITEM_IMAGE_URL = 'https://cdn.example.com/iphone-15-pro-case.jpg';
 
+  /** `makeOrder()`'s updatedAt — the version an admin write echoes back (TASK-2537). */
+  const ORDER_VERSION = '2026-01-01T00:00:00.000Z';
+
   const makeOrder = (overrides: Partial<OrderWithItems> = {}): OrderWithItems => ({
     id: 'order-e2e-1',
     userId: userA.id,
@@ -2454,7 +2457,7 @@ describe('OrderController (e2e)', () => {
         const response = await request(app.getHttpServer())
           .patch('/api/admin/orders/order-e2e-1/status')
           .set('Authorization', `Bearer ${token}`)
-          .send({ status: OrderStatus.REFUNDED })
+          .send({ expectedUpdatedAt: ORDER_VERSION, status: OrderStatus.REFUNDED })
           .expect(409);
 
         expect(response.body.error).toBe('ORDER_TRANSITION_INVALID');
@@ -2473,7 +2476,7 @@ describe('OrderController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.PROCESSING })
+        .send({ expectedUpdatedAt: ORDER_VERSION, status: OrderStatus.PROCESSING })
         .expect(200);
 
       expect(response.body.data.status).toBe(OrderStatus.PROCESSING);
@@ -2492,9 +2495,9 @@ describe('OrderController (e2e)', () => {
         OrderStatus.PROCESSING,
         PaymentStatus.PENDING,
         admin.id,
-        // TASK-332: the eviction flag now travels alongside the optimistic-lock
-        // token (absent here — the request declared no `expectedUpdatedAt`).
-        { evictProductStockCaches: false, expectedUpdatedAt: undefined },
+        // TASK-332: the eviction flag travels alongside the optimistic-lock
+        // token, required since TASK-2537.
+        { evictProductStockCaches: false, expectedUpdatedAt: new Date(ORDER_VERSION) },
       );
     });
 
@@ -2515,7 +2518,11 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.SHIPPED, confirmUnpaidShipment: true })
+        .send({
+          expectedUpdatedAt: ORDER_VERSION,
+          status: OrderStatus.SHIPPED,
+          confirmUnpaidShipment: true,
+        })
         .expect(200);
 
       expect(orderRepositoryMock.updateStatus).toHaveBeenCalledWith(
@@ -2544,7 +2551,7 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.SHIPPED })
+        .send({ expectedUpdatedAt: ORDER_VERSION, status: OrderStatus.SHIPPED })
         .expect(200);
 
       expect(orderRepositoryMock.updateStatus.mock.calls[0][5]).not.toHaveProperty('note');
@@ -2556,7 +2563,11 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.SHIPPED, confirmUnpaidShipment: 'yes please' })
+        .send({
+          expectedUpdatedAt: ORDER_VERSION,
+          status: OrderStatus.SHIPPED,
+          confirmUnpaidShipment: 'yes please',
+        })
         .expect(400);
 
       expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
@@ -2570,7 +2581,7 @@ describe('OrderController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.PROCESSING })
+        .send({ expectedUpdatedAt: ORDER_VERSION, status: OrderStatus.PROCESSING })
         .expect(409);
 
       expect(response.body.error).toBe('ORDER_TRANSITION_INVALID');
@@ -2629,7 +2640,7 @@ describe('OrderController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.PENDING })
+        .send({ expectedUpdatedAt: ORDER_VERSION, status: OrderStatus.PENDING })
         .expect(200);
 
       expect(response.body.data.status).toBe(OrderStatus.PENDING);
@@ -2639,7 +2650,7 @@ describe('OrderController (e2e)', () => {
         PaymentStatus.PENDING,
         admin.id,
         // TASK-332: the optimistic-lock token (absent here) rides as the 5th arg.
-        { expectedUpdatedAt: undefined },
+        { expectedUpdatedAt: new Date(ORDER_VERSION) },
       );
       expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
     });
@@ -2661,7 +2672,7 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.PENDING })
+        .send({ expectedUpdatedAt: ORDER_VERSION, status: OrderStatus.PENDING })
         .expect(409);
 
       expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
@@ -2673,7 +2684,7 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: 'NOT_A_STATUS' })
+        .send({ expectedUpdatedAt: ORDER_VERSION, status: 'NOT_A_STATUS' })
         .expect(400);
 
       expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
@@ -2686,7 +2697,7 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/nonexistent-uuid/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.PROCESSING })
+        .send({ expectedUpdatedAt: ORDER_VERSION, status: OrderStatus.PROCESSING })
         .expect(404);
 
       expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
@@ -2698,7 +2709,7 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.PROCESSING })
+        .send({ expectedUpdatedAt: ORDER_VERSION, status: OrderStatus.PROCESSING })
         .expect(403);
 
       expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
@@ -2731,7 +2742,7 @@ describe('OrderController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${token}`)
-        .send({ status: OrderStatus.PROCESSING })
+        .send({ expectedUpdatedAt: ORDER_VERSION, status: OrderStatus.PROCESSING })
         .expect(409);
 
       expect(response.body.error).toBe('ORDER_REVIVE_REFUNDED_PAYMENT');
@@ -3286,7 +3297,7 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${generateAccessToken(admin.id, admin.role)}`)
-        .send({ status: OrderStatus.SHIPPED })
+        .send({ status: OrderStatus.SHIPPED, expectedUpdatedAt: ORDER_VERSION })
         .expect(200);
 
       // Asked for the account's chats OR the order's.
@@ -3331,7 +3342,7 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1/status')
         .set('Authorization', `Bearer ${generateAccessToken(admin.id, admin.role)}`)
-        .send({ status: OrderStatus.SHIPPED })
+        .send({ status: OrderStatus.SHIPPED, expectedUpdatedAt: ORDER_VERSION })
         .expect(200);
 
       expect(mailOutboxServiceMock.enqueueOrderShipped).toHaveBeenCalledTimes(1);
@@ -3833,7 +3844,8 @@ describe('OrderController (e2e)', () => {
           .send({ shippingCost: 180 })
           .expect(400);
 
-        expect(res.body.error).toBe('ORDER_VERSION_REQUIRED');
+        // TASK-2537: now a validation error — the token is required for every edit.
+        expect(JSON.stringify(res.body.message)).toContain('expectedUpdatedAt');
         expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
       });
 
@@ -3890,13 +3902,13 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ trackingNumber: '2045 0000 0000 01' })
+        .send({ expectedUpdatedAt: ORDER_VERSION, trackingNumber: '2045 0000 0000 01' })
         .expect(200);
 
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-e2e-1',
         { trackingNumber: '20450000000001' },
-        { changedBy: admin.id },
+        { expectedUpdatedAt: new Date(ORDER_VERSION), changedBy: admin.id },
       );
     });
 
@@ -3906,7 +3918,7 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ trackingNumber: '123' })
+        .send({ expectedUpdatedAt: ORDER_VERSION, trackingNumber: '123' })
         .expect(400);
 
       expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
@@ -3918,7 +3930,7 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ trackingNumber: 'ТТН буде пізніше' })
+        .send({ expectedUpdatedAt: ORDER_VERSION, trackingNumber: 'ТТН буде пізніше' })
         .expect(400);
 
       expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
@@ -3949,13 +3961,13 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ internalNotes: 'Передзвонити' })
+        .send({ expectedUpdatedAt: ORDER_VERSION, internalNotes: 'Передзвонити' })
         .expect(200);
 
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-e2e-1',
         { internalNotes: 'Передзвонити' },
-        { changedBy: admin.id },
+        { expectedUpdatedAt: new Date(ORDER_VERSION), changedBy: admin.id },
       );
       // Not `{ trackingNumber: 'ТТН уточнюється', … }`: the legacy value is not
       // re-sent, so it is never judged — and never rewritten either.
@@ -3974,14 +3986,14 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ trackingNumber: '   ' })
+        .send({ expectedUpdatedAt: ORDER_VERSION, trackingNumber: '   ' })
         .expect(200);
 
       // A blank field means "cleared", not "the empty string".
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-e2e-1',
         { trackingNumber: null },
-        { changedBy: admin.id },
+        { expectedUpdatedAt: new Date(ORDER_VERSION), changedBy: admin.id },
       );
     });
 
@@ -4061,9 +4073,67 @@ describe('OrderController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/orders/order-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ shippingAddress: newAddress, trackingNumber: '20450000000001' })
+        .send({
+          expectedUpdatedAt: ORDER_VERSION,
+          shippingAddress: newAddress,
+          trackingNumber: '20450000000001',
+        })
         .expect(409);
 
+      expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── TASK-2537: every admin order write carries the version it was made from ──
+  //
+  // Two operators with one order open: without the token the plain status path
+  // and a notes-only edit were bare writes by id — the later save silently won.
+  describe('admin order writes require the version token (TASK-2537)', () => {
+    const auth = () => `Bearer ${generateAccessToken(admin.id, admin.role)}`;
+
+    it('400 for PATCH …/status without expectedUpdatedAt — nothing moves', async () => {
+      orderRepositoryMock.findById.mockResolvedValue(makeOrder({ status: OrderStatus.CONFIRMED }));
+
+      const res = await request(app.getHttpServer())
+        .patch('/api/admin/orders/order-e2e-1/status')
+        .set('Authorization', auth())
+        .send({ status: OrderStatus.PROCESSING })
+        .expect(400);
+
+      expect(JSON.stringify(res.body.message)).toContain('expectedUpdatedAt');
+      expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+      expect(orderRepositoryMock.cancelAndRestock).not.toHaveBeenCalled();
+    });
+
+    it('400 for a notes-only PATCH …/:orderId without expectedUpdatedAt — nothing written', async () => {
+      orderRepositoryMock.findById.mockResolvedValue(makeOrder());
+
+      const res = await request(app.getHttpServer())
+        .patch('/api/admin/orders/order-e2e-1')
+        .set('Authorization', auth())
+        .send({ internalNotes: 'Передзвонити' })
+        .expect(400);
+
+      expect(JSON.stringify(res.body.message)).toContain('expectedUpdatedAt');
+      expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
+    });
+
+    it('409 ORDER_STALE when operator B saves notes over operator A’s newer edit', async () => {
+      // Both opened the order at 10:15; A saved first, so the row is at 10:20.
+      orderRepositoryMock.findById.mockResolvedValue(
+        makeOrder({
+          internalNotes: 'A: клієнт просить дзвінок',
+          updatedAt: new Date('2026-07-28T10:20:00.000Z'),
+        }),
+      );
+
+      const res = await request(app.getHttpServer())
+        .patch('/api/admin/orders/order-e2e-1')
+        .set('Authorization', auth())
+        .send({ internalNotes: 'B: нічого', expectedUpdatedAt: '2026-07-28T10:15:00.000Z' })
+        .expect(409);
+
+      expect(res.body.error).toBe('ORDER_STALE');
       expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
     });
   });

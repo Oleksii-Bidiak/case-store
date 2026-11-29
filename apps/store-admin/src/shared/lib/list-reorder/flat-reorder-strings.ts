@@ -40,6 +40,50 @@ export function orderedIdsIfChanged(
   return same ? null : next;
 }
 
+/**
+ * The flat PATCH body: the COMPLETE new order plus the order it was made FROM —
+ * or `null` when nothing moved (no request).
+ *
+ * `expectedIds` (TASK-2606) is the exact order this tab loaded. The API refuses
+ * with 409 `REORDER_STALE` when the list no longer is that order — another tab
+ * reordered it, or removed or added a row — instead of silently writing over
+ * it. The undo runs `toPayload(next, prev)`, so it expects the order the move
+ * just saved, never the one the move started from.
+ */
+export function flatReorderPayload(
+  from: TreeItem[],
+  to: TreeItem[],
+): { orderedIds: string[]; expectedIds: string[] } | null {
+  const orderedIds = orderedIdsIfChanged(from, to);
+  return orderedIds === null
+    ? null
+    : { orderedIds, expectedIds: from.map((item) => item.id) };
+}
+
+/**
+ * Query options for the recovery read after a refused reorder (TASK-2607):
+ * `staleTime: 0`, because after a refusal the cached list is by definition not
+ * the server's, and the app-wide five-minute `staleTime` would make
+ * `fetchQuery` hand the cached list back without sending a request.
+ */
+export function freshListRead<T extends object>(
+  options: T,
+): T & { staleTime: 0 } {
+  return { ...options, staleTime: 0 };
+}
+
+/**
+ * A refusal after which the list on screen is known to be wrong and is re-read
+ * (TASK-2607): a row the payload names is gone. With `expectedIds` the API
+ * answers a removed row with 409, but a 404 must not leave the old list up.
+ */
+export function isFlatReorderMissingRow(
+  status: number | undefined,
+  code: string | undefined,
+): boolean {
+  return status === 404 || code === "REORDER_NOT_FOUND";
+}
+
 /** HTTP 409 — or the stale code, whatever status carried it. */
 export function isFlatReorderConflict(
   status: number | undefined,
@@ -61,7 +105,9 @@ export const flatReorderStrings: ReorderLifecycleStrings = {
       case "REORDER_DUPLICATE_ID":
         return rejected.REORDER_DUPLICATE_ID(name);
       case "REORDER_NOT_FOUND":
-        return rejected.REORDER_NOT_FOUND(name);
+        // The missing row is whichever one another tab removed — not
+        // necessarily the dragged one — so the message names no row.
+        return rejected.REORDER_NOT_FOUND;
       case undefined:
       case "":
         // No coded body at all ⇒ network / 500.

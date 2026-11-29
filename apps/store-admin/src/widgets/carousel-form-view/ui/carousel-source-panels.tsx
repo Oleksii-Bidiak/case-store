@@ -12,7 +12,11 @@ import {
   type CarouselPickedItem,
 } from "@/features/carousel-item-picker";
 import { formatCurrency } from "@/shared/lib";
-import { Skeleton } from "@/shared/ui";
+import {
+  Skeleton,
+  StaleWritePanel,
+  type StaleWritePanelProps,
+} from "@/shared/ui";
 import { FormSectionCard } from "@/shared/ui/form-section-card";
 import { dict } from "@/shared/config";
 
@@ -56,17 +60,23 @@ export function itemsPayload(items: readonly CarouselPickedItem[]) {
   };
 }
 
-/** «Вибрані вручну»: the picker over the host's list, or its loading state. */
+/**
+ * «Вибрані вручну»: the picker over the host's list, or its loading state.
+ * `conflict` (TASK-2537): a colleague changed the list since this draft began
+ * — the panel sits in the list's own section, not in the bar.
+ */
 export function ManualItemsPanel({
   items,
   onChange,
   isLoading = false,
   isError = false,
+  conflict = null,
 }: {
   items: readonly CarouselPickedItem[];
   onChange: (next: CarouselPickedItem[]) => void;
   isLoading?: boolean;
   isError?: boolean;
+  conflict?: StaleWritePanelProps | null;
 }) {
   if (isLoading) {
     return (
@@ -88,7 +98,13 @@ export function ManualItemsPanel({
       </FormSectionCard>
     );
   }
-  return <CarouselItemPicker items={items} onChange={onChange} />;
+  return (
+    <CarouselItemPicker
+      items={items}
+      onChange={onChange}
+      notice={conflict ? <StaleWritePanel {...conflict} /> : null}
+    />
+  );
 }
 
 /**

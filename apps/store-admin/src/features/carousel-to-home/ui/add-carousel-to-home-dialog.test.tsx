@@ -41,8 +41,8 @@ function block(id: string, sortOrder: number, extra: object = {}) {
     isSystem: true,
     isOrphaned: false,
     isEmpty: false,
-    createdAt: "",
-    updatedAt: "",
+    createdAt: "2026-06-01T09:00:00.000Z",
+    updatedAt: "2026-06-01T09:00:00.000Z",
     ...extra,
   };
 }
@@ -159,9 +159,67 @@ describe("AddCarouselToHomeDialog", () => {
     await waitFor(() => expect(put).toHaveLength(1));
     expect(put[0]).toEqual({
       id: "popular",
-      body: { tabs: ["hits", "new", "sale"] },
+      body: {
+        tabs: ["hits", "new", "sale"],
+        expectedUpdatedAt: "2026-06-01T09:00:00.000Z",
+      },
     });
     expect(posted).toEqual([]);
+  });
+
+  // TASK-1906 / TASK-2537: a colleague edited the tabs while the dialog was
+  // open. The append is computed — there is nothing to keep: the block is
+  // re-read and the next try appends to the colleague's tabs, with their token.
+  it("a stale tab append re-reads the block and the next try goes through", async () => {
+    const FRESH_AT = "2026-06-02T12:00:00.000Z";
+    let served: { id: string; updatedAt: string }[] = WITH_TABS;
+    server.use(
+      http.get("*/api/admin/home-blocks", () =>
+        HttpResponse.json({ data: served }),
+      ),
+      http.get("*/api/admin/home-blocks/:id", ({ params }) =>
+        HttpResponse.json({
+          data: served.find((row) => row.id === params.id),
+        }),
+      ),
+      http.put("*/api/admin/home-blocks/:id", async ({ params, request }) => {
+        const body = (await request.json()) as { expectedUpdatedAt?: string };
+        put.push({ id: String(params.id), body });
+        const current = served.find((row) => row.id === params.id);
+        if (body.expectedUpdatedAt !== current?.updatedAt) {
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({ data: current });
+      }),
+    );
+    const { onOpenChange } = renderDialog();
+
+    await userEvent.click(await screen.findByRole("radio", { name: t.asTab }));
+    // The colleague removed «Новинки» in another tab.
+    served = WITH_TABS.map((row) =>
+      row.id === "popular"
+        ? {
+            ...row,
+            tabs: [{ sortOrder: 0, carousel: summary("hits", "Хіти") }],
+            updatedAt: FRESH_AT,
+          }
+        : row,
+    );
+    await userEvent.click(screen.getByRole("button", { name: t.submit }));
+
+    expect(await screen.findByText(t.staleBlock)).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    await userEvent.click(screen.getByRole("button", { name: t.submit }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(put[1]).toEqual({
+      id: "popular",
+      body: { tabs: ["hits", "sale"], expectedUpdatedAt: FRESH_AT },
+    });
   });
 
   it("disables «Вкладкою в блоці» when the page has no TABS block", async () => {

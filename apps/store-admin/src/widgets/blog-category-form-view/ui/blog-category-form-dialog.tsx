@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/shared/ui/toast";
@@ -9,10 +9,13 @@ import {
   blogCategoryFormValuesToCreateDto,
   blogCategoryFormValuesToUpdateDto,
   placeBlogCategorySaveError,
+  type BlogCategoryFormLock,
   type BlogCategoryFormSetError,
   type BlogCategoryFormValues,
+  type BlogCategorySaveLock,
 } from "@/features/blog-category-form";
 import {
+  fetchFreshBlogCategory,
   getAdminBlogControllerFindCategoriesQueryKey,
   getAdminBlogControllerFindCategoryQueryKey,
   useAdminBlogControllerCreateCategory,
@@ -23,6 +26,7 @@ import { PERM } from "@/entities/permission";
 import { useAuth } from "@/entities/session";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { refusalMessage } from "@/shared/lib/refusal-message";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import {
   Dialog,
   DialogContent,
@@ -43,6 +47,12 @@ const c = dict.blogCategories;
  * a reload, can be linked to, and the list's «⋯ → Редагувати» is a plain link.
  * Closing drops the param. Opens only for `blog:write`, the key every admin
  * blog endpoint requires.
+ *
+ * TASK-2537 / TASK-2538: an edit carries the category's `updatedAt` the draft
+ * started from; a colleague's save in between is a 409 and the panel above
+ * the buttons. Esc, the overlay, ✕ and «Скасувати» ask before dropping a
+ * draft. The edit body reads the category through its own query, which the
+ * panel's fresh fetch refreshes — the form follows it (Rule 2a).
  */
 export function BlogCategoryFormDialog() {
   const searchParams = useSearchParams();
@@ -55,13 +65,14 @@ export function BlogCategoryFormDialog() {
 
   const close = () => updateParams({ new: undefined, edit: undefined });
 
+  const [isDirty, setIsDirty] = useState(false);
+  const guardedOpenChange = useDirtyDialogGuard(open && isDirty, (next) => {
+    if (!next) close();
+  });
+  const guardedClose = () => guardedOpenChange(false);
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) close();
-      }}
-    >
+    <Dialog open={open} onOpenChange={guardedOpenChange}>
       {open ? (
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
@@ -70,9 +81,18 @@ export function BlogCategoryFormDialog() {
             </DialogTitle>
           </DialogHeader>
           {isCreate ? (
-            <CreateBody onDone={close} />
+            <CreateBody
+              onDone={close}
+              onCancel={guardedClose}
+              onDirtyChange={setIsDirty}
+            />
           ) : (
-            <EditBody categoryId={editId} onDone={close} />
+            <EditBody
+              categoryId={editId}
+              onDone={close}
+              onCancel={guardedClose}
+              onDirtyChange={setIsDirty}
+            />
           )}
         </DialogContent>
       ) : null}
@@ -88,7 +108,15 @@ function useInvalidateCategories() {
     });
 }
 
-function CreateBody({ onDone }: { onDone: () => void }) {
+interface BodyProps {
+  /** The save went through: close without asking. */
+  onDone: () => void;
+  /** «Скасувати» — asks first when the form holds a draft. */
+  onCancel: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+}
+
+function CreateBody({ onDone, onCancel, onDirtyChange }: BodyProps) {
   const create = useAdminBlogControllerCreateCategory();
   const invalidate = useInvalidateCategories();
 
@@ -117,7 +145,8 @@ function CreateBody({ onDone }: { onDone: () => void }) {
   return (
     <BlogCategoryForm
       onSubmit={handleSubmit}
-      onCancel={onDone}
+      onCancel={onCancel}
+      onDirtyChange={onDirtyChange}
       isPending={create.isPending}
       submitLabel={c.createSubmit}
     />
@@ -127,10 +156,9 @@ function CreateBody({ onDone }: { onDone: () => void }) {
 function EditBody({
   categoryId,
   onDone,
-}: {
-  categoryId: string;
-  onDone: () => void;
-}) {
+  onCancel,
+  onDirtyChange,
+}: BodyProps & { categoryId: string }) {
   const queryClient = useQueryClient();
   const invalidate = useInvalidateCategories();
   const { data, isLoading, isError, error } =
@@ -145,22 +173,51 @@ function EditBody({
     if (isNotFound) onDone();
   }, [isNotFound, onDone]);
 
+  // TASK-2537: the version the draft is judged against, and the way back to
+  // the server's one — the fresh fetch lands in this body's own query.
+  const lock: BlogCategoryFormLock | undefined = category
+    ? {
+        current: category.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshBlogCategory(queryClient, categoryId);
+          void invalidate();
+          return {
+            version: fresh.updatedAt,
+            values: { name: fresh.name, slug: fresh.slug },
+          };
+        },
+      }
+    : undefined;
+
   const handleSubmit = (
     values: BlogCategoryFormValues,
     setError: BlogCategoryFormSetError,
+    save: BlogCategorySaveLock,
   ) => {
     update.mutate(
-      { id: categoryId, data: blogCategoryFormValuesToUpdateDto(values) },
       {
-        onSuccess: () => {
+        id: categoryId,
+        data: {
+          ...blogCategoryFormValuesToUpdateDto(values),
+          expectedUpdatedAt: save.expectedUpdatedAt,
+        },
+      },
+      {
+        onSuccess: (response) => {
+          // The version just written, into the query this body reads — a
+          // quick reopen must not start from the one it replaced.
+          queryClient.setQueryData(
+            getAdminBlogControllerFindCategoryQueryKey(categoryId),
+            response,
+          );
           void invalidate();
-          void queryClient.invalidateQueries({
-            queryKey: getAdminBlogControllerFindCategoryQueryKey(categoryId),
-          });
           toast.success(c.toastUpdated);
           onDone();
         },
         onError: (error) => {
+          // A colleague saved first: the panel — checked before the
+          // slug-taken 409, which shares the status.
+          if (save.onSaveError(error)) return;
           if (placeBlogCategorySaveError(error, setError)) return;
           toast.error(refusalMessage(error) ?? c.toastUpdateFailed);
         },
@@ -191,8 +248,10 @@ function EditBody({
     <BlogCategoryForm
       id={categoryId}
       defaultValues={{ name: category.name, slug: category.slug }}
+      lock={lock}
       onSubmit={handleSubmit}
-      onCancel={onDone}
+      onCancel={onCancel}
+      onDirtyChange={onDirtyChange}
       isPending={update.isPending}
     />
   );

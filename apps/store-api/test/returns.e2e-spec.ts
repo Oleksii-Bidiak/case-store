@@ -134,6 +134,8 @@ describe('Admin returns queue (e2e)', () => {
 
   const url = '/api/admin/returns';
   const now = new Date('2026-07-10T10:00:00.000Z');
+  /** `makeReturnRow()`'s updatedAt, echoed back by every admin write (TASK-2537). */
+  const LOADED = now.toISOString();
 
   const makeReturnRow = (overrides: Record<string, unknown> = {}) => ({
     id: '550e8400-e29b-41d4-a716-446655440000',
@@ -479,7 +481,11 @@ describe('Admin returns queue (e2e)', () => {
       await request(app.getHttpServer())
         .patch(`${url}/${returnId}`)
         .set('Authorization', adminToken())
-        .send({ status: ReturnStatus.RECEIVED, refundedAmount: '499.00' })
+        .send({
+          expectedUpdatedAt: LOADED,
+          status: ReturnStatus.RECEIVED,
+          refundedAmount: '499.00',
+        })
         .expect(400);
 
       expect(prismaServiceMock.return.updateMany).not.toHaveBeenCalled();
@@ -489,7 +495,7 @@ describe('Admin returns queue (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch(`${url}/${returnId}`)
         .set('Authorization', adminToken())
-        .send({ status: ReturnStatus.REFUNDED })
+        .send({ expectedUpdatedAt: LOADED, status: ReturnStatus.REFUNDED })
         .expect(400);
 
       expect(response.body.error).toBe('RETURN_REFUND_DERIVED');
@@ -507,7 +513,7 @@ describe('Admin returns queue (e2e)', () => {
           'Authorization',
           `Bearer ${generateAccessToken(role === 'ADMIN' ? testAdmin.id : testManager.id, role)}`,
         )
-        .send(body);
+        .send({ expectedUpdatedAt: LOADED, ...body });
 
     /** One of three 499.00 units back, nothing paid out: computed credit 49 900. */
     const refundReturn = makeReturnRow({
@@ -541,7 +547,12 @@ describe('Admin returns queue (e2e)', () => {
       );
 
       expect(prismaServiceMock.return.updateMany).toHaveBeenCalledWith({
-        where: { id: returnId, decision: ReturnDecision.REFUND, creditKop: { not: null } },
+        where: {
+          id: returnId,
+          decision: ReturnDecision.REFUND,
+          creditKop: { not: null },
+          updatedAt: now,
+        },
         data: { creditKop: 40_000, creditReason: 'Без зарядного блока' },
       });
       // The cover is read before the write: a change that breaks it moves a
@@ -599,6 +610,63 @@ describe('Admin returns queue (e2e)', () => {
     });
   });
 
+  // ─── TASK-2537: a return write carries the version it was made from ─────────
+  describe('PATCH /api/admin/returns — the version token is required (TASK-2537)', () => {
+    const returnId = '550e8400-e29b-41d4-a716-446655440000';
+    const patch = (path: string, body: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .patch(`${url}/${returnId}${path}`)
+        .set('Authorization', `Bearer ${generateAccessToken(testAdmin.id, 'ADMIN')}`)
+        .send(body);
+    /** Refused by validation for the missing token, not by some later rule. */
+    const expectTokenRefusal = (body: { message?: unknown }) =>
+      expect(JSON.stringify(body.message)).toContain('expectedUpdatedAt');
+
+    beforeEach(() => {
+      prismaServiceMock.return.findUnique.mockResolvedValue(
+        makeReturnRow({
+          status: ReturnStatus.APPROVED,
+          decision: ReturnDecision.REFUND,
+          creditKop: 49_900,
+        }),
+      );
+    });
+
+    it('400 for a notes-only PATCH without expectedUpdatedAt, writing nothing', async () => {
+      const response = await patch('', { operatorNotes: 'x' }).expect(400);
+
+      expectTokenRefusal(response.body);
+
+      expect(prismaServiceMock.return.update).not.toHaveBeenCalled();
+      expect(prismaServiceMock.return.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('400 for a status PATCH without expectedUpdatedAt, writing nothing', async () => {
+      const response = await patch('', { status: ReturnStatus.RECEIVED }).expect(400);
+
+      expectTokenRefusal(response.body);
+
+      expect(prismaServiceMock.return.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('400 for PATCH …/credit without expectedUpdatedAt, writing nothing', async () => {
+      const response = await patch('/credit', { creditKop: 40_000, reason: 'x' }).expect(400);
+
+      expectTokenRefusal(response.body);
+
+      expect(prismaServiceMock.return.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('exposes updatedAt on the admin card, to be echoed back', async () => {
+      const response = await request(app.getHttpServer())
+        .get(`${url}/${returnId}`)
+        .set('Authorization', `Bearer ${generateAccessToken(testAdmin.id, 'ADMIN')}`)
+        .expect(200);
+
+      expect(response.body.data.updatedAt).toBe(now.toISOString());
+    });
+  });
+
   // ─── Stable error codes on the wire (TASK-1966) ─────────────────────────────
   //
   // The real service and repository run, so this pins that the `error` code the
@@ -629,7 +697,7 @@ describe('Admin returns queue (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch(`${url}/${returnId}`)
         .set('Authorization', adminToken())
-        .send({ status: ReturnStatus.RECEIVED })
+        .send({ expectedUpdatedAt: LOADED, status: ReturnStatus.RECEIVED })
         .expect(409);
 
       expect(response.body).toMatchObject({
@@ -647,7 +715,7 @@ describe('Admin returns queue (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch(`${url}/${returnId}`)
         .set('Authorization', adminToken())
-        .send({ status: ReturnStatus.RECEIVED, restock: true })
+        .send({ expectedUpdatedAt: LOADED, status: ReturnStatus.RECEIVED, restock: true })
         .expect(409);
 
       expect(response.body.error).toBe('RETURN_ALREADY_RESTOCKED');
@@ -1026,7 +1094,7 @@ describe('Admin returns queue (e2e)', () => {
         const response = await request(app.getHttpServer())
           .patch(`${url}/${returnId}`)
           .set('Authorization', `Bearer ${generateAccessToken(testAdmin.id, 'ADMIN')}`)
-          .send({ status })
+          .send({ expectedUpdatedAt: LOADED, status })
           .expect(400);
 
         expect(response.body.error).toBe('RETURN_USE_DECISION_ENDPOINT');
@@ -1043,32 +1111,35 @@ describe('Admin returns queue (e2e)', () => {
       request(app.getHttpServer())
         .patch(`${url}/${returnId}`)
         .set('Authorization', `Bearer ${generateAccessToken(testAdmin.id, 'ADMIN')}`)
-        .send(body);
+        .send({ expectedUpdatedAt: LOADED, ...body });
 
     it.each([ReturnStatus.REQUESTED, ReturnStatus.REJECTED, ReturnStatus.REFUNDED])(
       'saves the notes on a %s return without a transition',
       async (status) => {
         prismaServiceMock.return.findUnique.mockResolvedValue(makeReturnRow({ status }));
-        prismaServiceMock.return.update.mockResolvedValue(
+        prismaServiceMock.return.updateMany.mockResolvedValue({ count: 1 });
+        prismaServiceMock.return.findUniqueOrThrow.mockResolvedValue(
           makeReturnRow({ status, operatorNotes: 'Дзвонив клієнт' }),
         );
 
         const response = await patch({ operatorNotes: '  Дзвонив клієнт ' }).expect(200);
 
         expect(response.body.data).toMatchObject({ status, operatorNotes: 'Дзвонив клієнт' });
-        expect(prismaServiceMock.return.update).toHaveBeenCalledWith(
-          expect.objectContaining({
-            where: { id: returnId },
-            data: { operatorNotes: 'Дзвонив клієнт' },
-          }),
-        );
-        expect(prismaServiceMock.return.updateMany).not.toHaveBeenCalled();
+        // TASK-2537: guarded by the version the screen was loaded with.
+        expect(prismaServiceMock.return.updateMany).toHaveBeenCalledWith({
+          where: { id: returnId, updatedAt: now },
+          data: { operatorNotes: 'Дзвонив клієнт' },
+        });
+        expect(prismaServiceMock.return.update).not.toHaveBeenCalled();
       },
     );
 
     it('writes an audit row return.resolve keyed by the return', async () => {
       prismaServiceMock.return.findUnique.mockResolvedValue(makeReturnRow());
-      prismaServiceMock.return.update.mockResolvedValue(makeReturnRow({ operatorNotes: 'x' }));
+      prismaServiceMock.return.updateMany.mockResolvedValue({ count: 1 });
+      prismaServiceMock.return.findUniqueOrThrow.mockResolvedValue(
+        makeReturnRow({ operatorNotes: 'x' }),
+      );
 
       await patch({ operatorNotes: 'x' }).expect(200);
       await new Promise((resolve) => setImmediate(resolve));

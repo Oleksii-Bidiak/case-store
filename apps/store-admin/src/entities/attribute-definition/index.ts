@@ -18,6 +18,9 @@ export {
   getAttributeDefinitionControllerFacetCeilingQueryKey,
 } from "@/shared/api";
 
+// TASK-2537: one definition past the cache, for a save refused as stale.
+export { fetchFreshAttributeDefinition } from "./lib/fetch-fresh-attribute-definition";
+
 export {
   AttributeDefinitionEntityType,
   CreateAttributeDefinitionDtoType,

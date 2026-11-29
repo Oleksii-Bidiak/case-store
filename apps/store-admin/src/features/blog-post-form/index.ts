@@ -1,4 +1,8 @@
-export { BlogPostForm } from "./ui/blog-post-form";
+export {
+  BlogPostForm,
+  type BlogPostFormLock,
+  type BlogPostSaveLock,
+} from "./ui/blog-post-form";
 export {
   blogPostSchema,
   blogPostFormValuesToCreateDto,
@@ -7,6 +11,7 @@ export {
   type BlogPostStatus,
   type BlogPostFormInput,
   type BlogPostFormValues,
+  type BlogPostUpdateFields,
 } from "./model/blog-post-schema";
 export {
   placeBlogPostSaveError,

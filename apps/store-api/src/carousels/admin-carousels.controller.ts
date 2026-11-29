@@ -73,12 +73,29 @@ class CarouselResponseEnvelope {
 /**
  * Response envelope for a carousel's hand-picked item list.
  */
+class CarouselItemListMeta {
+  @ApiProperty({
+    description:
+      'The version of the item list (sha256 over product + position, TASK-2537). Send it ' +
+      'back as `expectedVersion` to `PUT /admin/carousels/:id/items`; if the list changed ' +
+      'since, that write is refused with 409 STALE_WRITE. Independent of the carousel’s ' +
+      '`updatedAt`: saving the carousel form does not move it, and saving the items does ' +
+      'not move the carousel’s.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+  })
+  version!: string;
+}
+
 class CarouselItemListResponse {
   @ApiProperty({
     type: [CarouselItemEntity],
     description: 'Hand-picked items ordered by sort order, with product summaries',
   })
   data!: CarouselItemEntity[];
+
+  @ApiProperty({ type: CarouselItemListMeta })
+  meta!: CarouselItemListMeta;
 }
 
 /**
@@ -104,6 +121,7 @@ class CarouselItemListResponse {
   CarouselResponseEnvelope,
   CarouselItemEntity,
   CarouselItemProductEntity,
+  CarouselItemListMeta,
   CarouselItemListResponse,
 )
 @Controller('admin/carousels')
@@ -154,13 +172,14 @@ export class AdminCarouselController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Validation error or REORDER_DUPLICATE_ID',
+    description: 'Validation error (e.g. no `expectedIds`) or REORDER_DUPLICATE_ID',
   })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   @ApiResponse({ status: 404, description: 'REORDER_NOT_FOUND — an id is not a carousel' })
   @ApiResponse({
     status: 409,
-    description: 'REORDER_STALE — another admin changed the list first',
+    description:
+      'REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry',
   })
   async reorder(@Body() dto: ReorderCarouselsDto): Promise<AdminCarouselListResponse> {
     const page = await this.carouselService.reorder(dto);
@@ -199,14 +218,26 @@ export class AdminCarouselController {
   @ApiOperation({ summary: 'Update a carousel (admin)' })
   @ApiParam({ name: 'id', description: 'Carousel UUID' })
   @ApiResponse({ status: 200, description: 'Carousel updated', type: CarouselResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Carousel (or target category) not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the carousel’s `updatedAt`: a ' +
+      'colleague saved or published it since the form loaded; nothing was written, reload ' +
+      'and retry (TASK-2537). The item list is guarded separately (`PUT …/items`)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateCarouselDto,
   ): Promise<CarouselResponseEnvelope> {
-    const carousel = await this.carouselService.update(id, dto);
+    const { expectedUpdatedAt, ...input } = dto;
+    const carousel = await this.carouselService.update(id, input, expectedUpdatedAt);
 
     return { data: carousel };
   }
@@ -258,25 +289,40 @@ export class AdminCarouselController {
   @ApiResponse({ status: 404, description: 'Carousel not found' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async getItems(@Param('id') id: string): Promise<CarouselItemListResponse> {
-    const items = await this.carouselService.getItems(id);
+    const { items, version } = await this.carouselService.getItems(id);
 
-    return { data: items };
+    return { data: items, meta: { version } };
   }
 
   @Put(':id/items')
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: "Full-replace a carousel's hand-picked items (admin)" })
   @ApiParam({ name: 'id', description: 'Carousel UUID' })
-  @ApiResponse({ status: 200, description: 'Replaced items', type: CarouselItemListResponse })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 200,
+    description: 'Replaced items, with the version this write produced',
+    type: CarouselItemListResponse,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input data, including a missing or malformed expectedVersion (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Carousel not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedVersion is no longer the list’s `meta.version`: a ' +
+      'colleague replaced the items since the page loaded; nothing was written, reload and ' +
+      'retry (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async setItems(
     @Param('id') id: string,
     @Body() dto: SetCarouselItemsDto,
   ): Promise<CarouselItemListResponse> {
-    const items = await this.carouselService.setItems(id, dto);
+    const { expectedVersion, ...input } = dto;
+    const { items, version } = await this.carouselService.setItems(id, input, expectedVersion);
 
-    return { data: items };
+    return { data: items, meta: { version } };
   }
 }

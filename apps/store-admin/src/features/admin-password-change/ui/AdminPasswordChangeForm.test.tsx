@@ -8,7 +8,15 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { AdminPasswordChangeForm } from "./AdminPasswordChangeForm";
+
+// The unsaved-changes guard (TASK-2538) navigates through the App Router.
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn() }),
+  usePathname: () => "/profile",
+}));
 
 jest.mock("@/shared/ui/toast", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -243,5 +251,38 @@ describe("AdminPasswordChangeForm", () => {
     renderWithProviders(<AdminPasswordChangeForm />);
 
     expect(screen.getByText(d.passwordDescription)).toBeInTheDocument();
+  });
+});
+
+describe("AdminPasswordChangeForm — leaving with a typed password (TASK-2538)", () => {
+  function renderGuarded() {
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <AdminPasswordChangeForm />
+      </UnsavedChangesProvider>,
+    );
+  }
+  const menu = () => screen.getByRole("link", { name: "Замовлення" });
+
+  it("lets an untouched form go, asks once something is typed", async () => {
+    const user = userEvent.setup();
+    renderGuarded();
+
+    await user.click(menu());
+    expect(
+      screen.queryByText(dict.canon.unsavedLeaveTitle),
+    ).not.toBeInTheDocument();
+
+    await user.type(current(), "old-secret");
+    await user.click(menu());
+
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

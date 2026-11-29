@@ -13,6 +13,7 @@ import { PrismaService } from '../src/prisma';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+import { StaleWriteException } from '../src/common/concurrency';
 
 /**
  * E2E tests for the SiteContact module (TASK-154).
@@ -52,9 +53,12 @@ describe('SiteContact (e2e)', () => {
     activate: jest.fn(),
   };
 
+  /** The version the admin form loaded the settings with (TASK-2537). */
+  const VERSION = '2026-01-01T00:00:00.000Z';
+
   const siteContactRepositoryMock = {
     findSettings: jest.fn(),
-    upsertSettings: jest.fn(),
+    updateSettings: jest.fn(),
   };
 
   const prismaServiceMock = {
@@ -133,8 +137,16 @@ describe('SiteContact (e2e)', () => {
   // ─── Public endpoint ──────────────────────────────────────────────────────────
 
   describe('GET /api/site-contact', () => {
-    it('returns an empty entity (all null fields) when the row is unseeded', async () => {
-      siteContactRepositoryMock.findSettings.mockResolvedValue(null);
+    // TASK-2537: the repository's read creates an unseeded singleton bare, so the GET
+    // maps that row — all contacts null — and its updatedAt is a real version.
+    it('returns all-null contacts for the bare row of an unseeded database', async () => {
+      siteContactRepositoryMock.findSettings.mockResolvedValue({
+        ...settingsRow,
+        email: null,
+        phone: null,
+        workingHours: null,
+        viberLink: null,
+      });
 
       const response = await request(app.getHttpServer()).get('/api/site-contact').expect(200);
 
@@ -190,16 +202,19 @@ describe('SiteContact (e2e)', () => {
         phone: '+380 67 000 0000',
         workingHours: 'Пн–Пт 10–18',
       };
-      siteContactRepositoryMock.upsertSettings.mockResolvedValue({ ...settingsRow, ...body });
+      siteContactRepositoryMock.updateSettings.mockResolvedValue({ ...settingsRow, ...body });
 
       const response = await request(app.getHttpServer())
         .put('/api/admin/site-contact')
         .set('Authorization', `Bearer ${token}`)
-        .send(body)
+        .send({ ...body, expectedUpdatedAt: VERSION })
         .expect(200);
 
       expect(response.body.data).toMatchObject(body);
-      expect(siteContactRepositoryMock.upsertSettings).toHaveBeenCalledWith(body);
+      expect(siteContactRepositoryMock.updateSettings).toHaveBeenCalledWith(
+        body,
+        new Date(VERSION),
+      );
     });
 
     it('returns 400 for an invalid email', async () => {
@@ -208,7 +223,7 @@ describe('SiteContact (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/site-contact')
         .set('Authorization', `Bearer ${token}`)
-        .send({ email: 'not-an-email' })
+        .send({ email: 'not-an-email', expectedUpdatedAt: VERSION })
         .expect(400);
     });
 
@@ -218,22 +233,49 @@ describe('SiteContact (e2e)', () => {
       await request(app.getHttpServer())
         .put('/api/admin/site-contact')
         .set('Authorization', `Bearer ${token}`)
-        .send({ viberLink: 'not-a-url' })
+        .send({ viberLink: 'not-a-url', expectedUpdatedAt: VERSION })
         .expect(400);
     });
 
     it('is idempotent — a repeated PUT returns the latest values', async () => {
       const token = generateAccessToken(testAdmin.id, 'ADMIN');
       const body = { email: 'second@test.ua' };
-      siteContactRepositoryMock.upsertSettings.mockResolvedValue({ ...settingsRow, ...body });
+      siteContactRepositoryMock.updateSettings.mockResolvedValue({ ...settingsRow, ...body });
 
       const response = await request(app.getHttpServer())
         .put('/api/admin/site-contact')
         .set('Authorization', `Bearer ${token}`)
-        .send(body)
+        .send({ ...body, expectedUpdatedAt: VERSION })
         .expect(200);
 
       expect(response.body.data).toMatchObject({ email: 'second@test.ua' });
+    });
+
+    // TASK-2537: two admin tabs on one screen — the later save must not win silently.
+    it('returns 400 naming expectedUpdatedAt when the version token is missing', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .put('/api/admin/site-contact')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ email: 'hello@test.ua' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(siteContactRepositoryMock.updateSettings).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 STALE_WRITE when a colleague saved first', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+      siteContactRepositoryMock.updateSettings.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .put('/api/admin/site-contact')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ email: 'hello@test.ua', expectedUpdatedAt: VERSION })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
     });
   });
 });

@@ -4,11 +4,14 @@ import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/shared/ui/toast";
 import {
+  fetchFreshStaffPermissions,
   getGetStaffPermissionsQueryKey,
   getListStaffQueryKey,
   groupByZone,
   matchingTemplate,
   PermissionZoneGrid,
+  rebasePermissionDraft,
+  samePermissionSet,
   useApplyPermissionTemplate,
   useGetStaffPermissions,
   useListPermissionTemplates,
@@ -27,12 +30,21 @@ import {
   SelectValue,
 } from "@/shared/ui";
 import { apiErrorMessage } from "@/shared/lib";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import { dict } from "@/shared/config";
 
 const d = dict.staff;
 
 /** «Оберіть шаблон» placeholder — a sentinel, because Radix rejects `""`. */
 const NO_TEMPLATE = "__none__";
+
+/** The set the grid's ticks are measured against, and its version. */
+interface PermissionsBase {
+  userId: string;
+  version: string;
+  permissions: readonly string[];
+}
 
 interface StaffPermissionsFormProps {
   userId: string;
@@ -66,6 +78,10 @@ interface StaffPermissionsFormProps {
  * lifted from the retired `PermissionMatrixForm`, where it existed because
  * switching roles had to repaint the grid; here it earns its keep on the refetch
  * after «Застосувати шаблон», which changes the server set under an open form.
+ * Only a CLEAN grid re-seeds: unsaved ticks are replayed on the new set
+ * (`rebasePermissionDraft`, TASK-2463), and the save and the template apply
+ * carry the version the operator started from (`expectedVersion`, TASK-2537),
+ * so a colleague's write in between is a 409 and the stale-write panel.
  *
  * ## Why applying a template is a request and not a local seed
  *
@@ -100,18 +116,59 @@ export function StaffPermissionsForm({
     () => [...(entity?.permissions ?? [])].sort(),
     [entity?.permissions],
   );
+  const serverVersion = entity?.version ?? "";
 
-  // forms.md Rule 1a — resynchronised during render whenever the server answer
-  // changes (a refetch after «Застосувати шаблон», or another tab's edit).
-  const signature = `${userId}::${serverPermissions.join(",")}`;
-  const [syncedSignature, setSyncedSignature] = useState(signature);
+  // The set the ticks are measured against — what the operator started from —
+  // and the version it was read at (TASK-2537).
+  const [base, setBase] = useState<PermissionsBase>(() => ({
+    userId,
+    version: serverVersion,
+    permissions: serverPermissions,
+  }));
   const [granted, setGranted] = useState<ReadonlySet<string>>(
     () => new Set(serverPermissions),
   );
+  const isDirty = !samePermissionSet([...granted], base.permissions);
+
+  // forms.md Rule 1a — resynchronised during render whenever the server answer
+  // changes (a refetch after «Застосувати шаблон», or another tab's edit). A
+  // clean grid re-seeds; a dirty one keeps the operator's ticks and replays
+  // them on the new set (TASK-2463 — this used to wipe them). Another person
+  // is always a fresh seed.
+  const signature = `${userId}::${serverVersion}::${serverPermissions.join(",")}`;
+  const [syncedSignature, setSyncedSignature] = useState(signature);
   if (signature !== syncedSignature) {
     setSyncedSignature(signature);
-    setGranted(new Set(serverPermissions));
+    setGranted(
+      isDirty && base.userId === userId
+        ? rebasePermissionDraft(granted, base.permissions, serverPermissions)
+        : new Set(serverPermissions),
+    );
+    setBase({ userId, version: serverVersion, permissions: serverPermissions });
   }
+
+  // A menu link or closing the tab asks before dropping unsaved ticks.
+  useUnsavedChangesGuard(canWrite && isDirty);
+
+  // TASK-2537: the save and «Застосувати шаблон» are judged against the
+  // version the operator started editing; a colleague's write in between is
+  // a 409 and the panel in the bar.
+  const stale = useStaleWriteGuard<readonly string[]>({
+    isDirty,
+    current: base.version,
+    fetchFresh: async () => {
+      const fresh = await fetchFreshStaffPermissions(queryClient, userId);
+      return {
+        version: fresh.version,
+        values: [...fresh.permissions].sort(),
+      };
+    },
+    resetTo: (fresh) => {
+      const permissions = fresh.values ?? [];
+      setGranted(new Set(permissions));
+      setBase({ userId, version: fresh.version, permissions });
+    },
+  });
 
   const [templateId, setTemplateId] = useState<string>(NO_TEMPLATE);
 
@@ -149,10 +206,6 @@ export function StaffPermissionsForm({
       </section>
     );
   }
-
-  const isDirty =
-    granted.size !== serverPermissions.length ||
-    serverPermissions.some((key) => !granted.has(key));
 
   const toggleOne = (key: string) =>
     setGranted((current) => {
@@ -192,14 +245,26 @@ export function StaffPermissionsForm({
   };
 
   const handleSave = () => {
+    const permissions = [...granted].sort();
     updatePermissions.mutate(
-      { id: userId, data: { permissions: [...granted].sort() } },
       {
-        onSuccess: () => {
+        id: userId,
+        data: { permissions, expectedVersion: stale.token },
+      },
+      {
+        onSuccess: (response) => {
+          // Saved, so clean at once — not only when the refetch lands.
+          setBase({
+            userId,
+            version: response.data?.version ?? base.version,
+            permissions,
+          });
           invalidate();
           toast.success(d.permissionsToastSaved);
         },
         onError: (error) => {
+          // A colleague wrote first: the panel, not a toast.
+          if (stale.onSaveError(error)) return;
           // The level refusal explains itself far better than a generic toast.
           toast.error(apiErrorMessage(error) ?? d.permissionsToastFailed);
         },
@@ -212,14 +277,24 @@ export function StaffPermissionsForm({
     if (!chosen) return;
 
     applyTemplate.mutate(
-      { id: chosen.id, data: { userId } },
+      { id: chosen.id, data: { userId, expectedVersion: stale.token } },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          // The template REPLACES the set: the grid shows it, clean, on the
+          // version the server returned (no re-read needed for the next save).
+          const after = [...(response.data?.after ?? [])].sort();
+          setGranted(new Set(after));
+          setBase({
+            userId,
+            version: response.data?.version ?? base.version,
+            permissions: after,
+          });
           invalidate();
           setTemplateId(NO_TEMPLATE);
           toast.success(d.templateApplyToastDone(chosen.name));
         },
         onError: (error) => {
+          if (stale.onSaveError(error)) return;
           toast.error(apiErrorMessage(error) ?? d.templateApplyToastFailed);
         },
       },
@@ -236,10 +311,10 @@ export function StaffPermissionsForm({
   );
   const order = (entity.catalogue ?? []).map((entry) => entry.key);
   const added = order.filter(
-    (key) => granted.has(key) && !serverPermissions.includes(key),
+    (key) => granted.has(key) && !base.permissions.includes(key),
   );
   const removed = order.filter(
-    (key) => !granted.has(key) && serverPermissions.includes(key),
+    (key) => !granted.has(key) && base.permissions.includes(key),
   );
   const changeSummary = isDirty
     ? d.permissionsChanged(
@@ -259,7 +334,7 @@ export function StaffPermissionsForm({
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if (canWrite && isDirty && !isPending) handleSave();
+        if (canWrite && isDirty && !isPending && !stale.conflict) handleSave();
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -325,7 +400,9 @@ export function StaffPermissionsForm({
               variant="outline"
               className="bg-background"
               onClick={handleApplyTemplate}
-              disabled={templateId === NO_TEMPLATE || isPending}
+              disabled={
+                templateId === NO_TEMPLATE || isPending || stale.conflict
+              }
             >
               {d.templateApplySubmit}
             </Button>
@@ -350,7 +427,7 @@ export function StaffPermissionsForm({
         <FormActionsBar
           variant="sticky"
           summary={changeSummary}
-          onDiscard={() => setGranted(new Set(serverPermissions))}
+          onDiscard={() => setGranted(new Set(base.permissions))}
           saveLabel={
             updatePermissions.isPending
               ? d.permissionsSaving
@@ -359,6 +436,7 @@ export function StaffPermissionsForm({
           formId={formId}
           isSaving={isPending}
           saveDisabled={!isDirty}
+          conflict={stale.panel}
         />
       )}
     </form>

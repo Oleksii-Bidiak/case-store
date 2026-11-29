@@ -19,6 +19,7 @@ import {
   Input,
 } from "@/shared/ui";
 import { useDebouncedCallback } from "@/shared/lib/use-debounced-callback";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { formatCurrency } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { dict } from "@/shared/config";
@@ -93,6 +94,9 @@ export function AddPositionsDialog({
     }
     onOpenChange(next);
   };
+  // TASK-2538: ticked products are a draft — Esc, a click outside or
+  // «Скасувати» asks before dropping them. The search text alone is not.
+  const guardedClose = useDirtyDialogGuard(open && selected.size > 0, close);
 
   const blockedReason = (product: ProductEntity): string | null => {
     if (!product.groupId) return null;
@@ -102,7 +106,7 @@ export function AddPositionsDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={close}>
+    <Dialog open={open} onOpenChange={guardedClose}>
       <DialogContent className="sm:max-w-150">
         <DialogHeader>
           <DialogTitle>{g.pickerTitle}</DialogTitle>
@@ -190,7 +194,7 @@ export function AddPositionsDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={() => close(false)}
+              onClick={() => guardedClose(false)}
               className="max-md:h-11"
             >
               {dict.common.cancel}

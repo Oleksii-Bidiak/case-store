@@ -319,8 +319,15 @@ export class AttributeDefinitionService {
     return AttributeDefinitionEntity.fromPrisma(created);
   }
 
-  /** Update a template (admin-only). */
-  async update(id: string, dto: UpdateAttributeDefinitionDto): Promise<AttributeDefinitionEntity> {
+  /**
+   * Update a template (admin-only). 409 STALE_WRITE when `expectedUpdatedAt` — the
+   * `updatedAt` the editor row loaded — is no longer the row's (TASK-2537).
+   */
+  async update(
+    id: string,
+    dto: Omit<UpdateAttributeDefinitionDto, 'expectedUpdatedAt'>,
+    expectedUpdatedAt: string,
+  ): Promise<AttributeDefinitionEntity> {
     const existing = await this.repository.findById(id);
     if (!existing) {
       throw new NotFoundException('Characteristic not found');
@@ -346,16 +353,20 @@ export class AttributeDefinitionService {
       }
     }
 
-    const updated = await this.repository.update(id, {
-      key: dto.key,
-      label: dto.label,
-      type: dto.type,
-      unit: dto.unit,
-      isFilterable: dto.isFilterable,
-      sortOrder: dto.sortOrder,
-      // When switching away from SELECT, clear stale options; otherwise pass through.
-      options: dto.type !== undefined && dto.type !== AttributeType.SELECT ? null : dto.options,
-    });
+    const updated = await this.repository.update(
+      id,
+      {
+        key: dto.key,
+        label: dto.label,
+        type: dto.type,
+        unit: dto.unit,
+        isFilterable: dto.isFilterable,
+        sortOrder: dto.sortOrder,
+        // When switching away from SELECT, clear stale options; otherwise pass through.
+        options: dto.type !== undefined && dto.type !== AttributeType.SELECT ? null : dto.options,
+      },
+      expectedUpdatedAt,
+    );
     await this.purgeFacetCache();
     return AttributeDefinitionEntity.fromPrisma(updated);
   }
@@ -388,7 +399,7 @@ export class AttributeDefinitionService {
 
     let defs;
     try {
-      defs = await this.repository.reorder(categoryId, dto.orderedIds);
+      defs = await this.repository.reorder(categoryId, dto.orderedIds, dto.expectedIds);
     } catch (error) {
       throw reorderErrorToHttp(error);
     }

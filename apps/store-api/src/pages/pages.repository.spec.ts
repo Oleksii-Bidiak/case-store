@@ -3,7 +3,7 @@ import { PageKind, PublishStatus, SlugRedirectEntity } from '@prisma/client';
 import { PrismaService } from '../prisma';
 import { SlugRedirectRepository } from '../slug-redirect';
 import { PageRepository } from './pages.repository';
-import { ReorderStaleError } from '../common/reorder';
+import { ReorderStaleError, buildSortOrderUpdate } from '../common/reorder';
 
 const mockPage = {
   id: 'page-uuid-1',
@@ -33,6 +33,7 @@ const pageDelegate = {
   findMany: jest.fn(),
   findFirst: jest.fn(),
   findUnique: jest.fn(),
+  findUniqueOrThrow: jest.fn(),
   count: jest.fn(),
   aggregate: jest.fn(),
   create: jest.fn(),
@@ -346,24 +347,25 @@ describe('PageRepository', () => {
           { ...mockPage, sortOrder: 1 },
         ]);
 
-      const result = await repository.reorderAll([b, a]);
+      const result = await repository.reorderAll([b, a], [a, b]);
 
       expect(result.total).toBe(2);
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
-      expect(prismaMock.page.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b },
-        data: { sortOrder: 0 },
-      });
-      expect(prismaMock.page.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a },
-        data: { sortOrder: 1 },
-      });
+      // The lock, then ONE raw sort-order write (TASK-2667) — never `updateMany`, which
+      // would re-stamp `updatedAt`, the edit form's version token.
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('page', [
+          { id: b, sortOrder: 0 },
+          { id: a, sortOrder: 1 },
+        ]),
+      );
+      expect(prismaMock.page.updateMany).not.toHaveBeenCalled();
     });
 
     it('rejects a PARTIAL ordering (a row appeared underneath the client) as stale', async () => {
       prismaMock.page.findMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
-      await expect(repository.reorderAll([a])).rejects.toBeInstanceOf(ReorderStaleError);
+      await expect(repository.reorderAll([a], [a, b])).rejects.toBeInstanceOf(ReorderStaleError);
       expect(prismaMock.page.updateMany).not.toHaveBeenCalled();
     });
 
@@ -389,49 +391,51 @@ describe('PageRepository', () => {
         .mockResolvedValueOnce([mockPage, mockPage, mockPage]);
 
       // Only the last two swap; `a` stays first.
-      await repository.reorderAll([a, c, b]);
+      await repository.reorderAll([a, c, b], [a, b, c]);
 
       // The snapshot MUST carry the current slots — without them nothing can be skipped.
       expect(prismaMock.page.findMany).toHaveBeenNthCalledWith(1, {
         select: { id: true, sortOrder: true },
+        // …in the admin list's order, which `expectedIds` is compared against (TASK-2606).
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       });
-      expect(prismaMock.page.updateMany).toHaveBeenCalledTimes(2);
-      expect(prismaMock.page.updateMany).not.toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: a } }),
+      // `a` is not in the statement at all.
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('page', [
+          { id: c, sortOrder: 1 },
+          { id: b, sortOrder: 2 },
+        ]),
       );
-      expect(prismaMock.page.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: c },
-        data: { sortOrder: 1 },
-      });
-      expect(prismaMock.page.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: b },
-        data: { sortOrder: 2 },
-      });
     });
   });
 
   describe('update', () => {
-    it('forwards partial data without touching status when omitted', async () => {
-      prismaMock.page.update.mockResolvedValue(mockPage);
+    /** TASK-2537: every edit echoes the `updatedAt` its form loaded. */
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
-      await repository.update('page-uuid-1', { title: 'Renamed' });
+    beforeEach(() => {
+      pageDelegate.updateMany.mockResolvedValue({ count: 1 });
+      pageDelegate.findUniqueOrThrow.mockResolvedValue(mockPage);
+    });
 
-      expect(prismaMock.page.update).toHaveBeenCalledWith({
-        where: { id: 'page-uuid-1' },
+    it('forwards partial data without touching status when omitted — guarded by the loaded version', async () => {
+      await repository.update('page-uuid-1', { title: 'Renamed' }, LOADED_AT);
+
+      expect(pageDelegate.updateMany).toHaveBeenCalledWith({
+        where: { id: 'page-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { title: 'Renamed' },
       });
     });
 
     it('writes the derived isActive mirror when status changes', async () => {
-      prismaMock.page.update.mockResolvedValue(mockPage);
+      await repository.update(
+        'page-uuid-1',
+        { status: PublishStatus.PUBLISHED, publishedAt: mockPage.publishedAt },
+        LOADED_AT,
+      );
 
-      await repository.update('page-uuid-1', {
-        status: PublishStatus.PUBLISHED,
-        publishedAt: mockPage.publishedAt,
-      });
-
-      expect(prismaMock.page.update).toHaveBeenCalledWith({
-        where: { id: 'page-uuid-1' },
+      expect(pageDelegate.updateMany).toHaveBeenCalledWith({
+        where: { id: 'page-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: expect.objectContaining({
           status: PublishStatus.PUBLISHED,
           publishedAt: mockPage.publishedAt,
@@ -440,39 +444,43 @@ describe('PageRepository', () => {
       });
     });
 
-    it('never opens a transaction nor records a redirect when slugRename is absent', async () => {
-      prismaMock.page.update.mockResolvedValue(mockPage);
+    it('records no redirect when slugRename is absent, and echoes the row re-read in the transaction', async () => {
+      const result = await repository.update('page-uuid-1', { title: 'Renamed' }, LOADED_AT);
 
-      await repository.update('page-uuid-1', { title: 'Renamed' });
+      expect(result).toBe(mockPage);
+      expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
+    });
 
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    it('refuses a stale save with 409 STALE_WRITE before any redirect is recorded (TASK-2537)', async () => {
+      pageDelegate.updateMany.mockResolvedValue({ count: 0 });
+      pageDelegate.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(
+        repository.update('page-uuid-1', { slug: 'new-slug' }, LOADED_AT, {
+          from: { kind: PageKind.LEGAL, slug: 'privacy-policy' },
+          to: { kind: PageKind.LEGAL, slug: 'new-slug' },
+        }),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
       expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
     });
 
     it('runs the page update + recordRename inside one transaction when slugRename is given', async () => {
       const renamed = { ...mockPage, slug: 'new-slug' };
-      txMock.page.update.mockResolvedValue(renamed);
+      pageDelegate.findUniqueOrThrow.mockResolvedValue(renamed);
 
-      const result = await repository.update(
-        'page-uuid-1',
-        { slug: 'new-slug' },
-        {
-          from: { kind: PageKind.LEGAL, slug: 'privacy-policy' },
-          to: { kind: PageKind.LEGAL, slug: 'new-slug' },
-        },
-      );
+      const result = await repository.update('page-uuid-1', { slug: 'new-slug' }, LOADED_AT, {
+        from: { kind: PageKind.LEGAL, slug: 'privacy-policy' },
+        to: { kind: PageKind.LEGAL, slug: 'new-slug' },
+      });
 
       expect(result).toBe(renamed);
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
-      expect(txMock.page.update).toHaveBeenCalledWith({
-        where: { id: 'page-uuid-1' },
+      expect(pageDelegate.updateMany).toHaveBeenCalledWith({
+        where: { id: 'page-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { slug: 'new-slug' },
       });
       // The ledger write receives the SAME transaction client the update ran on — which
-      // is what makes the rename and the redirect atomic. (It is no longer provable by
-      // asserting the singleton delegate went untouched: since TASK-428 the singleton and
-      // the transaction client share ONE delegate mock, because `create` and `reorderAll`
-      // write through `tx.page` too.)
+      // is what makes the rename and the redirect atomic.
       // TASK-566: the redirect is recorded between ADDRESSES — the page kind is the
       // namespace, so a LEGAL rename never touches an INFO page's aliases of the same slug.
       expect(slugRedirectRepositoryMock.recordRename).toHaveBeenCalledWith(
@@ -481,20 +489,16 @@ describe('PageRepository', () => {
         { scope: PageKind.LEGAL, slug: 'privacy-policy' },
         { scope: PageKind.LEGAL, slug: 'new-slug' },
       );
-      expect(prismaMock.page.update).toHaveBeenCalledTimes(1);
+      expect(pageDelegate.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+        slugRedirectRepositoryMock.recordRename.mock.invocationCallOrder[0],
+      );
     });
 
     it('records a kind move that keeps the slug as a move between namespaces (TASK-566)', async () => {
-      txMock.page.update.mockResolvedValue({ ...mockPage, kind: PageKind.INFO });
-
-      await repository.update(
-        'page-uuid-1',
-        { kind: PageKind.INFO },
-        {
-          from: { kind: PageKind.LEGAL, slug: 'delivery' },
-          to: { kind: PageKind.INFO, slug: 'delivery' },
-        },
-      );
+      await repository.update('page-uuid-1', { kind: PageKind.INFO }, LOADED_AT, {
+        from: { kind: PageKind.LEGAL, slug: 'delivery' },
+        to: { kind: PageKind.INFO, slug: 'delivery' },
+      });
 
       expect(slugRedirectRepositoryMock.recordRename).toHaveBeenCalledWith(
         txMock,

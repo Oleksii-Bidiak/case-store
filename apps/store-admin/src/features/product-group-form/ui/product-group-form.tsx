@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
 import {
   Controller,
@@ -31,6 +31,10 @@ import {
 import { FormSectionCard } from "@/shared/ui/form-section-card";
 import { formatCurrency } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import { dict, STOREFRONT_URL } from "@/shared/config";
 import {
   PRODUCT_GROUP_LIMITS,
@@ -53,6 +57,22 @@ const FORM_ID = "product-group-form";
 
 export type ProductGroupFormSetError = UseFormSetError<ProductGroupFormInput>;
 
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface ProductGroupFormLock {
+  /** The group's `updatedAt` as loaded. */
+  current: string;
+  /** The group past the cache, mapped to form values. */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<ProductGroupFormInput>>>;
+}
+
+/** What the page's save needs from the lock (TASK-2537). */
+export interface ProductGroupSaveLock {
+  /** Send as `expectedUpdatedAt`. Empty in create mode. */
+  expectedUpdatedAt: string;
+  /** Call FIRST in `onError`: `true` — a stale 409, the panel handles it. */
+  onSaveError: (error: unknown) => boolean;
+}
+
 /** Empty form baseline used for create mode and as the merge base in edit mode. */
 const EMPTY_VALUES: ProductGroupFormInput = {
   name: "",
@@ -60,13 +80,23 @@ const EMPTY_VALUES: ProductGroupFormInput = {
   isActive: true,
 };
 
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new group has no saved version"));
+
 interface ProductGroupFormProps {
   /**
-   * Entity id (edit mode). forms.md Rule 2b: the form re-seeds from
-   * `defaultValues` only when it is a DIFFERENT group, never on a refetch.
+   * Entity id (edit mode). forms.md Rule 2a: the form follows the group
+   * through `values` + `keepDirtyValues` — a refetch refreshes the fields the
+   * operator has not touched and keeps the ones they have.
    */
   id?: string;
   defaultValues?: Partial<ProductGroupFormInput>;
+  /**
+   * Edit mode (TASK-2537): a colleague's save in between is a 409 and the
+   * panel in the bar.
+   */
+  lock?: ProductGroupFormLock;
   /** The group's positions — the source of axis suggestions, values, problems. */
   positions?: readonly ProductSiblingEntity[];
   /** `setError` puts a server refusal under its field (TASK-1984) — hand it
@@ -74,6 +104,7 @@ interface ProductGroupFormProps {
   onSubmit: (
     values: ProductGroupFormValues,
     setError: ProductGroupFormSetError,
+    save: ProductGroupSaveLock,
   ) => void;
   isPending: boolean;
   submitLabel?: string;
@@ -114,6 +145,7 @@ const errorId = (field: string) => `group-${field}-error`;
 export function ProductGroupForm({
   id,
   defaultValues,
+  lock,
   positions = [],
   onSubmit,
   isPending,
@@ -122,6 +154,7 @@ export function ProductGroupForm({
   readOnly = false,
   renderPositions,
 }: ProductGroupFormProps) {
+  const seed: ProductGroupFormInput = { ...EMPTY_VALUES, ...defaultValues };
   const {
     register,
     control,
@@ -131,16 +164,12 @@ export function ProductGroupForm({
     formState: { errors, submitCount, dirtyFields },
   } = useForm<ProductGroupFormInput, unknown, ProductGroupFormValues>({
     resolver: zodResolver(productGroupSchema),
-    defaultValues: { ...EMPTY_VALUES, ...defaultValues },
+    // forms.md Rule 2a in edit mode: follow the group, keep the edits — so
+    // «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. Create mode seeds once.
+    ...(id ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
   });
-
-  // forms.md Rule 2b: re-seed only for a different group, never on a refetch.
-  useEffect(() => {
-    if (id && defaultValues) {
-      reset({ ...EMPTY_VALUES, ...defaultValues });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
 
   const { fields, append, remove, move } = useFieldArray({
     control,
@@ -170,10 +199,25 @@ export function ProductGroupForm({
     ] as Array<string | null>
   ).filter((section): section is string => section !== null);
 
+  // TASK-2537: the token is the version the operator started editing; a
+  // colleague's save in between is a 409 and the panel in the bar.
+  const stale = useStaleWriteGuard<Partial<ProductGroupFormInput>>({
+    isDirty: dirtySections.length > 0,
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset({ ...EMPTY_VALUES, ...fresh.values }, { keepDirtyValues: false }),
+  });
+
   return (
     <form
       id={FORM_ID}
-      onSubmit={handleSubmit((values) => onSubmit(values, setError))}
+      onSubmit={handleSubmit((values) =>
+        onSubmit(values, setError, {
+          expectedUpdatedAt: stale.token,
+          onSaveError: stale.onSaveError,
+        }),
+      )}
       className="flex flex-col gap-4"
       noValidate
     >
@@ -305,6 +349,10 @@ export function ProductGroupForm({
           dirtySections={dirtySections}
           saveLabel={isPending ? dict.common.saving : submitLabel}
           isSaving={isPending}
+          // TASK-2538: leaving a dirty group asks — the menu, and «Скасувати»
+          // below, which is a plain link the click guard catches.
+          guardUnsaved
+          conflict={stale.panel}
         >
           <Button asChild variant="outline">
             <Link href={cancelHref}>{dict.common.cancel}</Link>

@@ -67,7 +67,13 @@ export class MediaUsageRepository {
    * URLs with no usage are present in the map with an empty array, so a caller
    * never has to distinguish "not asked" from "not used".
    */
-  async findUsage(urls: string[]): Promise<Map<string, MediaUsage[]>> {
+  async findUsage(
+    urls: string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<Map<string, MediaUsage[]>> {
+    // TASK-2517: the asset delete asks inside its transaction, after the asset lock, so
+    // the answer sees a logo pick that committed while it waited.
+    const db = tx ?? this.prisma;
     const result = new Map<string, MediaUsage[]>(urls.map((url) => [url, []]));
     if (urls.length === 0) {
       return result;
@@ -100,7 +106,7 @@ export class MediaUsageRepository {
 
     const [products, categories, brands, banners, posts, pages, seo, productImages] =
       await Promise.all([
-        this.prisma.product.findMany({
+        db.product.findMany({
           where: {
             OR: [{ ogImage: exact }, ...urls.map((url) => ({ description: { contains: url } }))],
           },
@@ -108,19 +114,19 @@ export class MediaUsageRepository {
         }),
         // Live categories only (TASK-653): a deleted category is never restored
         // (decision B-2), so its image must not block deleting the media file.
-        this.prisma.category.findMany({
+        db.category.findMany({
           where: { deletedAt: null, OR: [{ image: exact }, { ogImage: exact }] },
           select: { id: true, name: true, image: true, ogImage: true },
         }),
-        this.prisma.brand.findMany({
+        db.brand.findMany({
           where: { logo: exact },
           select: { id: true, name: true, logo: true },
         }),
-        this.prisma.banner.findMany({
+        db.banner.findMany({
           where: { imageUrl: exact },
           select: { id: true, title: true, imageUrl: true },
         }),
-        this.prisma.blogPost.findMany({
+        db.blogPost.findMany({
           where: {
             OR: [
               { coverImageUrl: exact },
@@ -136,16 +142,16 @@ export class MediaUsageRepository {
             content: true,
           },
         }),
-        this.prisma.page.findMany({
+        db.page.findMany({
           where: {
             OR: [{ ogImage: exact }, ...urls.map((url) => ({ content: { contains: url } }))],
           },
           select: { id: true, title: true, ogImage: true, content: true },
         }),
-        this.prisma.seoSettings.findFirst({
+        db.seoSettings.findFirst({
           select: { id: true, defaultOgImage: true, logoUrl: true },
         }),
-        this.prisma.productImage.findMany({
+        db.productImage.findMany({
           where: { url: exact },
           select: { url: true, product: { select: { id: true, name: true } } },
         }),
@@ -282,9 +288,9 @@ export class MediaUsageRepository {
     return result;
   }
 
-  /** Every current reference to one URL. */
-  async findUsageForUrl(url: string): Promise<MediaUsage[]> {
-    const map = await this.findUsage([url]);
+  /** Every current reference to one URL — inside the caller's transaction when given. */
+  async findUsageForUrl(url: string, tx?: Prisma.TransactionClient): Promise<MediaUsage[]> {
+    const map = await this.findUsage([url], tx);
     return map.get(url) ?? [];
   }
 

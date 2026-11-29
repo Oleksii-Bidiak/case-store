@@ -55,11 +55,24 @@ export class AdminSearchSynonymsController {
     description: 'Saved',
     type: SearchSynonymsSaveResponseEnvelope,
   })
-  @ApiResponse({ status: 400, description: 'Invalid synonym list' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid synonym list, or a missing or malformed expectedVersion (TASK-2537)',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized — missing or invalid token' })
   @ApiResponse({ status: 403, description: 'Forbidden — settings:search required' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedVersion is no longer the stored list’s `version`: a ' +
+      'colleague saved the synonyms since the screen loaded; nothing was written (the ' +
+      'engine was not touched), reload and retry (TASK-2537)',
+  })
   async update(@Body() dto: UpdateSearchSynonymsDto): Promise<SearchSynonymsSaveResponseEnvelope> {
-    const data = await this.service.replace(dto.groups.map((group) => group.terms));
+    const data = await this.service.replace(
+      dto.groups.map((group) => group.terms),
+      dto.expectedVersion,
+    );
     return { data };
   }
 }

@@ -4,6 +4,7 @@ import {
   Fragment,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -22,6 +23,10 @@ import {
 import { descendantsOf } from "@/shared/lib/sortable-tree";
 import { useSeoSettingsControllerGetSettings } from "@/entities/seo-settings";
 import { slugify } from "@/shared/lib";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import {
   parseKeywords,
   resolveSeoPreviewTitle,
@@ -107,12 +112,43 @@ export interface CategoryFormExtraSection {
   node: ReactNode;
 }
 
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface CategoryFormLock {
+  /** The category's `updatedAt` as loaded. */
+  current: string;
+  /** The category past the cache, mapped to form values. */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<CategoryFormInput>>>;
+}
+
+/** What the page's save needs from the lock (TASK-2537). */
+export interface CategorySaveLock {
+  /** Send as `expectedUpdatedAt`. Empty in create mode. */
+  expectedUpdatedAt: string;
+  /**
+   * Call FIRST when the category's write fails: `true` — a stale 409, the
+   * panel in the bar handles it (no toast, no field error).
+   */
+  onSaveError: (error: unknown) => boolean;
+}
+
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new category has no saved version"));
+
 interface CategoryFormProps {
-  /** Entity id (edit mode). Drives the forms.md Rule 2b reset: the form
-   *  re-seeds from `defaultValues` only when navigating to a different
-   *  category, never on a background refetch. Omitted in create mode. */
+  /**
+   * Entity id (edit mode). forms.md Rule 2a: the form follows the category
+   * through `values` + `keepDirtyValues` — a refetch refreshes the fields the
+   * operator has not touched and keeps the ones they have. A DIFFERENT id
+   * re-seeds it whole. Omitted in create mode.
+   */
   id?: string;
   defaultValues?: Partial<CategoryFormInput>;
+  /**
+   * Edit mode (TASK-2537): a colleague's save of the category in between is a
+   * 409 and the panel in the bar. The add-on template carries its own token.
+   */
+  lock?: CategoryFormLock;
   /**
    * The form's one «Зберегти». May return a promise: resolving to `true`
    * means everything saved and the form is clean again — it takes the
@@ -123,6 +159,7 @@ interface CategoryFormProps {
     /** Puts a server refusal under its field (TASK-1984, Rule 6b) — hand it
      *  to `placeCategorySaveError`. Opens the SEO block for its fields. */
     setError: CategoryFormSetError,
+    save: CategorySaveLock,
   ) => void | Promise<boolean | void>;
   isPending: boolean;
   submitLabel?: string;
@@ -169,6 +206,7 @@ export type CategoryFormSetError = UseFormSetError<CategoryFormInput>;
 export function CategoryForm({
   id,
   defaultValues,
+  lock,
   onSubmit,
   isPending,
   submitLabel = f.submit,
@@ -177,6 +215,7 @@ export function CategoryForm({
   extraDirtySections = [],
   onDiscardExtra,
 }: CategoryFormProps) {
+  const seed: CategoryFormInput = { ...EMPTY_VALUES, ...defaultValues };
   const {
     register,
     control,
@@ -188,18 +227,23 @@ export function CategoryForm({
     formState: { errors, dirtyFields },
   } = useForm<CategoryFormInput, unknown, CategoryFormValues>({
     resolver: zodResolver(categorySchema),
-    defaultValues: EMPTY_VALUES,
+    // forms.md Rule 2a in edit mode: follow the category, keep the edits — so
+    // «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. RHF re-applies `values` only when
+    // they DIFFER (deep-equal), so a re-render with the same data — the
+    // TASK-149 case — leaves an in-progress parent pick alone. Create mode
+    // seeds once.
+    ...(id ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
   });
 
-  // forms.md Rule 2b: re-seed only when navigating to a different entity (`id`
-  // changes), NOT on every render or background refetch. The previous `values`
-  // live-sync (Rule 2a) could clobber an in-progress parent selection before
-  // its dirty flag was committed under React 19 concurrent rendering, which is
-  // why the chosen parent was silently dropped on save (TASK-149).
+  // A DIFFERENT category (the route moved on) starts from its own values —
+  // `keepDirtyValues` must not carry the previous one's draft over.
+  const seededId = useRef(id);
   useEffect(() => {
-    if (id && defaultValues) {
-      reset({ ...EMPTY_VALUES, ...defaultValues });
-    }
+    if (seededId.current === id) return;
+    seededId.current = id;
+    reset(seed, { keepDirtyValues: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -370,6 +414,19 @@ export function CategoryForm({
         ? { status: "primary" as const, statusLabel: f.sectionDirty }
         : {}),
   }));
+  // TASK-2537: the token is the `updatedAt` the operator started editing the
+  // category's OWN fields from — judged by them alone, so a change in the
+  // add-on template (its own token) never holds it.
+  const ownDirty =
+    ownSections.some((section) => section.dirty) || seoSection.dirty;
+  const stale = useStaleWriteGuard<Partial<CategoryFormInput>>({
+    isDirty: ownDirty,
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset({ ...EMPTY_VALUES, ...fresh.values }, { keepDirtyValues: false }),
+  });
+
   // In form order: own sections, then the host's, then SEO.
   const dirtySections = [
     ...ownSections.filter((section) => section.dirty).map((s) => s.label),
@@ -383,9 +440,13 @@ export function CategoryForm({
   };
 
   const submit = async (values: CategoryFormValues) => {
-    const saved = await onSubmit(values, setServerError);
-    // Everything went through: what was submitted is the new baseline.
-    if (saved === true) reset(getValues());
+    const saved = await onSubmit(values, setServerError, {
+      expectedUpdatedAt: stale.token,
+      onSaveError: stale.onSaveError,
+    });
+    // Everything went through: what was submitted is the new baseline. The
+    // form-level `keepDirtyValues` would otherwise keep the dirty flags.
+    if (saved === true) reset(getValues(), { keepDirtyValues: false });
   };
 
   const onFormSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -763,11 +824,15 @@ export function CategoryForm({
         formId={FORM_ID}
         dirtySections={dirtySections}
         onDiscard={() => {
-          reset();
+          reset(undefined, { keepDirtyValues: false });
           onDiscardExtra?.();
         }}
         saveLabel={isPending ? dict.common.saving : submitLabel}
         isSaving={isPending}
+        // TASK-2538: the bar's list already names the add-on template edits
+        // (`extraDirtySections`), so leaving with any of them unsaved asks.
+        guardUnsaved
+        conflict={stale.panel}
       />
     </form>
   );

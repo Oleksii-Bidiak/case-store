@@ -10,12 +10,16 @@ import { AppModule } from '../src/app.module';
 import { AuthRepository } from '../src/auth/auth.repository';
 import { ImageProcessor, STORAGE_SERVICE } from '../src/storage';
 import { PrismaService } from '../src/prisma';
+import { StaleWriteException } from '../src/common/concurrency';
 import { PermissionRepository } from '../src/auth/permissions';
 import { MediaRepository } from '../src/media/media.repository';
 import { MediaUsageRepository } from '../src/media/media-usage.repository';
 import { MEDIA_USAGE_KINDS } from '../src/media/media-usage.types';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
 /**
  * E2E tests for the media library (TASK-441, plan 177).
@@ -78,7 +82,11 @@ describe('MediaController (e2e)', () => {
     create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
+    // TASK-2517: the delete checks and deletes inside the asset's lock, in one transaction.
+    withAssetLock: jest.fn(),
   };
+  /** The transaction the asset lock hands its body. */
+  const LOCK_TX = { tx: 'media-asset-lock' };
   const mediaUsageRepositoryMock = { findUsage: jest.fn(), findUsageForUrl: jest.fn() };
 
   function generateAccessToken(userId: string, role: string): string {
@@ -154,6 +162,9 @@ describe('MediaController (e2e)', () => {
     mediaRepositoryMock.create.mockResolvedValue(ASSET);
     mediaRepositoryMock.update.mockResolvedValue({ ...ASSET, alt: 'Новий опис' });
     mediaRepositoryMock.delete.mockResolvedValue(undefined);
+    mediaRepositoryMock.withAssetLock.mockImplementation(
+      (_id: string, body: (tx: unknown) => unknown) => body(LOCK_TX),
+    );
     mediaUsageRepositoryMock.findUsage.mockResolvedValue(new Map([[ASSET_URL, []]]));
     mediaUsageRepositoryMock.findUsageForUrl.mockResolvedValue([]);
   });
@@ -409,13 +420,38 @@ describe('MediaController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/media/asset-1')
         .set('Authorization', `Bearer ${asAdmin()}`)
-        .send({ alt: 'Новий опис', tags: ['банер'] })
+        .send({ alt: 'Новий опис', tags: ['банер'], expectedUpdatedAt: LOADED_AT })
         .expect(200);
 
-      expect(mediaRepositoryMock.update).toHaveBeenCalledWith('asset-1', {
-        alt: 'Новий опис',
-        tags: ['банер'],
-      });
+      expect(mediaRepositoryMock.update).toHaveBeenCalledWith(
+        'asset-1',
+        { alt: 'Новий опис', tags: ['банер'] },
+        LOADED_AT,
+      );
+    });
+
+    // TASK-2537: every autosave carries the version the panel holds; a stale one is a 409.
+    it('400 naming expectedUpdatedAt when an autosave sends no token', async () => {
+      const res = await request(app.getHttpServer())
+        .patch('/api/admin/media/asset-1')
+        .set('Authorization', `Bearer ${asAdmin()}`)
+        .send({ alt: 'Новий опис' })
+        .expect(400);
+
+      expect(JSON.stringify(res.body.message)).toContain('expectedUpdatedAt');
+      expect(mediaRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    it('409 STALE_WRITE when a colleague edited the asset since the panel loaded', async () => {
+      mediaRepositoryMock.update.mockRejectedValueOnce(new StaleWriteException());
+
+      const res = await request(app.getHttpServer())
+        .patch('/api/admin/media/asset-1')
+        .set('Authorization', `Bearer ${asAdmin()}`)
+        .send({ alt: 'Новий опис', expectedUpdatedAt: LOADED_AT })
+        .expect(409);
+
+      expect(res.body.error).toBe('STALE_WRITE');
     });
 
     it('rejects a body that tries to set anything else', async () => {
@@ -424,7 +460,7 @@ describe('MediaController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/media/asset-1')
         .set('Authorization', `Bearer ${asAdmin()}`)
-        .send({ url: 'http://evil.example/x.png' })
+        .send({ url: 'http://evil.example/x.png', expectedUpdatedAt: LOADED_AT })
         .expect(400);
     });
 
@@ -446,7 +482,7 @@ describe('MediaController (e2e)', () => {
         .set('Authorization', `Bearer ${asAdmin()}`)
         .expect(204);
 
-      expect(mediaRepositoryMock.delete).toHaveBeenCalledWith('asset-1');
+      expect(mediaRepositoryMock.delete).toHaveBeenCalledWith('asset-1', LOCK_TX);
       expect(storageMock.delete).toHaveBeenCalledWith('media/abc.webp');
     });
 
@@ -461,6 +497,8 @@ describe('MediaController (e2e)', () => {
         .set('Authorization', `Bearer ${asAdmin()}`)
         .expect(409);
 
+      // TASK-2517: a stable code, not the bare "Conflict"; the message is unchanged.
+      expect(response.body.error).toBe('MEDIA_IN_USE');
       expect(response.body.message).toContain('iPhone 16 Pro');
       expect(response.body.message).toContain('SEO_STORE_LOGO');
       // Nothing removed: neither the row nor the bytes a live page still serves.

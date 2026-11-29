@@ -1,6 +1,7 @@
 export {
   ProductForm,
   productFormSectionLabel,
+  type ProductFormLock,
   type ProductFormSectionId,
   type ProductFormSubmitContext,
   type ProductFormSubmitResult,
@@ -10,6 +11,7 @@ export {
   productFormValuesToDto,
   type ProductFormInput,
   type ProductFormValues,
+  type ProductUpdateFields,
 } from "./model/product-schema";
 export {
   placeProductSaveError,

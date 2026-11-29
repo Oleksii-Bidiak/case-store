@@ -35,6 +35,7 @@ import {
   Textarea,
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { apiErrorCode, formatKop, kopToInput, parseKop } from "@/shared/lib";
 
 const m = dict.orderMoney;
@@ -89,18 +90,18 @@ export function RecordReceiptAction({
         <BanknoteArrowDownIcon aria-hidden="true" />
         {m.receiptAction}
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        {open ? (
-          <ReceiptDialogBody
-            // Seeded once per opening on purpose: the dialog is a decision on
-            // the version it was opened on (see the component docblock).
-            money={money}
-            kinds={kinds}
-            onClose={() => setOpen(false)}
-            onWritten={onWritten}
-          />
-        ) : null}
-      </Dialog>
+      {/* The dialog lives inside the body: only the body knows whether it
+          holds a draft, and so whether closing it has to ask (TASK-2538). */}
+      {open ? (
+        <ReceiptDialogBody
+          // Seeded once per opening on purpose: the dialog is a decision on
+          // the version it was opened on (see the component docblock).
+          money={money}
+          kinds={kinds}
+          onClose={() => setOpen(false)}
+          onWritten={onWritten}
+        />
+      ) : null}
     </>
   );
 }
@@ -132,6 +133,15 @@ function ReceiptDialogBody({
   // The server's view of what is due may be newer than ours: once it says
   // "overpayment", the reason is required whatever we computed.
   const [serverWantsReason, setServerWantsReason] = useState(false);
+
+  const dirty =
+    kind !== kinds[0] ||
+    rawAmount !== kopToInput(opened.dueKop) ||
+    note.trim() !== "";
+  // Esc, the overlay, ✕ and «Скасувати» ask before dropping a draft.
+  const guardedOpenChange = useDirtyDialogGuard(dirty, (next) => {
+    if (!next) onClose();
+  });
 
   const typedKop = parseKop(rawAmount);
   const overpaid =
@@ -199,105 +209,117 @@ function ReceiptDialogBody({
       : m.receiptSubmitBare;
 
   return (
-    <DialogContent>
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <DialogHeader>
-          <DialogTitle>{m.receiptTitle}</DialogTitle>
-          <DialogDescription>
-            {opened.dueKop > 0
-              ? m.receiptDescriptionDue(dueText)
-              : m.receiptDescriptionNothingDue}
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open onOpenChange={guardedOpenChange}>
+      <DialogContent>
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex flex-col gap-4"
+        >
+          <DialogHeader>
+            <DialogTitle>{m.receiptTitle}</DialogTitle>
+            <DialogDescription>
+              {opened.dueKop > 0
+                ? m.receiptDescriptionDue(dueText)
+                : m.receiptDescriptionNothingDue}
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="flex flex-col gap-2">
-          <span id={`${ids}-kind`} className="text-sm font-medium">
-            {m.receiptKindLegend}
-          </span>
-          <RadioCardGroup
-            aria-labelledby={`${ids}-kind`}
-            value={kind}
-            onValueChange={(value) => setKind(value as MoneyInKind)}
-          >
-            {kinds.map((option) => (
-              <RadioCard
-                key={option}
-                value={option}
-                title={receiptKindLabel(option)}
-              />
-            ))}
-          </RadioCardGroup>
-        </div>
+          <div className="flex flex-col gap-2">
+            <span id={`${ids}-kind`} className="text-sm font-medium">
+              {m.receiptKindLegend}
+            </span>
+            <RadioCardGroup
+              aria-labelledby={`${ids}-kind`}
+              value={kind}
+              onValueChange={(value) => setKind(value as MoneyInKind)}
+            >
+              {kinds.map((option) => (
+                <RadioCard
+                  key={option}
+                  value={option}
+                  title={receiptKindLabel(option)}
+                />
+              ))}
+            </RadioCardGroup>
+          </div>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={amountId}>{m.amountLabel}</Label>
-          <Input
-            id={amountId}
-            inputMode="decimal"
-            autoComplete="off"
-            value={rawAmount}
-            aria-invalid={amountError ? true : undefined}
-            aria-describedby={
-              amountError ? `${amountId}-error` : `${amountId}-hint`
-            }
-            onChange={(event) => {
-              setRawAmount(event.target.value);
-              setAmountError(null);
-            }}
-          />
-          <p id={`${amountId}-hint`} className="text-xs text-muted-foreground">
-            {m.amountHint}
-          </p>
-          <FieldError id={`${amountId}-error`}>{amountError}</FieldError>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={noteId}>
-            {overpaid ? m.overpaymentReasonLabel : m.noteLabel}
-          </Label>
-          <Textarea
-            id={noteId}
-            value={note}
-            maxLength={500}
-            required={overpaid}
-            aria-required={overpaid || undefined}
-            aria-invalid={noteError ? true : undefined}
-            aria-describedby={
-              noteError
-                ? `${noteId}-error`
-                : overpaid
-                  ? `${noteId}-hint`
-                  : undefined
-            }
-            onChange={(event) => {
-              setNote(event.target.value);
-              setNoteError(null);
-            }}
-          />
-          {overpaid ? (
-            <p id={`${noteId}-hint`} className="text-xs text-muted-foreground">
-              {m.overpaymentHint(dueText)}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={amountId}>{m.amountLabel}</Label>
+            <Input
+              id={amountId}
+              inputMode="decimal"
+              autoComplete="off"
+              value={rawAmount}
+              aria-invalid={amountError ? true : undefined}
+              aria-describedby={
+                amountError ? `${amountId}-error` : `${amountId}-hint`
+              }
+              onChange={(event) => {
+                setRawAmount(event.target.value);
+                setAmountError(null);
+              }}
+            />
+            <p
+              id={`${amountId}-hint`}
+              className="text-xs text-muted-foreground"
+            >
+              {m.amountHint}
             </p>
-          ) : null}
-          <FieldError id={`${noteId}-error`}>{noteError}</FieldError>
-        </div>
+            <FieldError id={`${amountId}-error`}>{amountError}</FieldError>
+          </div>
 
-        <FormAlert>{formError}</FormAlert>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={noteId}>
+              {overpaid ? m.overpaymentReasonLabel : m.noteLabel}
+            </Label>
+            <Textarea
+              id={noteId}
+              value={note}
+              maxLength={500}
+              required={overpaid}
+              aria-required={overpaid || undefined}
+              aria-invalid={noteError ? true : undefined}
+              aria-describedby={
+                noteError
+                  ? `${noteId}-error`
+                  : overpaid
+                    ? `${noteId}-hint`
+                    : undefined
+              }
+              onChange={(event) => {
+                setNote(event.target.value);
+                setNoteError(null);
+              }}
+            />
+            {overpaid ? (
+              <p
+                id={`${noteId}-hint`}
+                className="text-xs text-muted-foreground"
+              >
+                {m.overpaymentHint(dueText)}
+              </p>
+            ) : null}
+            <FieldError id={`${noteId}-error`}>{noteError}</FieldError>
+          </div>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={record.isPending}
-            onClick={onClose}
-          >
-            {m.cancel}
-          </Button>
-          <Button type="submit" disabled={record.isPending}>
-            {submitLabel}
-          </Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
+          <FormAlert>{formError}</FormAlert>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={record.isPending}
+              onClick={() => guardedOpenChange(false)}
+            >
+              {m.cancel}
+            </Button>
+            <Button type="submit" disabled={record.isPending}>
+              {submitLabel}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

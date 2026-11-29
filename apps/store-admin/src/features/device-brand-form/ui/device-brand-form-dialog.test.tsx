@@ -9,7 +9,13 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { toast } from "@/shared/ui/toast";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { DeviceBrandFormDialog } from "./device-brand-form-dialog";
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  usePathname: () => "/devices/brands",
+}));
 
 const d = dict.devices;
 const f = dict.deviceBrandForm;
@@ -27,6 +33,7 @@ const APPLE = {
   isActive: true,
   sortOrder: 0,
   modelCount: 28,
+  updatedAt: "2026-06-01T09:00:00.000Z",
 };
 
 describe("DeviceBrandFormDialog (ПР6)", () => {
@@ -76,7 +83,11 @@ describe("DeviceBrandFormDialog (ПР6)", () => {
     await userEvent.click(screen.getByRole("button", { name: f.submit }));
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ name: "Apple", isActive: false });
+    expect(bodies[0]).toMatchObject({
+      name: "Apple",
+      isActive: false,
+      expectedUpdatedAt: APPLE.updatedAt,
+    });
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
@@ -189,5 +200,146 @@ describe("DeviceBrandFormDialog (ПР6)", () => {
     expect(
       within(dialog).getAllByRole("button", { name: dict.common.close }),
     ).not.toHaveLength(0);
+  });
+});
+
+describe("DeviceBrandFormDialog — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const c = dict.canon;
+  const FRESH_AT = "2026-06-02T12:00:00.000Z";
+
+  /**
+   * The grid's row stays the one the dialog opened with (`APPLE`); the
+   * server moved on. GET serves `served.current`; a PUT with an old token is
+   * a 409.
+   */
+  function enforcingServer() {
+    const served = { current: APPLE as typeof APPLE };
+    const puts: Record<string, unknown>[] = [];
+    server.use(
+      http.get(`*/api/admin/devices/brands/${APPLE.id}`, () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+      http.put(
+        `*/api/admin/devices/brands/${APPLE.id}`,
+        async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          puts.push(body);
+          if (body.expectedUpdatedAt !== served.current.updatedAt) {
+            return HttpResponse.json(
+              { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          return HttpResponse.json({ data: served.current });
+        },
+      ),
+    );
+    return {
+      puts,
+      // The colleague switched the brand off in another tab.
+      colleague: () => {
+        served.current = { ...APPLE, isActive: false, updatedAt: FRESH_AT };
+      },
+    };
+  }
+
+  function renderGuarded(onOpenChange = jest.fn(), brand = APPLE) {
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <DeviceBrandFormDialog open onOpenChange={onOpenChange} brand={brand} />
+      </UnsavedChangesProvider>,
+    );
+    return onOpenChange;
+  }
+
+  const nameInput = () => screen.getByRole("textbox", { name: f.name });
+  const activeSwitch = () => screen.getByRole("switch", { name: f.active });
+
+  async function typeAndSave(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(nameInput(), " Inc");
+    await user.click(screen.getByRole("button", { name: f.submit }));
+  }
+
+  it("shows the panel in the dialog, keeps what was typed, and stays open", async () => {
+    const user = userEvent.setup();
+    const { puts, colleague } = enforcingServer();
+    const onOpenChange = renderGuarded();
+    colleague();
+    await typeAndSave(user);
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      await within(dialog).findByText(c.staleWriteTitle),
+    ).toBeInTheDocument();
+    expect(puts[0]).toMatchObject({ expectedUpdatedAt: APPLE.updatedAt });
+    expect(nameInput()).toHaveValue("Apple Inc");
+    expect(screen.getByRole("button", { name: f.submit })).toBeDisabled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it("«Перечитати» drops the draft and shows the colleague's version", async () => {
+    const user = userEvent.setup();
+    const { colleague } = enforcingServer();
+    renderGuarded();
+    colleague();
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(nameInput()).toHaveValue("Apple"));
+    expect(activeSwitch()).not.toBeChecked();
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the draft against the fresh version, with the colleague's untouched switch", async () => {
+    const user = userEvent.setup();
+    const { puts, colleague } = enforcingServer();
+    const onOpenChange = renderGuarded();
+    colleague();
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(nameInput()).toHaveValue("Apple Inc");
+    await waitFor(() => expect(activeSwitch()).not.toBeChecked());
+
+    await user.click(screen.getByRole("button", { name: f.submit }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(puts[1]).toMatchObject({
+      expectedUpdatedAt: FRESH_AT,
+      name: "Apple Inc",
+      isActive: false,
+    });
+  });
+
+  it("closing with an unsaved edit asks first; a clean dialog closes at once", async () => {
+    const user = userEvent.setup();
+    enforcingServer();
+    const onOpenChange = renderGuarded();
+
+    await user.type(nameInput(), " Inc");
+    await user.click(screen.getByRole("button", { name: dict.common.cancel }));
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: c.unsavedLeaveConfirm }),
+    );
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it("a clean dialog closes without asking", async () => {
+    const user = userEvent.setup();
+    enforcingServer();
+    const onOpenChange = renderGuarded();
+
+    await user.click(screen.getByRole("button", { name: dict.common.cancel }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
   });
 });

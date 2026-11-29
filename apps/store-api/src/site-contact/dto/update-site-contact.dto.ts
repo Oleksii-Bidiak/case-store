@@ -2,6 +2,7 @@ import { IsString, IsOptional, IsEmail, IsUrl, MaxLength } from 'class-validator
 import { Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsInternationalPhone, normalizeEmail } from '../../common/validators';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * DTO for updating the singleton site-contact settings (admin-only).
@@ -71,4 +72,12 @@ export class UpdateSiteContactDto {
   @IsUrl({ protocols: ['http', 'https'] }, { message: 'Instagram link must be a valid URL' })
   @MaxLength(500)
   instagramLink?: string;
+
+  /**
+   * REQUIRED (TASK-2537): of two admin tabs saving the contacts, the later save is
+   * refused with 409 STALE_WRITE instead of silently undoing the first. The `updatedAt`
+   * of the last `GET /api/site-contact`.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

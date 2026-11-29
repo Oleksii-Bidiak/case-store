@@ -85,5 +85,13 @@ export {
   type GrantableCatalogue,
 } from "./model/use-grantable-catalogue";
 
+// TASK-2537: the record past the cache, for a write refused as stale.
+export {
+  fetchFreshPermissionTemplate,
+  fetchFreshStaffPermissions,
+} from "./model/fetch-fresh";
+// TASK-2463: unsaved ticks carried onto a newer server set.
+export { rebasePermissionDraft } from "./model/rebase-draft";
+
 export { PermissionZoneGrid } from "./ui/PermissionZoneGrid";
 export { StaffLevelBadge, StaffStatusBadge } from "./ui/StaffBadges";

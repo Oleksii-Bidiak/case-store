@@ -15,6 +15,7 @@ import { toast } from "@/shared/ui/toast";
 import { Button, FieldError, Label, Skeleton, Textarea } from "@/shared/ui";
 import { apiErrorMessage, apiErrorStatus, formatDateTime } from "@/shared/lib";
 import { mapServerFieldErrors } from "@/shared/lib/form-errors";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 
 const d = dict.users;
@@ -85,6 +86,10 @@ export function UserNotesPanel({ userId }: UserNotesPanelProps) {
   const tooLong = trimmed.length > USER_NOTE_MAX_LENGTH;
   // A server refusal of the text, under the textarea (Rule 6b).
   const [serverError, setServerError] = useState<string | null>(null);
+
+  // TASK-2538: a half-written note asks before a menu link or a tab close
+  // drops it; the composer is emptied on success, so a sent note lets go.
+  useUnsavedChangesGuard(canWrite && trimmed !== "");
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

@@ -1,7 +1,21 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { AddonDeltaType, AddonService, Prisma } from '@prisma/client';
+import { assertCollectionVersion, guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import type { CategoryTemplateRow, ProductDeltaRow } from './addon-service.types';
+import { CATEGORY_ADDON_TEMPLATE_LOCK_RESOURCE, templateItems } from './category-template-version';
+
+/** The service ids of a category's own template, read through `client` (a tx or the pool). */
+async function readTemplateIds(
+  client: Pick<Prisma.TransactionClient, 'categoryAddonTemplate'>,
+  categoryId: string,
+): Promise<string[]> {
+  const rows = await client.categoryAddonTemplate.findMany({
+    where: { categoryId },
+    select: { addonServiceId: true },
+  });
+  return rows.map((row) => row.addonServiceId);
+}
 
 /**
  * Parameters for the paginated admin add-on-service list.
@@ -115,8 +129,23 @@ export class AddonServiceRepository {
     });
   }
 
-  update(id: string, data: UpdateAddonServiceInput): Promise<AddonService> {
-    return this.prisma.addonService.update({ where: { id }, data });
+  /**
+   * Update a service. `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the edit form
+   * loaded: the write goes through {@link guardedUpdate}, so of two tabs the later save is
+   * refused with 409 STALE_WRITE, and the in-transaction re-read echoes the version THIS
+   * write produced.
+   */
+  update(
+    id: string,
+    data: UpdateAddonServiceInput,
+    expectedUpdatedAt: string,
+  ): Promise<AddonService> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.addonService, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Add-on service not found'),
+      });
+      return tx.addonService.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   setActive(id: string, isActive: boolean): Promise<AddonService> {
@@ -165,14 +194,27 @@ export class AddonServiceRepository {
    * (so `createdAt` survives a no-op save). An empty `addonServiceIds` clears the
    * category's own template entirely, restoring pure inheritance from its
    * nearest ancestor.
+   *
+   * `expectedVersion` (TASK-2537) is the `templateVersion` the page loaded
+   * (`categoryTemplateVersionOf`). {@link assertCollectionVersion} takes the `category-addon-template` lock of
+   * this category first and compares under it, so of two tabs the later save is refused
+   * with 409 STALE_WRITE and nothing is written. This is the ONLY writer of the list (a
+   * service or category hard delete cascades, and neither has a route); a new writer
+   * must take the same lock.
    */
-  async replaceCategoryTemplate(categoryId: string, addonServiceIds: string[]): Promise<void> {
+  async replaceCategoryTemplate(
+    categoryId: string,
+    addonServiceIds: string[],
+    expectedVersion: string,
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.categoryAddonTemplate.findMany({
-        where: { categoryId },
-        select: { addonServiceId: true },
-      });
-      const existingIds = new Set(existing.map((row) => row.addonServiceId));
+      await assertCollectionVersion(
+        tx,
+        [CATEGORY_ADDON_TEMPLATE_LOCK_RESOURCE, categoryId],
+        async (client) => templateItems(await readTemplateIds(client, categoryId)),
+        expectedVersion,
+      );
+      const existingIds = new Set(await readTemplateIds(tx, categoryId));
       const nextIds = new Set(addonServiceIds);
 
       const toDelete = [...existingIds].filter((id) => !nextIds.has(id));

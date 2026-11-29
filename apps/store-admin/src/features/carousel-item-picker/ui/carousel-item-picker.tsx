@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   CheckIcon,
   GripVertical,
@@ -43,6 +50,11 @@ export interface CarouselItemPickerProps {
   /** The ordered list. Owned by the host, saved with the carousel's «Зберегти». */
   items: readonly CarouselPickedItem[];
   onChange: (next: CarouselPickedItem[]) => void;
+  /**
+   * A line at the top of the section, about the list — the host's stale-write
+   * panel (TASK-2537) when a colleague changed the list since this draft began.
+   */
+  notice?: ReactNode;
 }
 
 /**
@@ -69,7 +81,7 @@ export function CarouselItemPicker(props: CarouselItemPickerProps) {
   );
 }
 
-function PickerBody({ items, onChange }: CarouselItemPickerProps) {
+function PickerBody({ items, onChange, notice }: CarouselItemPickerProps) {
   const keyboardHintId = useId();
   const { announcePolite } = useAnnouncer();
   const handleIdPrefix = useId();
@@ -206,6 +218,7 @@ function PickerBody({ items, onChange }: CarouselItemPickerProps) {
       <p id={keyboardHintId} className="sr-only">
         {c.keyboardHint}
       </p>
+      {notice}
       <div className="grid gap-4 md:grid-cols-2 md:items-start">
         <ProductSearch selectedIds={ids} onAdd={add} />
 

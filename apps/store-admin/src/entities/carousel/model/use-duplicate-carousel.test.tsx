@@ -45,7 +45,50 @@ describe("duplicateCarouselPayload", () => {
   });
 });
 
+const SOURCE_VERSION = "a".repeat(64);
+const COPY_VERSION = "b".repeat(64);
+
 describe("useDuplicateCarousel", () => {
+  it("writes the list with the COPY's version, read before the write (TASK-2537)", async () => {
+    const puts: { url: string; body: unknown }[] = [];
+    server.use(
+      http.post("*/api/admin/carousels", () =>
+        HttpResponse.json({ data: { ...SOURCE, id: "copy-1" } }),
+      ),
+      http.get("*/api/admin/carousels/src-1/items", () =>
+        HttpResponse.json({
+          data: [
+            { id: "i1", productId: "p1", sortOrder: 0 },
+            { id: "i2", productId: "p2", sortOrder: 1 },
+          ],
+          meta: { version: SOURCE_VERSION },
+        }),
+      ),
+      http.get("*/api/admin/carousels/copy-1/items", () =>
+        HttpResponse.json({ data: [], meta: { version: COPY_VERSION } }),
+      ),
+      http.put("*/api/admin/carousels/:id/items", async ({ request }) => {
+        puts.push({ url: request.url, body: await request.json() });
+        return HttpResponse.json({
+          data: [],
+          meta: { version: "c".repeat(64) },
+        });
+      }),
+    );
+    const { result } = renderDuplicate();
+
+    await expect(result.current.duplicate(SOURCE)).resolves.toBe("copy-1");
+    expect(puts).toHaveLength(1);
+    expect(puts[0].url).toContain("/api/admin/carousels/copy-1/items");
+    expect(puts[0].body).toEqual({
+      items: [
+        { productId: "p1", sortOrder: 0 },
+        { productId: "p2", sortOrder: 1 },
+      ],
+      expectedVersion: COPY_VERSION,
+    });
+  });
+
   it("says the copy exists when only its hand-picked list failed", async () => {
     server.use(
       http.post("*/api/admin/carousels", () =>
@@ -54,7 +97,11 @@ describe("useDuplicateCarousel", () => {
       http.get("*/api/admin/carousels/src-1/items", () =>
         HttpResponse.json({
           data: [{ id: "i1", productId: "p1", sortOrder: 0 }],
+          meta: { version: SOURCE_VERSION },
         }),
+      ),
+      http.get("*/api/admin/carousels/copy-1/items", () =>
+        HttpResponse.json({ data: [], meta: { version: COPY_VERSION } }),
       ),
       http.put("*/api/admin/carousels/:id/items", () =>
         HttpResponse.json({ message: "boom" }, { status: 500 }),

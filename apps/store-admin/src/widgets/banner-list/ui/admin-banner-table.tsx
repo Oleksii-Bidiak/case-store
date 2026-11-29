@@ -55,6 +55,7 @@ import {
   useSortableListGrid,
   type SortableListRow,
 } from "@/shared/lib/list-reorder";
+import { isStaleWriteError } from "@/shared/lib";
 import { useNow } from "@/shared/lib/use-now";
 import {
   Badge,
@@ -236,16 +237,27 @@ function AdminBannerView() {
   // TASK-580: a placement change is appended to the END of the target bucket by
   // the API (`updateWithPlacementMove`). Only the placement travels — a partial
   // PUT without `status` leaves the publication window alone.
+  // TASK-2537: it carries the row's `updatedAt`. A colleague's save in between
+  // is a 409 — a move holds no draft, so no panel: re-read the list, say so.
   const handleMove = (banner: BannerEntity, target: BannerEntityPlacement) => {
     update.mutate(
-      { id: banner.id, data: { placement: target } },
+      {
+        id: banner.id,
+        data: { placement: target, expectedUpdatedAt: banner.updatedAt },
+      },
       {
         onSuccess: () => {
           void invalidateList();
           toast.success(d.toastMoved(d.placements[target]));
         },
-        onError: (error) =>
-          toast.error(bannerWriteErrorMessage(error) ?? d.toastMoveFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(d.toastMoveStale);
+            return;
+          }
+          toast.error(bannerWriteErrorMessage(error) ?? d.toastMoveFailed);
+        },
       },
     );
   };

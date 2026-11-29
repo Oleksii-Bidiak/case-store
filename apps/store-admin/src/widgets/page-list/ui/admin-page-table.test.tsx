@@ -546,7 +546,10 @@ describe("AdminPageTable — keyboard reorder", () => {
     fireEvent.keyDown(rowEl(B), { key: " " });
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ orderedIds: [B, A, C] });
+    expect(bodies[0]).toEqual({
+      orderedIds: [B, A, C],
+      expectedIds: DEFAULT_ORDER,
+    });
   });
 
   it("resyncs the list from the PATCH RESPONSE alone — no refetch", async () => {
@@ -573,7 +576,10 @@ describe("AdminPageTable — keyboard reorder", () => {
     fireEvent.click(undo);
 
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ orderedIds: DEFAULT_ORDER });
+    expect(bodies[1]).toEqual({
+      orderedIds: DEFAULT_ORDER,
+      expectedIds: [B, A, C],
+    });
     await waitFor(() =>
       expect(polite()).toBe(dict.reorderList.announce.undone),
     );
@@ -788,7 +794,10 @@ describe("AdminPageTable — reorder within a hub (TASK-1990)", () => {
     keyboardMoveUp(B);
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ orderedIds: [B, A, C] });
+    expect(bodies[0]).toEqual({
+      orderedIds: [B, A, C],
+      expectedIds: DEFAULT_ORDER,
+    });
   });
 
   it("writes the slice back into its own slots — pages of another hub keep theirs", async () => {
@@ -805,14 +814,20 @@ describe("AdminPageTable — reorder within a hub (TASK-1990)", () => {
     keyboardMoveUp(B);
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ orderedIds: [B, C, A] });
+    expect(bodies[0]).toEqual({
+      orderedIds: [B, C, A],
+      expectedIds: [A, C, B],
+    });
     await waitFor(() => expect(rowIds()).toEqual([B, A]));
 
     const undo = screen.getByRole("button", { name: dict.reorderList.undo });
     await waitFor(() => expect(undo).toHaveAttribute("aria-disabled", "false"));
     fireEvent.click(undo);
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ orderedIds: [A, C, B] });
+    expect(bodies[1]).toEqual({
+      orderedIds: [A, C, B],
+      expectedIds: [B, C, A],
+    });
   });
 
   it("«Довідкові» reorders the INFO slice the same way", async () => {
@@ -845,7 +860,10 @@ describe("AdminPageTable — reorder within a hub (TASK-1990)", () => {
     keyboardMoveUp(D);
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ orderedIds: [A, D, B, C] });
+    expect(bodies[0]).toEqual({
+      orderedIds: [A, D, B, C],
+      expectedIds: [A, C, B, D],
+    });
   });
 
   it("«Усі» mixes hubs, so the drag is locked with an honest hint", async () => {

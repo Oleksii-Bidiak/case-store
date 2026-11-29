@@ -10,11 +10,13 @@ import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { toast } from "@/shared/ui/toast";
 import { WithAuth } from "@/entities/session/model/auth-context.fixture";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { ProductRestoreDialog } from "./product-restore-dialog";
 
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, replace: jest.fn() }),
+  usePathname: () => "/products",
 }));
 
 jest.mock("@/shared/ui/toast", () => ({
@@ -379,5 +381,63 @@ describe("ProductRestoreDialog (TASK-656)", () => {
     ];
     options.action.onClick();
     expect(mockPush).toHaveBeenCalledWith(`/products/${ID}`);
+  });
+});
+
+describe("ProductRestoreDialog — a typed new address is a draft (TASK-2538)", () => {
+  const c = dict.canon;
+  // The conflict prefills the native address with «-2» (restoreConflictDefaults).
+  const PREFILL = "spigen-ultra-hybrid-iphone-14-clear-2";
+
+  function renderGuarded() {
+    const onOpenChange = jest.fn();
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <WithAuth isOwner permissions={[]}>
+          <ProductRestoreDialog product={PRODUCT} onOpenChange={onOpenChange} />
+        </WithAuth>
+      </UnsavedChangesProvider>,
+    );
+    return { onOpenChange };
+  }
+
+  async function openConflict() {
+    stubRestore([{ status: 409, error: "PRODUCT_SLUG_CONFLICT" }]);
+    await confirm();
+    return screen.findByRole("dialog", { name: d.conflictTitleSlug });
+  }
+
+  it("Esc with a typed address asks first; «Залишитися» keeps it", async () => {
+    const user = userEvent.setup();
+    const { onOpenChange } = renderGuarded();
+    const dialog = await openConflict();
+    await user.type(
+      within(dialog).getByRole("textbox", { name: d.conflictNewSlug }),
+      "x",
+    );
+
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: c.unsavedLeaveStay }));
+
+    await waitFor(() =>
+      expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("textbox", { name: d.conflictNewSlug }),
+    ).toHaveValue(`${PREFILL}x`);
+  });
+
+  it("«Скасувати» on an untouched conflict closes without asking", async () => {
+    const user = userEvent.setup();
+    const { onOpenChange } = renderGuarded();
+    const dialog = await openConflict();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: dict.common.cancel }),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
   });
 });

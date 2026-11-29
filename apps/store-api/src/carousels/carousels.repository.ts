@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Carousel, CarouselSource, Prisma, PublishStatus } from '@prisma/client';
+import { assertCollectionVersion, guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
+import { CAROUSEL_ITEMS_LOCK_RESOURCE, carouselItemsItems } from './carousel-items-version';
 import type { PublishablePort, RevalidateTarget } from '../publishing';
 import { ReorderTx, acquireAdvisoryLocks, lockKey, reorderBucket } from '../common/reorder';
 
@@ -13,6 +15,16 @@ const DEFAULT_ADMIN_PAGE_SIZE = 20;
  * resource's bucket of the same name.
  */
 const LOCK_RESOURCE = 'carousels';
+
+/**
+ * The admin list's order — and the reorder snapshot's (TASK-2606: `expectedIds` is compared
+ * against the snapshot IN ORDER, so the two must agree exactly). `id` breaks a full tie.
+ */
+const ADMIN_LIST_ORDER: Prisma.CarouselOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { createdAt: 'asc' },
+  { id: 'asc' },
+];
 
 /**
  * Carousels are ONE global list since TASK-660. Where a carousel shows on the homepage
@@ -168,10 +180,7 @@ export class CarouselRepository implements PublishablePort {
       ...(params.status !== undefined && { status: params.status }),
       ...(params.search && { title: { contains: params.search, mode: 'insensitive' } }),
     };
-    const orderBy: Prisma.CarouselOrderByWithRelationInput[] = [
-      { sortOrder: 'asc' },
-      { createdAt: 'asc' },
-    ];
+    const orderBy = ADMIN_LIST_ORDER;
 
     if (params.page === undefined && params.limit === undefined) {
       const carousels = await client.carousel.findMany({ where, orderBy });
@@ -195,13 +204,19 @@ export class CarouselRepository implements PublishablePort {
    *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorder(orderedIds: readonly string[]): Promise<PaginatedCarouselsResult> {
+  reorder(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<PaginatedCarouselsResult> {
     return reorderBucket<PaginatedCarouselsResult>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.carousel.findMany({ select: { id: true, sortOrder: true } }),
-      delegate: (tx) => tx.carousel,
+      // TASK-2606: the order the tab loaded, compared against the snapshot read in it.
+      expectedIds,
+      snapshot: (tx) =>
+        tx.carousel.findMany({ select: { id: true, sortOrder: true }, orderBy: ADMIN_LIST_ORDER }),
+      table: 'carousel',
       result: (tx) => this.findAllAdmin({}, tx),
     });
   }
@@ -268,11 +283,19 @@ export class CarouselRepository implements PublishablePort {
 
   /**
    * Update a carousel's fields IN PLACE. Only provided fields are written.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the carousel form loaded: the
+   * write goes through {@link guardedUpdate}, so of two tabs the later save is refused
+   * with 409 STALE_WRITE (404 for a carousel gone meanwhile). The item list has its own
+   * token ({@link replaceItems}) and is not touched here. The re-read shares the
+   * transaction, so the echo carries the version THIS write produced.
    */
-  update(id: string, data: UpdateCarouselInput): Promise<Carousel> {
-    return this.prisma.carousel.update({
-      where: { id },
-      data,
+  update(id: string, data: UpdateCarouselInput, expectedUpdatedAt: string): Promise<Carousel> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.carousel, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Carousel not found'),
+      });
+      return tx.carousel.findUniqueOrThrow({ where: { id } });
     });
   }
 
@@ -353,9 +376,15 @@ export class CarouselRepository implements PublishablePort {
    * `sortOrder` image when none is flagged primary) in ONE query. Feeds the
    * admin item-management endpoint so the picker UI never does a follow-up
    * per-item fetch. Deliberately NOT `isActive`-filtered (admin-only read).
+   *
+   * Through the caller's client when given — {@link replaceItems} re-reads the list
+   * inside its transaction, so the version it answers is the one its write produced.
    */
-  findItemsWithProducts(carouselId: string): Promise<CarouselItemWithProduct[]> {
-    return this.prisma.carouselItem.findMany({
+  findItemsWithProducts(
+    carouselId: string,
+    client: Pick<Prisma.TransactionClient, 'carouselItem'> = this.prisma,
+  ): Promise<CarouselItemWithProduct[]> {
+    return client.carouselItem.findMany({
       where: { carouselId },
       orderBy: { sortOrder: 'asc' },
       select: {
@@ -383,21 +412,43 @@ export class CarouselRepository implements PublishablePort {
    * Full-replace the item set of one carousel in a single transaction:
    * `deleteMany` + `createMany`. Mirrors the "full-replace on write" precedent
    * (`ReorderImagesDto` persistence / `CategoryAddonTemplate`, plan 150).
+   *
+   * TASK-2537: only if the list is still the one the operator's page loaded —
+   * `expectedVersion` is compared under the `carousel-items` advisory lock
+   * (`CAROUSEL_ITEMS_LOCK_RESOURCE`, see `carousel-items-version.ts`); a list that has
+   * moved on is refused with 409 STALE_WRITE and nothing is written. The carousel row
+   * is not touched, so the form's `updatedAt` stays where it was. Returns the list as
+   * stored, re-read in the same transaction, for the new version.
    */
-  async replaceItems(carouselId: string, items: ReplaceItemInput[]): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.carouselItem.deleteMany({ where: { carouselId } }),
-      ...(items.length > 0
-        ? [
-            this.prisma.carouselItem.createMany({
-              data: items.map((item) => ({
-                carouselId,
-                productId: item.productId,
-                sortOrder: item.sortOrder,
-              })),
+  replaceItems(
+    carouselId: string,
+    items: ReplaceItemInput[],
+    expectedVersion: string,
+  ): Promise<CarouselItemWithProduct[]> {
+    return this.prisma.$transaction(async (tx) => {
+      await assertCollectionVersion(
+        tx,
+        [CAROUSEL_ITEMS_LOCK_RESOURCE, carouselId],
+        async (client) =>
+          carouselItemsItems(
+            await client.carouselItem.findMany({
+              where: { carouselId },
+              select: { productId: true, sortOrder: true },
             }),
-          ]
-        : []),
-    ]);
+          ),
+        expectedVersion,
+      );
+      await tx.carouselItem.deleteMany({ where: { carouselId } });
+      if (items.length > 0) {
+        await tx.carouselItem.createMany({
+          data: items.map((item) => ({
+            carouselId,
+            productId: item.productId,
+            sortOrder: item.sortOrder,
+          })),
+        });
+      }
+      return this.findItemsWithProducts(carouselId, tx);
+    });
   }
 }

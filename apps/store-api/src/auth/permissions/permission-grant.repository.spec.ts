@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PermissionGrantRepository } from './permission-grant.repository';
 import { PermissionRepository } from './permission.repository';
 import { PrismaService } from '../../prisma';
+import { collectionVersion, StaleWriteException } from '../../common/concurrency';
 
 /**
  * The one writer of `user_permissions`, and the read that consults it
@@ -21,6 +22,9 @@ import { PrismaService } from '../../prisma';
  *     database to find that out. A cache added in front of `findActor` later would
  *     fail here rather than in production, three minutes after somebody was fired.
  */
+/** A writer with no screen behind it (leaving the staff) — lock, no version (TASK-2537). */
+const UNVERSIONED = { expectedVersion: null };
+
 describe('PermissionGrantRepository (TASK-477)', () => {
   let repository: PermissionGrantRepository;
   let reader: PermissionRepository;
@@ -30,16 +34,22 @@ describe('PermissionGrantRepository (TASK-477)', () => {
   const calls: string[] = [];
 
   const prismaMock = {
+    // The grants lock (TASK-2537) — recorded so the ORDER is provable: lock first.
+    $executeRaw: jest.fn((): Promise<number> => {
+      calls.push('lock');
+      return Promise.resolve(1);
+    }),
     $transaction: jest.fn((fn: (tx: unknown) => unknown): Promise<unknown> => {
       calls.push('transaction:begin');
       return Promise.resolve(fn(prismaMock));
     }),
     userPermission: {
-      findMany: jest.fn(({ where }: { where: { userId: string } }) =>
-        Promise.resolve(
+      findMany: jest.fn(({ where }: { where: { userId: string } }) => {
+        calls.push('findMany');
+        return Promise.resolve(
           [...(rows.get(where.userId) ?? [])].sort().map((permission) => ({ permission })),
-        ),
-      ),
+        );
+      }),
       deleteMany: jest.fn(({ where }: { where: { userId: string } }) => {
         calls.push('deleteMany');
         const count = rows.get(where.userId)?.size ?? 0;
@@ -91,25 +101,25 @@ describe('PermissionGrantRepository (TASK-477)', () => {
     it('deletes then inserts, both inside ONE transaction', async () => {
       rows.set('manager-1', new Set(['blog:write']));
 
-      await repository.replaceForUser('manager-1', ['orders:read', 'orders:write']);
+      await repository.replaceForUser('manager-1', ['orders:read', 'orders:write'], UNVERSIONED);
 
-      expect(calls).toEqual(['transaction:begin', 'deleteMany', 'createMany']);
+      expect(calls).toEqual(['transaction:begin', 'lock', 'findMany', 'deleteMany', 'createMany']);
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
     });
 
     it('clears everything without an insert when the new set is empty', async () => {
       rows.set('manager-1', new Set(['blog:write']));
 
-      await repository.replaceForUser('manager-1', []);
+      await repository.replaceForUser('manager-1', [], UNVERSIONED);
 
-      expect(calls).toEqual(['transaction:begin', 'deleteMany']);
+      expect(calls).toEqual(['transaction:begin', 'lock', 'findMany', 'deleteMany']);
       expect(await repository.findByUserId('manager-1')).toEqual([]);
     });
 
     it('replaces rather than merges — the old set does not survive', async () => {
       rows.set('manager-1', new Set(['blog:write', 'pages:write']));
 
-      await repository.replaceForUser('manager-1', ['orders:read']);
+      await repository.replaceForUser('manager-1', ['orders:read'], UNVERSIONED);
 
       expect(await repository.findByUserId('manager-1')).toEqual(['orders:read']);
     });
@@ -118,9 +128,43 @@ describe('PermissionGrantRepository (TASK-477)', () => {
       rows.set('manager-1', new Set(['blog:write']));
       rows.set('manager-2', new Set(['orders:read']));
 
-      await repository.replaceForUser('manager-1', ['pages:write']);
+      await repository.replaceForUser('manager-1', ['pages:write'], UNVERSIONED);
 
       expect(await repository.findByUserId('manager-2')).toEqual(['orders:read']);
+    });
+  });
+
+  // ─── TASK-2537, TASK-2463: the version and the lock ─────────────────────────
+  describe('replaceForUser — the version guard (TASK-2537)', () => {
+    it('reports the set it replaced, read after the lock inside the transaction', async () => {
+      rows.set('manager-1', new Set(['blog:write']));
+
+      const change = await repository.replaceForUser('manager-1', ['orders:read'], {
+        expectedVersion: collectionVersion(['blog:write']),
+      });
+
+      expect(change).toEqual({ before: ['blog:write'], after: ['orders:read'] });
+      expect(calls.slice(0, 3)).toEqual(['transaction:begin', 'lock', 'findMany']);
+    });
+
+    it('refuses a set that moved on since it was loaded — 409 STALE_WRITE, nothing written', async () => {
+      rows.set('manager-1', new Set(['blog:write', 'orders:read']));
+
+      await expect(
+        repository.replaceForUser('manager-1', ['pages:write'], {
+          expectedVersion: collectionVersion(['blog:write']),
+        }),
+      ).rejects.toBeInstanceOf(StaleWriteException);
+
+      expect(calls).not.toContain('deleteMany');
+      expect(await repository.findByUserId('manager-1')).toEqual(['blog:write', 'orders:read']);
+    });
+
+    it('locks one key per person, in its own namespace', async () => {
+      await repository.replaceForUser('manager-1', [], UNVERSIONED);
+
+      const [, key] = prismaMock.$executeRaw.mock.calls[0] as unknown as [unknown, string];
+      expect(key).toBe('staff-permissions:manager-1');
     });
   });
 
@@ -138,12 +182,12 @@ describe('PermissionGrantRepository (TASK-477)', () => {
 
   describe('invariant 8 — a revocation is effective on the very next read', () => {
     it('is gone immediately, and the answer came from a fresh query', async () => {
-      await repository.replaceForUser('manager-1', ['orders:read', 'orders:write']);
+      await repository.replaceForUser('manager-1', ['orders:read', 'orders:write'], UNVERSIONED);
 
       const before = await reader.findActor('manager-1');
       expect([...(before?.permissions ?? [])].sort()).toEqual(['orders:read', 'orders:write']);
 
-      await repository.replaceForUser('manager-1', ['orders:read']);
+      await repository.replaceForUser('manager-1', ['orders:read'], UNVERSIONED);
 
       const readsBefore = calls.filter((call) => call === 'user.findFirst').length;
       const after = await reader.findActor('manager-1');

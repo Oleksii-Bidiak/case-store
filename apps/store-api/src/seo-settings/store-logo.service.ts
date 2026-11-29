@@ -111,7 +111,7 @@ export class StoreLogoService {
       throw error;
     }
 
-    const updated = await this.settings.updateSettings({ logoUrl: url });
+    const updated = await this.settings.setLogoUrl(url);
 
     await this.releasePrevious(previous.logoUrl, url);
 
@@ -126,19 +126,28 @@ export class StoreLogoService {
    * The asset was already neutralised on its way into the library: rasters are
    * WebP re-encodes, and the only SVGs there are logos sanitised by
    * {@link uploadLogo}. Nothing is written to disk here.
+   *
+   * Reading the asset and writing `logoUrl` are one transaction under the asset's
+   * lock (TASK-2517) — the same lock the library delete takes around its usage
+   * check — so the logo can never be left pointing at an asset deleted in between:
+   * a delete that got there first makes this a 404, and one that comes second sees
+   * the logo and refuses (409 MEDIA_IN_USE). The storefront is revalidated and the
+   * previous logo let go of only after the commit.
    */
   async setLogoFromLibrary(mediaAssetId: string): Promise<SeoSettingsEntity> {
-    const asset = await this.media.findById(mediaAssetId);
-    if (!LOGO_LIBRARY_MIME.has(asset.mime)) {
-      throw new BadRequestException(
-        `This image cannot be the store logo (${asset.mime}). Allowed: ${[...LOGO_LIBRARY_MIME].join(', ')}`,
-      );
-    }
-
     const previous = await this.settings.getSettings();
-    const updated = await this.settings.updateSettings({ logoUrl: asset.url });
 
-    await this.releasePrevious(previous.logoUrl, asset.url);
+    const updated = await this.media.withLockedAsset(mediaAssetId, (asset, tx) => {
+      if (!LOGO_LIBRARY_MIME.has(asset.mime)) {
+        throw new BadRequestException(
+          `This image cannot be the store logo (${asset.mime}). Allowed: ${[...LOGO_LIBRARY_MIME].join(', ')}`,
+        );
+      }
+      return this.settings.setLogoUrl(asset.url, tx);
+    });
+    await this.settings.revalidateStorefront();
+
+    await this.releasePrevious(previous.logoUrl, updated.logoUrl);
 
     return updated;
   }
@@ -149,7 +158,7 @@ export class StoreLogoService {
    */
   async deleteLogo(): Promise<SeoSettingsEntity> {
     const previous = await this.settings.getSettings();
-    const updated = await this.settings.updateSettings({ logoUrl: null });
+    const updated = await this.settings.setLogoUrl(null);
 
     await this.releasePrevious(previous.logoUrl, null);
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,6 +18,7 @@ import {
 import { FormSectionCard } from "@/shared/ui/form-section-card";
 import { apiErrorMessage, apiErrorStatus, cn } from "@/shared/lib";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import {
   resolveSeoPreviewTitle,
   resolveSeoPreviewDescription,
@@ -26,6 +27,7 @@ import {
 import { dict, STOREFRONT_HOST } from "@/shared/config";
 import {
   getSeoSettingsControllerGetSettingsQueryKey,
+  getSeoSettingsControllerGetSettingsQueryOptions,
   useAdminSeoSettingsControllerUpdate,
   type SeoSettingsEntity,
 } from "@/entities/seo-settings";
@@ -90,9 +92,12 @@ interface SeoSettingsFormProps {
   /**
    * The store-logo upload, rendered in «Магазин і логотип». A slot because the
    * logo is its own feature with its own multipart routes (TASK-299), not a
-   * field of this form.
+   * field of this form. A render prop since TASK-2537: a logo change moves the
+   * settings row's `updatedAt`, so the logo hands its answer (the whole row)
+   * to `onLogoSaved` — otherwise this form's next save would be refused as
+   * stale by the operator's own logo change.
    */
-  logoSlot?: ReactNode;
+  renderLogo?: (onLogoSaved: (saved: SeoSettingsEntity) => void) => ReactNode;
 }
 
 /** `aria-describedby` from the ids that are present. */
@@ -101,11 +106,20 @@ function describedBy(...ids: (string | false | undefined)[]) {
   return value || undefined;
 }
 
+/** Two versions of the row hold the same values in every field of this form. */
+function sameFormFields(a: SeoSettingsFormInput, b: SeoSettingsFormInput) {
+  return (Object.keys(a) as (keyof SeoSettingsFormInput)[]).every(
+    (name) => a[name] === b[name],
+  );
+}
+
 /**
- * Singleton SEO-settings form. Seeded from the fetched entity and submits an
- * upsert. Because the row is a singleton, `settings.id` is always the same
- * constant, so the forms.md Rule 2b reset fires once on first data arrival and
- * never clobbers an in-progress edit on a background refetch.
+ * Singleton SEO-settings form. Follows the fetched entity (forms.md Rule 2a,
+ * `values` + `keepDirtyValues`) and submits an upsert: a refetch refreshes the
+ * fields the operator has not touched and keeps the ones they have — which is
+ * what «Залишити мої зміни» after a stale save (TASK-2537) relies on to carry a
+ * colleague's untouched values. Every explicit `reset()` therefore passes
+ * `keepDirtyValues: false`, or the form-level option would keep the edits.
  *
  * Every field carries a plain-UA hint (`dict.seoSettingsForm.*Hint`) so a
  * non-technical admin understands what it controls (plan 116's core framing).
@@ -117,10 +131,14 @@ function describedBy(...ids: (string | false | undefined)[]) {
  * blocker (TASK-1175); one SERP preview with a switch between the two sample
  * pages; the sticky bar lists the sections with unsaved edits.
  */
-export function SeoSettingsForm({ settings, logoSlot }: SeoSettingsFormProps) {
+export function SeoSettingsForm({
+  settings,
+  renderLogo,
+}: SeoSettingsFormProps) {
   const queryClient = useQueryClient();
   const update = useAdminSeoSettingsControllerUpdate();
 
+  const values = useMemo(() => mapSettingsToFormValues(settings), [settings]);
   const {
     register,
     control,
@@ -132,14 +150,9 @@ export function SeoSettingsForm({ settings, logoSlot }: SeoSettingsFormProps) {
     formState: { errors, dirtyFields },
   } = useForm<SeoSettingsFormInput, unknown, SeoSettingsFormValues>({
     resolver: zodResolver(seoSettingsSchema),
-    defaultValues: mapSettingsToFormValues(settings),
+    values,
+    resetOptions: { keepDirtyValues: true },
   });
-
-  // forms.md Rule 2b: re-seed only when the entity identity changes.
-  useEffect(() => {
-    reset(mapSettingsToFormValues(settings));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.id]);
 
   const [sample, setSample] = useState<"named" | "unnamed">("named");
   const [unfolded, setUnfolded] = useState<Record<FoldedSection, boolean>>({
@@ -234,6 +247,46 @@ export function SeoSettingsForm({ settings, logoSlot }: SeoSettingsFormProps) {
     )
     .map((section) => SECTION_TITLES[section]);
 
+  // TASK-2537: the save carries the version the operator started editing; a
+  // colleague's save in between is a 409 and the panel in the bar. `snapshot`
+  // keeps the values of that version, which the logo rebase below compares.
+  const stale = useStaleWriteGuard<SeoSettingsFormInput>({
+    isDirty: dirtySections.length > 0,
+    current: settings.updatedAt,
+    snapshot: values,
+    fetchFresh: async () => {
+      const response = await queryClient.fetchQuery({
+        ...getSeoSettingsControllerGetSettingsQueryOptions(),
+        staleTime: 0,
+      });
+      return {
+        version: response.data.updatedAt,
+        values: mapSettingsToFormValues(response.data),
+      };
+    },
+    resetTo: (fresh) => reset(fresh.values, { keepDirtyValues: false }),
+  });
+
+  /**
+   * The operator's own logo change moved the row's `updatedAt` (the logo has
+   * no lock of its own). The logo feature has already written the row into
+   * the cache; here the held token follows it — but only when this form's
+   * fields are still the version the draft started from. If they differ, a
+   * colleague's save rode along in the logo's answer, and the next «Зберегти»
+   * must still be refused rather than overwrite it. (The logo calls the
+   * latest `onSaved` it was rendered with, so `base` is read at settle time.)
+   */
+  const { base: staleBase, rebaseAfterSave } = stale;
+  const onLogoSaved = useCallback(
+    (saved: SeoSettingsEntity) => {
+      const savedValues = mapSettingsToFormValues(saved);
+      if (sameFormFields(savedValues, staleBase)) {
+        rebaseAfterSave(saved.updatedAt, savedValues);
+      }
+    },
+    [staleBase, rebaseAfterSave],
+  );
+
   // Visible half of plan 146 Design Decision 1: on blur a pasted full
   // <meta> tag is replaced in the input by the extracted token, so the owner
   // sees their paste was "understood". The DTO mapper re-normalizes on submit
@@ -248,21 +301,33 @@ export function SeoSettingsForm({ settings, logoSlot }: SeoSettingsFormProps) {
     }
   };
 
-  const onSubmit = (values: SeoSettingsFormValues) => {
+  const onSubmit = (parsed: SeoSettingsFormValues) => {
     const submitted = getValues();
     update.mutate(
-      { data: seoSettingsFormValuesToDto(values) },
       {
-        onSuccess: () => {
+        data: {
+          ...seoSettingsFormValuesToDto(parsed),
+          expectedUpdatedAt: stale.token,
+        },
+      },
+      {
+        onSuccess: (response) => {
           // What was saved is the new baseline: the bar empties and
           // «Скасувати зміни» returns here.
-          reset(submitted);
-          void queryClient.invalidateQueries({
-            queryKey: getSeoSettingsControllerGetSettingsQueryKey(),
-          });
+          reset(submitted, { keepDirtyValues: false });
+          // The saved row straight into the cache: the lock token must move
+          // before any refetch, or an edit begun in between would be judged
+          // against the version this very save replaced.
+          queryClient.setQueryData(
+            getSeoSettingsControllerGetSettingsQueryKey(),
+            response,
+          );
+          rebaseAfterSave(response.data.updatedAt);
           toast.success(dict.seoSettings.toastUpdated);
         },
         onError: (error) => {
+          // A colleague saved first: the panel in the bar, not a toast.
+          if (stale.onSaveError(error)) return;
           // TASK-1984 Rule 6b: a 400 lands under the field it is about (a
           // folded section unfolds by itself); only the remainder is a toast.
           if (apiErrorStatus(error) === 400) {
@@ -320,7 +385,7 @@ export function SeoSettingsForm({ settings, logoSlot }: SeoSettingsFormProps) {
           </p>
           <p className="text-xs text-muted-foreground">{f.siteNameLogoNote}</p>
         </div>
-        {logoSlot}
+        {renderLogo?.(onLogoSaved)}
       </FormSectionCard>
 
       <FormSectionCard id={SEO_SECTION_IDS.defaults} title={f.sectionDefaults}>
@@ -744,9 +809,12 @@ export function SeoSettingsForm({ settings, logoSlot }: SeoSettingsFormProps) {
       <FormActionsBar
         variant="sticky"
         dirtySections={dirtySections}
-        onDiscard={() => reset()}
+        // The form-level `keepDirtyValues` would otherwise keep the edits.
+        onDiscard={() => reset(undefined, { keepDirtyValues: false })}
         saveLabel={update.isPending ? dict.common.saving : f.submit}
         isSaving={update.isPending}
+        guardUnsaved
+        conflict={stale.panel}
       />
     </form>
   );

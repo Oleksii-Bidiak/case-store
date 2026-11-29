@@ -215,10 +215,16 @@ export function bannerFormValuesToCreateDto(
 }
 
 /**
+ * The update payload without its lock token: the page adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type BannerUpdateFields = Omit<UpdateBannerDto, "expectedUpdatedAt">;
+
+/**
  * Update payload mirrors the create mapper — all fields are optional on the DTO.
  */
 export function bannerFormValuesToUpdateDto(
   values: BannerFormValues,
-): UpdateBannerDto {
+): BannerUpdateFields {
   return bannerFormValuesToCreateDto(values);
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRightIcon,
@@ -12,6 +13,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/shared/ui/toast";
 import {
+  fetchFreshContactMessage,
   useAdminContactUpdate,
   getAdminContactListQueryKey,
   getAdminContactUnreadCountQueryKey,
@@ -35,10 +37,17 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  StaleWritePanel,
   Textarea,
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
-import { apiErrorStatus, formatDateTime } from "@/shared/lib";
+import {
+  apiErrorStatus,
+  formatDateTime,
+  isStaleWriteError,
+} from "@/shared/lib";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
 import { refusalMessage } from "@/shared/lib/refusal-message";
 import { orderRefTarget, phoneText, topicLabel } from "../model/message-views";
@@ -129,6 +138,13 @@ export function OrderRef({
  * Rule 2a): the message refetches under the open panel, and a half-typed note
  * must survive it. A status change closes the panel, as the dialog did — the
  * row refetches with the new status, so there is no stale copy to keep.
+ *
+ * TASK-2537 / TASK-2538: the note carries the `updatedAt` the draft started
+ * from; a colleague's save in between is a 409 and the panel above the note.
+ * The `message` prop is the inbox row — the version fetched for the panel or
+ * returned by a save is held here (`fetched`) until the row catches up. A
+ * status change carries the live version (no draft) and, refused as stale,
+ * re-reads the list with a toast. Closing over an unsaved note asks.
  */
 export function MessageDetailSheet({
   message,
@@ -141,15 +157,44 @@ export function MessageDetailSheet({
   const canWrite = can(PERM.messagesWrite);
   const canReadOrders = can(PERM.ordersRead);
 
-  const { register, handleSubmit, setError, formState } = useForm<
+  // The newest copy this sheet knows: the row, or what the panel / a save
+  // fetched while the row has not caught up yet.
+  const [fetched, setFetched] = useState<ContactMessageEntity | null>(null);
+  const source =
+    fetched?.id === message.id && fetched.updatedAt > message.updatedAt
+      ? fetched
+      : message;
+
+  const { register, handleSubmit, setError, reset, formState } = useForm<
     NoteFormValues,
     unknown,
     NoteFormOutput
   >({
     resolver: zodResolver(noteSchema),
-    values: { adminNote: message.adminNote ?? "" },
+    values: { adminNote: source.adminNote ?? "" },
     resetOptions: { keepDirtyValues: true },
   });
+  const isDirty = Boolean(formState.dirtyFields.adminNote);
+
+  const stale = useStaleWriteGuard<NoteFormValues>({
+    isDirty,
+    current: source.updatedAt,
+    fetchFresh: async () => {
+      const fresh = await fetchFreshContactMessage(queryClient, message.id);
+      setFetched(fresh);
+      void queryClient.invalidateQueries({
+        queryKey: getAdminContactListQueryKey(),
+      });
+      return {
+        version: fresh.updatedAt,
+        values: { adminNote: fresh.adminNote ?? "" },
+      };
+    },
+    resetTo: (fresh) =>
+      reset(fresh.values ?? { adminNote: "" }, { keepDirtyValues: false }),
+  });
+
+  const guardedOpenChange = useDirtyDialogGuard(open && isDirty, onOpenChange);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({
@@ -162,17 +207,35 @@ export function MessageDetailSheet({
 
   const runUpdate = (
     data: { status?: UpdateContactMessageDtoStatus; adminNote?: string },
-    onDone?: () => void,
+    onDone?: (saved: ContactMessageEntity) => void,
   ) => {
+    const isNote = data.adminNote !== undefined;
     update.mutate(
-      { id: message.id, data },
       {
-        onSuccess: () => {
+        id: message.id,
+        // The note goes with the version its draft started from; a status
+        // change holds no draft and goes with the live one.
+        data: {
+          ...data,
+          expectedUpdatedAt: isNote ? stale.token : source.updatedAt,
+        },
+      },
+      {
+        onSuccess: (response) => {
+          setFetched(response.data);
           invalidate();
           toast.success(d.updateSuccess);
-          onDone?.();
+          onDone?.(response.data);
         },
         onError: (error) => {
+          if (isNote) {
+            // A colleague saved first: the panel above the note.
+            if (stale.onSaveError(error)) return;
+          } else if (isStaleWriteError(error)) {
+            invalidate();
+            toast.error(d.rowStatusStale);
+            return;
+          }
           // TASK-1984 Rule 6b: a refused note is said under it; anything else
           // (a status change has no field) is a toast in the server's words.
           if (data.adminNote !== undefined && apiErrorStatus(error) === 400) {
@@ -190,10 +253,19 @@ export function MessageDetailSheet({
   };
 
   const setStatus = (status: UpdateContactMessageDtoStatus) =>
-    runUpdate({ status }, () => onOpenChange(false));
+    runUpdate({ status }, (saved) => {
+      // Our own write moved the version under a draft note: hold the new one,
+      // so the note's save does not refuse itself if the operator stays.
+      if (isDirty) stale.rebaseAfterSave(saved.updatedAt);
+      guardedOpenChange(false);
+    });
 
   const onSaveNote = (values: NoteFormOutput) =>
-    runUpdate({ adminNote: values.adminNote });
+    runUpdate({ adminNote: values.adminNote }, (saved) =>
+      // The saved note is the new baseline; the form-level `keepDirtyValues`
+      // would otherwise keep the dirty flag (and the token) alive.
+      reset({ adminNote: saved.adminNote ?? "" }, { keepDirtyValues: false }),
+    );
 
   const title = message.topic ? topicLabel(message.topic) : d.detailTitle;
   const initial = message.name.trim().charAt(0).toUpperCase() || "?";
@@ -203,7 +275,7 @@ export function MessageDetailSheet({
   const noteError = formState.errors.adminNote?.message;
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={guardedOpenChange}>
       <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-180">
         <SheetHeader className="gap-2.5 border-b px-5 pt-4 pb-3">
           <SheetTitle className="flex flex-wrap items-center gap-2 pr-8 font-display text-lg">
@@ -350,6 +422,7 @@ export function MessageDetailSheet({
               {...register("adminNote")}
             />
             <FieldError id={noteErrorId}>{noteError}</FieldError>
+            {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p id={noteHintId} className="text-xs text-muted-foreground">
                 {d.noteHint}
@@ -359,7 +432,7 @@ export function MessageDetailSheet({
                 variant="outline"
                 size="sm"
                 className="border-warning/60 max-sm:w-full"
-                disabled={update.isPending || !formState.isDirty}
+                disabled={update.isPending || !isDirty || stale.conflict}
               >
                 {update.isPending && (
                   <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />

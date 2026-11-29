@@ -6,6 +6,7 @@ import { toast } from "@/shared/ui/toast";
 import {
   getAdminOrderReturnControllerFindForOrderQueryKey,
   getAdminReturnControllerFindAllQueryKey,
+  fetchFreshReturn,
   getAdminReturnControllerFindByIdQueryKey,
   useAdminReturnControllerReduceCredit,
   type AdminReturnResponseEnvelope,
@@ -31,10 +32,13 @@ import {
   FormAlert,
   Input,
   Label,
+  StaleWritePanel,
   Textarea,
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
 import { formatKop, kopToInput, parseKop } from "@/shared/lib";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import {
   checkReduceReason,
   checkReducedCredit,
@@ -48,7 +52,8 @@ const m = dict.orderMoney;
 const REASON_MAX_LENGTH = 500;
 
 interface ReduceCreditActionProps {
-  rma: Pick<ReturnEntity, "id" | "orderId">;
+  /** `updatedAt` is the lock token the reduce is decided against (TASK-2537). */
+  rma: Pick<ReturnEntity, "id" | "orderId" | "updatedAt">;
   /** «До повернення» now, kopecks — the server's figure. */
   creditKop: number;
   /** Paid out on this return so far — the floor. */
@@ -94,21 +99,31 @@ export function ReduceCreditAction({
       >
         {r.reduceAction}
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        {open ? (
-          <ReduceDialogBody
-            rma={rma}
-            creditKop={creditKop}
-            paidOutKop={paidOutKop}
-            onClose={() => setOpen(false)}
-          />
-        ) : null}
-      </Dialog>
+      {/* The dialog lives inside the body: only the body knows whether it
+          holds a draft, and so whether closing it has to ask (TASK-2538). */}
+      {open ? (
+        <ReduceDialog
+          rma={rma}
+          creditKop={creditKop}
+          paidOutKop={paidOutKop}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </>
   );
 }
 
-function ReduceDialogBody({
+/** The figures a decision is taken on, and the version they were read from. */
+interface ReduceBasis {
+  currentKop: number;
+  paidOutKop: number;
+  version: string;
+}
+
+const initialAmount = (currentKop: number) =>
+  currentKop > 0 ? kopToInput(currentKop) : "0";
+
+function ReduceDialog({
   rma,
   creditKop,
   paidOutKop,
@@ -117,19 +132,27 @@ function ReduceDialogBody({
   const queryClient = useQueryClient();
   const reduce = useAdminReturnControllerReduceCredit();
   const ids = useId();
-  // Mount-time snapshot: the decision is taken on the figures it was opened on.
-  const [bounds] = useState(() => ({ currentKop: creditKop, paidOutKop }));
+  // Mount-time snapshot: the decision is taken on the figures — and against
+  // the version of the return — it was opened on. Only «Перечитати» moves it.
+  const [basis, setBasis] = useState<ReduceBasis>(() => ({
+    currentKop: creditKop,
+    paidOutKop,
+    version: rma.updatedAt,
+  }));
   const [rawAmount, setRawAmount] = useState(() =>
-    bounds.currentKop > 0 ? kopToInput(bounds.currentKop) : "0",
+    initialAmount(basis.currentKop),
   );
   const [reason, setReason] = useState("");
   const [amountError, setAmountError] = useState<string | null>(null);
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const typedKop = parseKop(rawAmount);
-  const amountId = `${ids}-amount`;
-  const reasonId = `${ids}-reason`;
+  const dirty =
+    rawAmount !== initialAmount(basis.currentKop) || reason.trim() !== "";
+  // Esc, the overlay, ✕ and «Скасувати» ask before dropping a draft.
+  const guardedOpenChange = useDirtyDialogGuard(dirty, (next) => {
+    if (!next) onClose();
+  });
 
   const refresh = (fresh: ReturnEntity | null) => {
     const returnKey = getAdminReturnControllerFindByIdQueryKey(rma.id);
@@ -154,10 +177,43 @@ function ReduceDialogBody({
     }
   };
 
+  // TASK-2537: a payout or another reduce landed in another tab — the server
+  // answers 409 STALE_WRITE; the panel asks what to do with this draft.
+  const stale = useStaleWriteGuard<ReduceBasis>({
+    isDirty: dirty,
+    current: basis.version,
+    fetchFresh: async () => {
+      const fresh = await fetchFreshReturn(queryClient, rma.id);
+      return {
+        version: fresh.updatedAt,
+        values: {
+          currentKop: fresh.creditKop ?? 0,
+          paidOutKop: fresh.paidOutKop ?? 0,
+          version: fresh.updatedAt,
+        },
+      };
+    },
+    resetTo: (fresh) => {
+      if (!fresh.values) return;
+      setBasis(fresh.values);
+      setRawAmount(initialAmount(fresh.values.currentKop));
+      setReason("");
+      setAmountError(null);
+      setReasonError(null);
+      setFormError(null);
+      // The money card behind the dialog shows the same figures.
+      refresh(null);
+    },
+  });
+
+  const typedKop = parseKop(rawAmount);
+  const amountId = `${ids}-amount`;
+  const reasonId = `${ids}-reason`;
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     setFormError(null);
-    const amount = checkReducedCredit(rawAmount, bounds);
+    const amount = checkReducedCredit(rawAmount, basis);
     const why = checkReduceReason(reason);
     setAmountError(amount.ok ? null : amount.message);
     setReasonError(why.ok ? null : why.message);
@@ -166,7 +222,11 @@ function ReduceDialogBody({
     reduce.mutate(
       {
         returnId: rma.id,
-        data: { creditKop: amount.kop, reason: why.reason },
+        data: {
+          creditKop: amount.kop,
+          reason: why.reason,
+          expectedUpdatedAt: stale.token,
+        },
       },
       {
         onSuccess: (response) => {
@@ -175,6 +235,8 @@ function ReduceDialogBody({
           refresh(response.data);
         },
         onError: (error) => {
+          // A colleague wrote first: the panel, not a banner or a toast.
+          if (stale.onSaveError(error)) return;
           // TASK-1984 Rule 6: a refusal about the amount (a bound moved) or a
           // 400 on either input goes under that input; a stale action closes
           // with a toast; only the rest is the dialog's banner.
@@ -194,82 +256,96 @@ function ReduceDialogBody({
   };
 
   return (
-    <DialogContent>
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <DialogHeader>
-          <DialogTitle>{r.reduceTitle}</DialogTitle>
-          <DialogDescription>
-            {r.reduceDescription(
-              formatKop(bounds.currentKop),
-              formatKop(bounds.paidOutKop),
-            )}
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open onOpenChange={guardedOpenChange}>
+      <DialogContent>
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex flex-col gap-4"
+        >
+          <DialogHeader>
+            <DialogTitle>{r.reduceTitle}</DialogTitle>
+            <DialogDescription>
+              {r.reduceDescription(
+                formatKop(basis.currentKop),
+                formatKop(basis.paidOutKop),
+              )}
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={amountId}>{r.reduceAmountLabel}</Label>
-          <Input
-            id={amountId}
-            inputMode="decimal"
-            autoComplete="off"
-            value={rawAmount}
-            aria-invalid={amountError ? true : undefined}
-            aria-describedby={
-              amountError ? `${amountId}-error` : `${amountId}-hint`
-            }
-            onChange={(event) => {
-              setRawAmount(event.target.value);
-              setAmountError(null);
-            }}
-          />
-          <p id={`${amountId}-hint`} className="text-xs text-muted-foreground">
-            {m.amountHint}
-          </p>
-          <FieldError id={`${amountId}-error`}>{amountError}</FieldError>
-        </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={amountId}>{r.reduceAmountLabel}</Label>
+            <Input
+              id={amountId}
+              inputMode="decimal"
+              autoComplete="off"
+              value={rawAmount}
+              aria-invalid={amountError ? true : undefined}
+              aria-describedby={
+                amountError ? `${amountId}-error` : `${amountId}-hint`
+              }
+              onChange={(event) => {
+                setRawAmount(event.target.value);
+                setAmountError(null);
+              }}
+            />
+            <p
+              id={`${amountId}-hint`}
+              className="text-xs text-muted-foreground"
+            >
+              {m.amountHint}
+            </p>
+            <FieldError id={`${amountId}-error`}>{amountError}</FieldError>
+          </div>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={reasonId} required>
-            {r.reduceReasonLabel}
-          </Label>
-          <Textarea
-            id={reasonId}
-            value={reason}
-            maxLength={REASON_MAX_LENGTH}
-            aria-required="true"
-            aria-invalid={reasonError ? true : undefined}
-            aria-describedby={
-              reasonError ? `${reasonId}-error` : `${reasonId}-hint`
-            }
-            onChange={(event) => {
-              setReason(event.target.value);
-              setReasonError(null);
-            }}
-          />
-          <p id={`${reasonId}-hint`} className="text-xs text-muted-foreground">
-            {r.reduceReasonHint}
-          </p>
-          <FieldError id={`${reasonId}-error`}>{reasonError}</FieldError>
-        </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={reasonId} required>
+              {r.reduceReasonLabel}
+            </Label>
+            <Textarea
+              id={reasonId}
+              value={reason}
+              maxLength={REASON_MAX_LENGTH}
+              aria-required="true"
+              aria-invalid={reasonError ? true : undefined}
+              aria-describedby={
+                reasonError ? `${reasonId}-error` : `${reasonId}-hint`
+              }
+              onChange={(event) => {
+                setReason(event.target.value);
+                setReasonError(null);
+              }}
+            />
+            <p
+              id={`${reasonId}-hint`}
+              className="text-xs text-muted-foreground"
+            >
+              {r.reduceReasonHint}
+            </p>
+            <FieldError id={`${reasonId}-error`}>{reasonError}</FieldError>
+          </div>
 
-        <FormAlert>{formError}</FormAlert>
+          <FormAlert>{formError}</FormAlert>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={reduce.isPending}
-            onClick={onClose}
-          >
-            {m.cancel}
-          </Button>
-          <Button type="submit" disabled={reduce.isPending}>
-            {typedKop !== null
-              ? r.reduceSubmit(formatKop(typedKop))
-              : r.reduceSubmitBare}
-          </Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
+          {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={reduce.isPending}
+              onClick={() => guardedOpenChange(false)}
+            >
+              {m.cancel}
+            </Button>
+            <Button type="submit" disabled={reduce.isPending || stale.conflict}>
+              {typedKop !== null
+                ? r.reduceSubmit(formatKop(typedKop))
+                : r.reduceSubmitBare}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

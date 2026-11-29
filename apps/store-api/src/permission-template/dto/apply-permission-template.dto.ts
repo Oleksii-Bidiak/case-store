@@ -1,5 +1,6 @@
 import { IsUUID } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsExpectedVersion } from '../../common/concurrency';
 
 /**
  * Body of `POST /api/admin/permission-templates/:id/apply` (TASK-477, plan 181).
@@ -20,4 +21,13 @@ export class ApplyPermissionTemplateDto {
   })
   @IsUUID('loose', { message: 'userId must be a valid UUID' })
   userId!: string;
+
+  /**
+   * TASK-2537, TASK-2463: the `version` of the TARGET's grants as the screen loaded
+   * them (`GET /admin/staff/:id/permissions`). Applying replaces that set, so it is
+   * the same version and the same lock as the person-level `PUT` — the two serialise,
+   * and a template applied over a colleague's fresh edit is refused, not applied.
+   */
+  @IsExpectedVersion()
+  expectedVersion!: string;
 }

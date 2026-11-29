@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { DeviceBrand, DeviceModel, Prisma, SlugRedirectEntity } from '@prisma/client';
 import { ReorderTx, acquireAdvisoryLocks, lockKey, reorderBucket } from '../common/reorder';
@@ -15,6 +16,16 @@ const LOCK_RESOURCE = 'device-brands';
 
 /** Device brands are ONE global list — a single, null-keyed bucket. */
 const BUCKET_LOCK_KEY = lockKey(LOCK_RESOURCE, null);
+
+/**
+ * The admin brand list's order — and the reorder snapshot's (TASK-2606: `expectedIds` is
+ * compared against the snapshot IN ORDER, so the two must agree exactly). `id` breaks a tie.
+ */
+const ADMIN_BRAND_ORDER: Prisma.DeviceBrandOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { name: 'asc' },
+  { id: 'asc' },
+];
 
 /** Page size used when the admin asks for a page but names no `limit` (TASK-357). */
 const DEFAULT_ADMIN_PAGE_SIZE = 20;
@@ -156,6 +167,9 @@ const MODEL_LIST_ORDER: Prisma.DeviceModelOrderByWithRelationInput[] = [
 /** A device model row with its brand relation loaded (for labelling). */
 export type DeviceModelWithBrand = DeviceModel & { brand: { name: string } };
 
+/** The `include` that makes a model read a {@link DeviceModelWithBrand}. */
+const MODEL_BRAND_NAME = { brand: { select: { name: true } } } as const;
+
 /**
  * A device model with the two brand fields the public model hub (TASK-1954)
  * shows and links by: the display name and the brand slug.
@@ -235,7 +249,7 @@ export class DeviceRepository {
     };
     const query = {
       where,
-      orderBy: [{ sortOrder: 'asc' as const }, { name: 'asc' as const }],
+      orderBy: ADMIN_BRAND_ORDER,
       include: { _count: { select: { models: true } } },
     };
 
@@ -268,13 +282,22 @@ export class DeviceRepository {
    *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorderBrands(orderedIds: readonly string[]): Promise<PaginatedDeviceBrandsResult> {
+  reorderBrands(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<PaginatedDeviceBrandsResult> {
     return reorderBucket<PaginatedDeviceBrandsResult>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.deviceBrand.findMany({ select: { id: true } }),
-      delegate: (tx) => tx.deviceBrand,
+      // TASK-2606: the order the tab loaded, compared against the snapshot read in it.
+      expectedIds,
+      snapshot: (tx) =>
+        tx.deviceBrand.findMany({
+          select: { id: true, sortOrder: true },
+          orderBy: ADMIN_BRAND_ORDER,
+        }),
+      table: 'deviceBrand',
       result: (tx) => this.findBrandsWithCount({}, tx),
     });
   }
@@ -319,8 +342,27 @@ export class DeviceRepository {
     });
   }
 
-  updateBrand(id: string, data: UpdateDeviceBrandInput): Promise<DeviceBrand> {
-    return this.prisma.deviceBrand.update({ where: { id }, data });
+  /**
+   * Update a device brand. `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the edit
+   * form loaded: the write goes through {@link guardedUpdate}, so of two tabs the later
+   * save is refused with 409 STALE_WRITE, and the in-transaction re-read echoes the
+   * version THIS write produced. `null` is the status toggle, which has no form behind it:
+   * the plain update.
+   */
+  updateBrand(
+    id: string,
+    data: UpdateDeviceBrandInput,
+    expectedUpdatedAt: string | null,
+  ): Promise<DeviceBrand> {
+    if (expectedUpdatedAt === null) {
+      return this.prisma.deviceBrand.update({ where: { id }, data });
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.deviceBrand, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Device brand not found'),
+      });
+      return tx.deviceBrand.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   // ─── Device models ────────────────────────────────────────────────────────
@@ -518,18 +560,38 @@ export class DeviceRepository {
    * Update a device model. With `slugRename` the update and the `DEVICE_MODEL`
    * redirect-ledger write commit or roll back together (TASK-699) — a rename that
    * fails on the unique slug must never leave a redirect to a slug no model holds.
-   * Without it this stays one plain write.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the edit form loaded: the write goes
+   * through {@link guardedUpdate} first in the transaction, so of two tabs the later save
+   * is refused with 409 STALE_WRITE and no redirect is recorded. The returned row (brand
+   * name included) is re-read in the same transaction, so the echo carries the version
+   * THIS write produced. `null` is the status toggle, which has no form behind it: one
+   * plain write.
    */
   updateModel(
     id: string,
     data: UpdateDeviceModelInput,
-    slugRename?: DeviceModelSlugRename,
-  ): Promise<DeviceModel> {
-    if (!slugRename) {
-      return this.prisma.deviceModel.update({ where: { id }, data });
+    slugRename: DeviceModelSlugRename | undefined,
+    expectedUpdatedAt: string | null,
+  ): Promise<DeviceModelWithBrand> {
+    if (expectedUpdatedAt === null && !slugRename) {
+      return this.prisma.deviceModel.update({ where: { id }, data, include: MODEL_BRAND_NAME });
     }
     return this.prisma.$transaction(async (tx) => {
-      const model = await tx.deviceModel.update({ where: { id }, data });
+      if (expectedUpdatedAt === null) {
+        await tx.deviceModel.update({ where: { id }, data });
+      } else {
+        await guardedUpdate(tx.deviceModel, { id, expectedUpdatedAt }, data, {
+          notFound: () => new NotFoundException('Device model not found'),
+        });
+      }
+      const model = await tx.deviceModel.findUniqueOrThrow({
+        where: { id },
+        include: MODEL_BRAND_NAME,
+      });
+      if (!slugRename) {
+        return model;
+      }
       await this.slugRedirectRepository.recordRename(
         tx,
         SlugRedirectEntity.DEVICE_MODEL,

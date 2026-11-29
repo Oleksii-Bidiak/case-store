@@ -151,7 +151,12 @@ export function SeoSettingsView() {
             <SeoHealthSection settings={settings} />
             <SeoSettingsForm
               settings={settings}
-              logoSlot={<StoreLogoUpload logoUrl={settings.logoUrl ?? null} />}
+              renderLogo={(onLogoSaved) => (
+                <StoreLogoUpload
+                  logoUrl={settings.logoUrl ?? null}
+                  onSaved={onLogoSaved}
+                />
+              )}
             />
             {/* The form's sticky bar bleeds over <main>'s bottom padding
                 (`-mb-4 lg:-mb-6`, TASK-1993), shrinking the form box by

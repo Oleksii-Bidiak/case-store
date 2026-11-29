@@ -34,6 +34,11 @@ describe('DeviceModel slug rename → SlugRedirect (integration, TASK-699)', () 
   let hiddenId: string;
   let otherId: string;
 
+  /** The `updatedAt` the edit form would have loaded (TASK-2537 guard on `updateModel`). */
+  async function loadedAt(id: string): Promise<string> {
+    return (await prisma.deviceModel.findUniqueOrThrow({ where: { id } })).updatedAt.toISOString();
+  }
+
   async function ledger(): Promise<Array<{ oldSlug: string; newSlug: string }>> {
     const rows = await prisma.slugRedirect.findMany({
       where: { entity: SlugRedirectEntity.DEVICE_MODEL, oldSlug: { endsWith: s } },
@@ -106,7 +111,7 @@ describe('DeviceModel slug rename → SlugRedirect (integration, TASK-699)', () 
   });
 
   it('records the old slug of an ACTIVE model and resolves it to the new one', async () => {
-    await service.updateModel(activeId, { slug: slug('a2') });
+    await service.updateModel(activeId, { slug: slug('a2') }, await loadedAt(activeId));
 
     expect(await ledger()).toEqual([{ oldSlug: slug('a1'), newSlug: slug('a2') }]);
     await expect(lookup.lookup(SlugRedirectEntity.DEVICE_MODEL, slug('a1'))).resolves.toEqual({
@@ -115,7 +120,7 @@ describe('DeviceModel slug rename → SlugRedirect (integration, TASK-699)', () 
   });
 
   it('collapses a second rename so every old slug points straight at the live one', async () => {
-    await service.updateModel(activeId, { slug: slug('a3') });
+    await service.updateModel(activeId, { slug: slug('a3') }, await loadedAt(activeId));
 
     expect(await ledger()).toEqual([
       { oldSlug: slug('a1'), newSlug: slug('a3') },
@@ -124,7 +129,7 @@ describe('DeviceModel slug rename → SlugRedirect (integration, TASK-699)', () 
   });
 
   it('writes nothing for a model that was hidden — its address never answered', async () => {
-    await service.updateModel(hiddenId, { slug: slug('h2') });
+    await service.updateModel(hiddenId, { slug: slug('h2') }, await loadedAt(hiddenId));
 
     const model = await prisma.deviceModel.findUnique({ where: { id: hiddenId } });
     expect(model?.slug).toBe(slug('h2'));
@@ -142,6 +147,7 @@ describe('DeviceModel slug rename → SlugRedirect (integration, TASK-699)', () 
         activeId,
         { slug: slug('other') },
         { oldSlug: slug('a3'), newSlug: slug('other') },
+        await loadedAt(activeId),
       ),
     ).rejects.toMatchObject({ code: 'P2002' });
 

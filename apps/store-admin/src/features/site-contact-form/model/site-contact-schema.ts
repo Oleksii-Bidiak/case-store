@@ -93,7 +93,7 @@ export type SiteContactFormValues = z.output<typeof siteContactSchema>;
  */
 export function siteContactFormValuesToDto(
   values: SiteContactFormValues,
-): UpdateSiteContactDto {
+): Omit<UpdateSiteContactDto, "expectedUpdatedAt"> {
   const clean = (v?: string) => {
     const trimmed = v?.trim();
     return trimmed ? trimmed : undefined;

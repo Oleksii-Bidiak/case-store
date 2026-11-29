@@ -64,4 +64,13 @@ export class AppliedTemplateEntity {
 
   @ApiProperty({ description: 'What they hold now — a copy of the template', type: [String] })
   after!: string[];
+
+  @ApiProperty({
+    description:
+      'The version of the person’s set now (TASK-2537) — the `expectedVersion` for their next ' +
+      'permissions write, without re-reading their grid.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+  })
+  version!: string;
 }

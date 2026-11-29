@@ -1,11 +1,12 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { MediaAsset } from '@prisma/client';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { MediaAsset, Prisma } from '@prisma/client';
 import { PinoLogger } from 'nestjs-pino';
 import { MEDIA_SUBDIR } from '../storage';
 import { ImageUploadService, type StoredImage } from '../uploads';
 import { MediaRepository, UpdateMediaAssetInput } from './media.repository';
 import { MediaUsageRepository } from './media-usage.repository';
 import { normaliseOriginalFilename } from './media-filename';
+import { mediaInUseError } from './media.errors';
 import { MEDIA_USAGE_KIND_ORDER, MediaUsage } from './media-usage.types';
 import { MediaListQueryDto, MediaMetadataDto, DEFAULT_MEDIA_PAGE_SIZE } from './dto';
 import { MediaAssetDetailEntity, MediaAssetEntity } from './entities';
@@ -177,8 +178,18 @@ export class MediaService {
     return (await this.repository.findByUrl(url)) !== null;
   }
 
-  /** Edit alt text and tags. Nothing else about an asset is editable. */
-  async update(id: string, dto: MediaMetadataDto): Promise<MediaAssetDetailEntity> {
+  /**
+   * Edit alt text and tags. Nothing else about an asset is editable.
+   *
+   * 409 STALE_WRITE when `expectedUpdatedAt` — the `updatedAt` the panel holds — is no
+   * longer the asset's (TASK-2537); nothing is written then. An edit that names no field
+   * writes nothing and so overwrites nothing: it answers the asset as it is.
+   */
+  async update(
+    id: string,
+    dto: MediaMetadataDto,
+    expectedUpdatedAt: string,
+  ): Promise<MediaAssetDetailEntity> {
     const existing = await this.requireAsset(id);
 
     const input: UpdateMediaAssetInput = {};
@@ -190,7 +201,9 @@ export class MediaService {
     }
 
     const asset =
-      Object.keys(input).length > 0 ? await this.repository.update(id, input) : existing;
+      Object.keys(input).length > 0
+        ? await this.repository.update(id, input, expectedUpdatedAt)
+        : existing;
     const usage = await this.usage.findUsageForUrl(asset.url);
 
     return MediaAssetDetailEntity.fromPrismaWithUsage(asset, this.sortUsage(usage));
@@ -211,19 +224,46 @@ export class MediaService {
    * left with bytes nothing references — wasted disk, invisible to everyone. The
    * other order leaves a row pointing at a file that is gone, which every screen
    * showing the library renders as a broken thumbnail.
+   *
+   * The check and the row delete are ONE transaction under the asset's lock
+   * (TASK-2517, {@link withLockedAsset}); the file goes only after it commits.
+   * A logo pick of the same asset takes the same lock, so either it committed
+   * first and the check sees the logo (409 MEDIA_IN_USE), or it waits and then
+   * finds no asset (404). The refusal's stable code is MEDIA_IN_USE.
    */
   async delete(id: string): Promise<void> {
-    const asset = await this.requireAsset(id);
-    const usage = this.sortUsage(await this.usage.findUsageForUrl(asset.url));
+    const asset = await this.withLockedAsset(id, async (locked, tx) => {
+      const usage = this.sortUsage(await this.usage.findUsageForUrl(locked.url, tx));
+      if (usage.length > 0) {
+        throw mediaInUseError(this.describeRefusal(usage));
+      }
+      await this.repository.delete(id, tx);
+      return locked;
+    });
 
-    if (usage.length > 0) {
-      throw new ConflictException(this.describeRefusal(usage));
-    }
-
-    await this.repository.delete(id);
     await this.uploads.removeByUrl(asset.url);
 
     this.logger.info({ event: 'media.deleted', assetId: id }, 'Media asset deleted');
+  }
+
+  /**
+   * Run `body` on the asset while holding its lock, in one transaction (TASK-2517):
+   * the asset is re-read after the lock (404 when it is gone) and handed in with the
+   * transaction, so the caller's check and write are atomic against a concurrent
+   * delete or logo pick of the same asset. Writes in `body` go through `tx`; side
+   * effects outside the database (storage, revalidation) belong after it resolves.
+   */
+  withLockedAsset<T>(
+    id: string,
+    body: (asset: MediaAsset, tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.repository.withAssetLock(id, async (tx) => {
+      const asset = await this.repository.findById(id, tx);
+      if (!asset) {
+        throw new NotFoundException('Media asset not found');
+      }
+      return body(asset, tx);
+    });
   }
 
   private async requireAsset(id: string): Promise<MediaAsset> {

@@ -361,17 +361,30 @@ export class StaffController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Unknown permission key, or one that is never granted to a person',
+    description:
+      'Unknown permission key, or one that is never granted to a person; or a validation ' +
+      'error (a missing or malformed expectedVersion)',
   })
   @ApiResponse({ status: 403, description: 'Forbidden — the target is at or above your level' })
   @ApiResponse({ status: 404, description: 'No staff account with this id' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE (expectedVersion is no longer the version of the person’s set — a ' +
+      'colleague saved it or applied a template first; reload and retry, TASK-2537)',
+  })
   async updatePermissions(
     @Param('id') id: string,
     @Body() dto: UpdateStaffPermissionsDto,
     @CurrentActor() actor: PermissionActor,
     @Req() request: Request,
   ): Promise<{ data: StaffPermissionsEntity }> {
-    const change = await this.staffService.setPermissions(id, dto.permissions, actor);
+    const change = await this.staffService.setPermissions(
+      id,
+      dto.permissions,
+      actor,
+      dto.expectedVersion,
+    );
 
     await this.auditService.record({
       actorId: actor.id,

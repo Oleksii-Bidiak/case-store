@@ -44,6 +44,7 @@ function makeReturn(overrides: Partial<ReturnEntity> = {}): ReturnEntity {
     status: "RECEIVED",
     reason: null,
     requestedAt: "2026-10-20T10:00:00.000Z",
+    updatedAt: "2026-10-20T10:00:00.000Z",
     resolvedAt: null,
     restockedAt: null,
     refundedAmount: "100.00",
@@ -610,7 +611,12 @@ describe("ReturnMoneyCard — «Зменшити» «До повернення»
     await submit();
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ creditKop: 50000, reason: "Подряпина" });
+    expect(bodies[0]).toEqual({
+      creditKop: 50000,
+      reason: "Подряпина",
+      // TASK-2537: the version of the return the dialog was opened on.
+      expectedUpdatedAt: "2026-10-20T10:00:00.000Z",
+    });
     expect(toast.success).toHaveBeenCalledWith(r.reduceToast);
   });
 

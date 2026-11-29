@@ -166,10 +166,14 @@ describe('Product cache (integration)', () => {
   });
 
   it('evicts the detail-by-id cache key after an update', async () => {
-    await service.findById(productId); // populate cache
+    const loaded = await service.findById(productId); // populate cache
     expect(await cacheManager.get(productDetailIdKey(productId))).not.toBeNull();
 
-    await service.update(productId, { name: 'Renamed In Cache Test' });
+    await service.update(
+      productId,
+      { name: 'Renamed In Cache Test' },
+      new Date(loaded.updatedAt).toISOString(),
+    );
 
     expect(await cacheManager.get(productDetailIdKey(productId))).toBeFalsy();
   });

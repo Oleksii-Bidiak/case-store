@@ -88,13 +88,19 @@ export type BrandFormInput = z.input<typeof brandSchema>;
 export type BrandFormValues = z.output<typeof brandSchema>;
 
 /**
+ * The update payload without its lock token: the page adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type BrandUpdateFields = Omit<UpdateBrandDto, "expectedUpdatedAt">;
+
+/**
  * Map parsed form values to a create/update payload, dropping blank optional
  * strings so the backend treats them as "not provided" (blank slug → auto-slug).
  * Create and update share the same additive shape.
  */
 export function brandFormValuesToDto(
   values: BrandFormValues,
-): CreateBrandDto & UpdateBrandDto {
+): CreateBrandDto & BrandUpdateFields {
   const slug = values.slug?.trim();
   const logo = values.logo?.trim();
 

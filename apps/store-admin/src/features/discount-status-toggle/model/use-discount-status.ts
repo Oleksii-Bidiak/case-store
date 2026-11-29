@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/shared/ui/toast";
 import { useConfirmDialog } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { isStaleWriteError } from "@/shared/lib";
 import {
   getAdminGetDiscountQueryKey,
   getAdminListDiscountsQueryKey,
@@ -88,13 +89,25 @@ export function useDiscountStatus(): DiscountStatusApi {
   const activate = useCallback(
     (discount: DiscountEntity) => {
       update.mutate(
-        { id: discount.id, data: { isActive: true } },
+        {
+          id: discount.id,
+          data: { isActive: true, expectedUpdatedAt: discount.updatedAt },
+        },
         {
           onSuccess: () => {
             invalidate(discount.id);
             toast.success(d.toastActivated);
           },
-          onError: () => toast.error(d.toastActivateFailed),
+          // TASK-2537: a colleague edited the code since the list was read. A
+          // toggle holds no draft, so no panel — re-read the list and say so.
+          onError: (error) => {
+            if (isStaleWriteError(error)) {
+              invalidate(discount.id);
+              toast.error(d.toastActivateStale);
+              return;
+            }
+            toast.error(d.toastActivateFailed);
+          },
         },
       );
     },

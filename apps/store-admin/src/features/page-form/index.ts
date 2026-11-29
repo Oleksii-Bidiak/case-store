@@ -1,4 +1,4 @@
-export { PageForm } from "./ui/page-form";
+export { PageForm, type PageFormLock, type PageSaveLock } from "./ui/page-form";
 export {
   MAX_PAGE_CONTENT_LENGTH,
   pageSchema,
@@ -6,6 +6,7 @@ export {
   pageFormValuesToUpdateDto,
   type PageFormInput,
   type PageFormValues,
+  type PageUpdateFields,
 } from "./model/page-schema";
 export {
   pageSaveConflictMessage,

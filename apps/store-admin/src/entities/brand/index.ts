@@ -13,6 +13,9 @@ export {
   getBrandControllerFindByIdQueryKey,
 } from "@/shared/api";
 
+// TASK-2537: the brand past the cache, for a save refused as stale.
+export { fetchFreshBrand } from "./lib/fetch-fresh-brand";
+
 export type {
   BrandEntity,
   CreateBrandDto,

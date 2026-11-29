@@ -177,6 +177,8 @@ describe("DeliverySettingsForm (TASK-644, ДН-1.1)", () => {
       courierPrice: 120.5,
       courierFreeFrom: null,
       defaultWeightKg: 0.5,
+      // TASK-2537: the version the form was opened on.
+      expectedUpdatedAt: "2026-10-01T00:00:00.000Z",
     });
     // The new baseline is what was saved: nothing left unsaved.
     await waitFor(() =>

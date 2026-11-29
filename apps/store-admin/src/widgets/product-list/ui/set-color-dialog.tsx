@@ -31,6 +31,7 @@ import {
   Label,
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 
 const t = dict.products.bulk;
 
@@ -71,9 +72,15 @@ export function SetColorDialog({
   }
 
   const trimmed = value.trim();
+  // TASK-2538: a typed colour is a draft — Esc, the overlay and «Скасувати»
+  // ask first. The parent closes after a write with its own `onOpenChange`.
+  const guardedOpenChange = useDirtyDialogGuard(
+    open && trimmed !== "",
+    onOpenChange,
+  );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={guardedOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t.colorDialogTitle}</DialogTitle>
@@ -113,7 +120,7 @@ export function SetColorDialog({
             type="button"
             variant="outline"
             disabled={isPending}
-            onClick={() => onOpenChange(false)}
+            onClick={() => guardedOpenChange(false)}
           >
             {dict.common.cancel}
           </Button>

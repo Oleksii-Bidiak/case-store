@@ -1248,8 +1248,14 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
+          },
           "404": {
             "description": "Add-on service not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the service’s `updatedAt`: a colleague saved or toggled it since the form loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -1387,10 +1393,13 @@
             }
           },
           "400": {
-            "description": "Unknown add-on service id"
+            "description": "Unknown add-on service id, or a missing or malformed expectedVersion"
           },
           "404": {
             "description": "Category not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the template’s `templateVersion`: a colleague changed the category’s own add-on template since the page loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -2097,7 +2106,7 @@
             "description": "Category not found, or CATEGORY_MOVE_TARGET_NOT_FOUND"
           },
           "409": {
-            "description": "CATEGORY_SLUG_CONFLICT (the new target slug is taken), CATEGORY_TREE_STALE (the subtree changed concurrently, or the branch — its subcategories or products — changed since the dialog read it: expectedBranchVersion no longer matches; reload and retry, nothing changed) or CATEGORY_MOVE_TARGET_HIDDEN (the moveToId target is hidden and allowHiddenTarget was not true — nothing changed)"
+            "description": "CATEGORY_SLUG_CONFLICT (the new target slug is taken), CATEGORY_TREE_STALE (the subtree changed concurrently, or the branch — its subcategories, products or the carousels pointing into it (TASK-2612) — changed since the dialog read it: expectedBranchVersion no longer matches; reload and retry, nothing changed) or CATEGORY_MOVE_TARGET_HIDDEN (the moveToId target is hidden and allowHiddenTarget was not true — nothing changed)"
           }
         },
         "security": [
@@ -2145,13 +2154,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Category not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the category’s `updatedAt`: a colleague saved, toggled or moved it since the form loaded; nothing was written, reload and retry (TASK-2537). Also SLUG_CONFLICT when the slug is already taken"
           }
         },
         "security": [
@@ -2602,13 +2614,16 @@
             }
           },
           "400": {
-            "description": "Invalid synonym list"
+            "description": "Invalid synonym list, or a missing or malformed expectedVersion (TASK-2537)"
           },
           "401": {
             "description": "Unauthorized — missing or invalid token"
           },
           "403": {
             "description": "Forbidden — settings:search required"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the stored list’s `version`: a colleague saved the synonyms since the screen loaded; nothing was written (the engine was not touched), reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -3358,7 +3373,7 @@
             }
           },
           "400": {
-            "description": "Invalid input data, or PRODUCT_CATEGORY_GONE — categoryId names a deleted or missing category (TASK-1831), or PRODUCT_NOT_READY — the write would show a product that is not ready (no name, category, price above zero or photo); `blockers` lists what is missing (TASK-2573) — checked when `isActive: true` shows a hidden product, on the values after the write",
+            "description": "Invalid input data, or PRODUCT_CATEGORY_GONE — categoryId names a deleted or missing category (TASK-1831), or PRODUCT_NOT_READY — the write would show a product that is not ready (no name, category, price above zero or photo); `blockers` lists what is missing (TASK-2573) — checked when `isActive: true` shows a hidden product, on the values after the write. Also a validation error for a missing or malformed expectedUpdatedAt (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3374,7 +3389,7 @@
             "description": "Product not found"
           },
           "409": {
-            "description": "PRODUCT_CATEGORY_BUSY — categories are being changed right now (a category delete holds the tree lock longer than a save may wait); nothing was written, retry. Also a plain 409 when the slug or SKU is already taken"
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the product’s `updatedAt`: a colleague saved it, a bulk action or a sale changed it since the form loaded; nothing was written, reload and retry (TASK-2537). PRODUCT_CATEGORY_BUSY — categories are being changed right now (a category delete holds the tree lock longer than a save may wait); nothing was written, retry. Also a plain 409 when the slug or SKU is already taken"
           }
         },
         "security": [
@@ -3458,13 +3473,16 @@
             }
           },
           "400": {
-            "description": "Unknown device model id(s)"
+            "description": "Unknown device model id(s), or a missing or malformed expectedVersion"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Product group not found or has no positions"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the group’s `groupDeviceCompatVersion`: a position’s compatibility, or the group’s membership, changed since the page loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -3514,13 +3532,16 @@
             }
           },
           "400": {
-            "description": "Unknown device model id(s)"
+            "description": "Unknown device model id(s), or a missing or malformed expectedVersion"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Product not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the product’s `deviceCompatVersion`: a colleague, a bulk compat action, a group apply or an import changed the set since the page loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -3570,13 +3591,16 @@
             }
           },
           "400": {
-            "description": "Invalid spec value or unknown definition"
+            "description": "Invalid spec value or unknown definition, or a missing or malformed expectedVersion"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Product not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the product’s `specsVersion`: a colleague, a bulk colour or an import changed the specs since the page loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -4478,7 +4502,7 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -4487,7 +4511,7 @@
             "description": "Brand not found"
           },
           "409": {
-            "description": "A brand with this slug already exists"
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the brand’s `updatedAt`: a colleague saved or toggled it since the form loaded; nothing was written, reload and retry (TASK-2537). Also BRAND_SLUG_CONFLICT when the slug is already taken"
           }
         },
         "security": [
@@ -4785,7 +4809,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -4794,7 +4818,7 @@
             "description": "REORDER_NOT_FOUND — an unknown device brand id"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -4884,8 +4908,14 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
+          },
           "404": {
             "description": "Device brand not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the device brand’s `updatedAt`: a colleague saved, toggled or reordered it since the form loaded; nothing was written, reload and retry (TASK-2537). Also DEVICE_BRAND_SLUG_CONFLICT when the slug is taken"
           }
         },
         "security": [
@@ -5176,8 +5206,14 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
+          },
           "404": {
-            "description": "Device model not found"
+            "description": "Device model (or the new device brand) not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the device model’s `updatedAt`: a colleague saved or toggled it since the form loaded; nothing was written (no slug redirect either), reload and retry (TASK-2537). Also DEVICE_MODEL_SLUG_CONFLICT when the slug is taken"
           }
         },
         "security": [
@@ -5487,7 +5523,7 @@
             }
           },
           "400": {
-            "description": "Validation error or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`) or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -5496,7 +5532,7 @@
             "description": "Category not found, or REORDER_NOT_FOUND — an id is not in this category"
           },
           "409": {
-            "description": "REORDER_STALE — another admin added a template to this category first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -5546,7 +5582,7 @@
             }
           },
           "400": {
-            "description": "Invalid input"
+            "description": "Invalid input, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -5555,7 +5591,7 @@
             "description": "Characteristic not found"
           },
           "409": {
-            "description": "Duplicate key for this category"
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the template’s `updatedAt`: a colleague saved or reordered it, or a product spec save or an import added an option, since the row loaded; nothing was written, reload and retry (TASK-2537). Also a plain 409 for a duplicate key in this category"
           }
         },
         "security": [
@@ -6046,14 +6082,14 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MediaMetadataDto"
+                "$ref": "#/components/schemas/UpdateMediaMetadataDto"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Asset updated",
+            "description": "Asset updated. Its `updatedAt` is the version the next autosave echoes (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6063,13 +6099,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — media:write required"
           },
           "404": {
             "description": "Media asset not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the asset’s `updatedAt`: a colleague edited its alt text or tags since the panel loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -6106,7 +6145,7 @@
             "description": "Media asset not found"
           },
           "409": {
-            "description": "Still in use. The message names every place that references it; the full structured list is on GET /api/admin/media/:id."
+            "description": "error: MEDIA_IN_USE — still in use (including as the store logo, even one picked a moment ago: the check runs under the asset lock, TASK-2517). The message names every place that references it; the full structured list is on GET /api/admin/media/:id."
           }
         },
         "security": [
@@ -7712,7 +7751,7 @@
         },
         "responses": {
           "200": {
-            "description": "Reply saved — replacing the previous one if there was any",
+            "description": "Reply saved — replacing the previous one if there was any. `version` is the reply version this save produced (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7722,13 +7761,16 @@
             }
           },
           "400": {
-            "description": "Validation error — empty or oversized reply"
+            "description": "Validation error — empty or oversized reply, or a missing or malformed expectedReplyVersion (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — reviews:write required"
           },
           "404": {
             "description": "Review not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedReplyVersion is no longer the reply’s `replyVersion`: a colleague answered (or corrected the answer) since the row loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -8004,13 +8046,16 @@
             }
           },
           "400": {
-            "description": "Invalid input or duplicate code"
+            "description": "Invalid input (including a missing expectedUpdatedAt) or duplicate code"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Discount not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -8559,13 +8604,16 @@
             }
           },
           "400": {
-            "description": "Unknown permission key, or one that is never granted to a person"
+            "description": "Unknown permission key, or one that is never granted to a person; or a validation error (a missing or malformed expectedVersion)"
           },
           "403": {
             "description": "Forbidden — the target is at or above your level"
           },
           "404": {
             "description": "No staff account with this id"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedVersion is no longer the version of the person’s set — a colleague saved it or applied a template first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -8789,7 +8837,7 @@
             }
           },
           "400": {
-            "description": "Unknown permission key, or one that is never granted to a person"
+            "description": "Unknown permission key, or one that is never granted to a person; or a validation error (a missing or malformed expectedUpdatedAt)"
           },
           "403": {
             "description": "Forbidden — requires staff:write"
@@ -8798,7 +8846,7 @@
             "description": "No template with this id"
           },
           "409": {
-            "description": "A template with this name already exists"
+            "description": "A template with this name already exists; or error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved the template first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -8882,13 +8930,16 @@
             }
           },
           "400": {
-            "description": "The template holds a key that cannot be granted"
+            "description": "The template holds a key that cannot be granted; or a validation error (a missing or malformed expectedVersion)"
           },
           "403": {
             "description": "Forbidden — the target is at or above your level"
           },
           "404": {
             "description": "No such template, or no such staff account"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedVersion is no longer the version of the person’s set — a colleague saved it or applied a template first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -9390,13 +9441,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, or a missing or malformed expectedUpdatedAt"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Product group not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the group’s `updatedAt`: a colleague saved its name, flag or axes since the form loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -9794,7 +9848,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -9803,7 +9857,7 @@
             "description": "REORDER_NOT_FOUND — an id is not in this list"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -9894,7 +9948,7 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -9903,7 +9957,7 @@
             "description": "Page not found"
           },
           "409": {
-            "description": "Slug is already taken"
+            "description": "Slug is already taken. Also error: STALE_WRITE — expectedUpdatedAt is no longer the page’s `updatedAt`: a colleague saved or published it since the form loaded; nothing was written (no redirect either), reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -10354,7 +10408,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -10363,7 +10417,7 @@
             "description": "REORDER_NOT_FOUND — an unknown category id"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -10450,11 +10504,14 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
+          },
           "404": {
             "description": "Category not found"
           },
           "409": {
-            "description": "Slug is already taken"
+            "description": "Slug is already taken. Also error: STALE_WRITE — expectedUpdatedAt is no longer the category’s `updatedAt`: a colleague renamed it since it loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -10705,13 +10762,13 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "404": {
             "description": "Post not found"
           },
           "409": {
-            "description": "Slug is already taken"
+            "description": "Slug is already taken. Also error: STALE_WRITE — expectedUpdatedAt is no longer the post’s `updatedAt`: a colleague saved or published it since the form loaded; nothing was written (no redirect, no author re-link), reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -11046,7 +11103,7 @@
             }
           },
           "400": {
-            "description": "Validation error, an unknown placement, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), an unknown placement, or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -11055,7 +11112,7 @@
             "description": "REORDER_NOT_FOUND — an id is not in this bucket"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed this placement first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -11146,7 +11203,7 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -11155,7 +11212,7 @@
             "description": "Banner not found"
           },
           "409": {
-            "description": "BANNER_PROMO_TILE_LIMIT — the write would make more than 5 PROMO_TILE banners published or scheduled at once; nothing was written"
+            "description": "BANNER_PROMO_TILE_LIMIT — the write would make more than 5 PROMO_TILE banners published or scheduled at once; nothing was written. Also error: STALE_WRITE — expectedUpdatedAt is no longer the banner’s `updatedAt`: a colleague saved, published or moved it since the form loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -11460,7 +11517,7 @@
             }
           },
           "400": {
-            "description": "Validation error or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`) or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -11469,7 +11526,7 @@
             "description": "REORDER_NOT_FOUND — an id is not a carousel"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -11560,13 +11617,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Carousel (or target category) not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the carousel’s `updatedAt`: a colleague saved or published it since the form loaded; nothing was written, reload and retry (TASK-2537). The item list is guarded separately (`PUT …/items`)"
           }
         },
         "security": [
@@ -11767,7 +11827,7 @@
         },
         "responses": {
           "200": {
-            "description": "Replaced items",
+            "description": "Replaced items, with the version this write produced",
             "content": {
               "application/json": {
                 "schema": {
@@ -11777,13 +11837,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedVersion (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Carousel not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedVersion is no longer the list’s `meta.version`: a colleague replaced the items since the page loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -12029,13 +12092,16 @@
             }
           },
           "400": {
-            "description": "Invalid input, or HOME_BLOCK_FIELD_NOT_ALLOWED for a field of another type"
+            "description": "Invalid input, HOME_BLOCK_FIELD_NOT_ALLOWED for a field of another type, or a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — needs home:write"
           },
           "404": {
             "description": "Block (or a named carousel) not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the block’s `updatedAt`: a colleague edited, scheduled or published it since the dialog loaded; nothing was written (tabs included), reload and retry (TASK-2537, TASK-1906)"
           }
         },
         "security": [
@@ -12220,13 +12286,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data (including a missing expectedUpdatedAt)"
           },
           "401": {
             "description": "Unauthorized — authentication required"
           },
           "403": {
             "description": "Forbidden — admin access required"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -12288,13 +12357,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data (including a missing expectedUpdatedAt)"
           },
           "401": {
             "description": "Unauthorized — authentication required"
           },
           "403": {
             "description": "Forbidden — admin access required"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first, or a logo route moved it; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -12366,7 +12438,7 @@
         },
         "responses": {
           "201": {
-            "description": "Logo uploaded",
+            "description": "Logo uploaded. Moves the settings' updatedAt — the SEO form must take the returned one as its expectedUpdatedAt (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12416,7 +12488,7 @@
         },
         "responses": {
           "200": {
-            "description": "Logo set",
+            "description": "Logo set. Moves the settings' updatedAt — the SEO form must take the returned one as its expectedUpdatedAt (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12435,7 +12507,7 @@
             "description": "Forbidden — settings:seo required"
           },
           "404": {
-            "description": "Media asset not found"
+            "description": "Media asset not found — including one deleted from the library while this pick waited for it (TASK-2517)"
           }
         },
         "security": [
@@ -12453,7 +12525,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Logo removed",
+            "description": "Logo removed. Moves the settings' updatedAt — the SEO form must take the returned one as its expectedUpdatedAt (TASK-2537)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12630,7 +12702,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -12639,7 +12711,7 @@
             "description": "REORDER_NOT_FOUND — an id is not in this list"
           },
           "409": {
-            "description": "REORDER_STALE — another admin changed the list first"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -12730,13 +12802,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "FAQ item not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the item’s `updatedAt`: a colleague edited, hid or showed it since it loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -13088,13 +13163,16 @@
             }
           },
           "400": {
-            "description": "Validation error"
+            "description": "Validation error, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Message not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the message’s `updatedAt`: a colleague changed its note or status since it loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -14587,7 +14665,7 @@
             }
           },
           "400": {
-            "description": "DELIVERY_* — method switched off, payment not admitted, NP without city ref, pickup point missing or inactive, or a shipping cost on a method other than OTHER; ORDER_VERSION_REQUIRED — a delivery edit without expectedUpdatedAt"
+            "description": "DELIVERY_* — method switched off, payment not admitted, NP without city ref, pickup point missing or inactive, or a shipping cost on a method other than OTHER; or a validation error (expectedUpdatedAt is required for every edit — TASK-2537)"
           },
           "403": {
             "description": "Forbidden — admin access required"
@@ -15520,13 +15598,13 @@
             }
           },
           "400": {
-            "description": "error: RETURN_UPDATE_EMPTY (neither a status nor operatorNotes), RETURN_STATUS_REQUIRED (restock without a status), RETURN_USE_DECISION_ENDPOINT (APPROVED and REJECTED are set only by a decision), RETURN_REFUND_DERIVED (REFUNDED follows from the payouts), or a validation error (an unknown field such as the retired refundedAmount)"
+            "description": "error: RETURN_UPDATE_EMPTY (neither a status nor operatorNotes), RETURN_STATUS_REQUIRED (restock without a status), RETURN_USE_DECISION_ENDPOINT (APPROVED and REJECTED are set only by a decision), RETURN_REFUND_DERIVED (REFUNDED follows from the payouts), or a validation error (a missing expectedUpdatedAt, or an unknown field such as the retired refundedAmount)"
           },
           "404": {
             "description": "Return not found — error: RETURN_NOT_FOUND"
           },
           "409": {
-            "description": "error: RETURN_TRANSITION_INVALID (illegal transition) or RETURN_ALREADY_RESTOCKED (the goods were already credited back to inventory)"
+            "description": "error: RETURN_TRANSITION_INVALID (illegal transition, or the return moved since it was loaded), RETURN_ALREADY_RESTOCKED (the goods were already credited back to inventory), or STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -15577,7 +15655,7 @@
             }
           },
           "400": {
-            "description": "error: RETURN_CREDIT_ABOVE_COMPUTED (more than the computed value), or a validation error (creditKop not a whole number ≥ 0, blank reason)"
+            "description": "error: RETURN_CREDIT_ABOVE_COMPUTED (more than the computed value), or a validation error (creditKop not a whole number ≥ 0, blank reason, missing expectedUpdatedAt)"
           },
           "403": {
             "description": "Forbidden — returns:write required"
@@ -15586,7 +15664,7 @@
             "description": "Return not found — error: RETURN_NOT_FOUND"
           },
           "409": {
-            "description": "error: RETURN_CREDIT_NOT_REFUND (the return is not decided as a refund) or RETURN_CREDIT_BELOW_PAID_OUT (less than was already paid out — reverse a payout first)"
+            "description": "error: RETURN_CREDIT_NOT_REFUND (the return is not decided as a refund), RETURN_CREDIT_BELOW_PAID_OUT (less than was already paid out — reverse a payout first), or STALE_WRITE (expectedUpdatedAt is no longer current — reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -15958,7 +16036,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Current delivery settings; all-null when never configured",
+            "description": "Current delivery settings; the schema defaults when never configured. `updatedAt` is the version to send back as expectedUpdatedAt (TASK-2537).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16009,13 +16087,16 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data (including a missing expectedUpdatedAt)"
           },
           "401": {
             "description": "Unauthorized — authentication required"
           },
           "403": {
             "description": "Forbidden — admin access required"
+          },
+          "409": {
+            "description": "error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; reload and retry, TASK-2537)"
           }
         },
         "security": [
@@ -16132,7 +16213,7 @@
             }
           },
           "400": {
-            "description": "Validation error, or REORDER_DUPLICATE_ID"
+            "description": "Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID"
           },
           "401": {
             "description": "Unauthorized — authentication required"
@@ -16144,7 +16225,7 @@
             "description": "REORDER_NOT_FOUND — an id is not a pickup point"
           },
           "409": {
-            "description": "REORDER_STALE — the list changed since it was read"
+            "description": "REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry"
           }
         },
         "security": [
@@ -16194,7 +16275,7 @@
             }
           },
           "400": {
-            "description": "Invalid input data"
+            "description": "Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)"
           },
           "401": {
             "description": "Unauthorized — authentication required"
@@ -16204,6 +16285,9 @@
           },
           "404": {
             "description": "Pickup point not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the point’s `updatedAt`: a colleague edited or switched it since the list loaded; nothing was written, reload and retry (TASK-2537)"
           }
         },
         "security": [
@@ -18528,10 +18612,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "templateVersion": {
+            "type": "string",
+            "description": "The version of the own template (sha256 over its service ids, TASK-2537). Send it back as `expectedVersion` to `PATCH /addon-services/templates/category/:categoryId`; if the template changed since, that write is refused with 409 STALE_WRITE. Independent of the category’s `updatedAt`: saving the category form does not move it, and saving the template does not move the category’s.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "addonServiceIds"
+          "addonServiceIds",
+          "templateVersion"
         ]
       },
       "CategoryTemplateIdsResponse": {
@@ -18720,8 +18811,17 @@
             "type": "boolean",
             "description": "Whether the service is offered",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "UpdateAddonServiceStatusDto": {
         "type": "object",
@@ -18748,10 +18848,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "addonServiceIds"
+          "addonServiceIds",
+          "expectedVersion"
         ]
       },
       "SetProductDeltaDto": {
@@ -19433,7 +19540,7 @@
           },
           "branchVersion": {
             "type": "string",
-            "description": "Opaque fingerprint of the branch this preview counted — its live subcategories and non-deleted products (TASK-2551). Send it back as DeleteCategoryDto.expectedBranchVersion",
+            "description": "Opaque fingerprint of the branch this preview counted — its live subcategories, non-deleted products (TASK-2551) and the carousels pointing into it (TASK-2612). Send it back as DeleteCategoryDto.expectedBranchVersion",
             "example": "9f2c4e1ab07d5c3e8f6a2b1d0c9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e"
           }
         },
@@ -19642,7 +19749,7 @@
         "properties": {
           "expectedBranchVersion": {
             "type": "string",
-            "description": "The deletionImpact.branchVersion of the GET /api/admin/categories/:id read the dialog showed. If the branch (its live subcategories or non-deleted products) changed since, the delete is refused with 409 CATEGORY_TREE_STALE and nothing changes",
+            "description": "The deletionImpact.branchVersion of the GET /api/admin/categories/:id read the dialog showed. If the branch (its live subcategories, non-deleted products or the carousels pointing into it) changed since, the delete is refused with 409 CATEGORY_TREE_STALE and nothing changes",
             "example": "9f2c4e1ab07d5c3e8f6a2b1d0c9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e"
           },
           "moveToId": {
@@ -19878,8 +19985,17 @@
                 "$ref": "#/components/schemas/CategoryIcon"
               }
             ]
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SlugRedirectLookupEntity": {
         "type": "object",
@@ -20545,11 +20661,18 @@
             "type": "boolean",
             "description": "True when the owner has never saved a list (or saved an empty one) and search uses the built-in UA↔EN dictionary shown in `groups`.",
             "example": false
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of the STORED list (sha256 over each group and its position, TASK-2537; a never-saved list has one too). Send it back as `expectedVersion` to `PUT /admin/search/synonyms`; if the list changed since, that save is refused with 409 STALE_WRITE. The PUT answers the version its save produced.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
           "groups",
-          "isDefault"
+          "isDefault",
+          "version"
         ]
       },
       "SearchSynonymsSaveResultEntity": {
@@ -20566,6 +20689,12 @@
             "description": "True when the owner has never saved a list (or saved an empty one) and search uses the built-in UA↔EN dictionary shown in `groups`.",
             "example": false
           },
+          "version": {
+            "type": "string",
+            "description": "The version of the STORED list (sha256 over each group and its position, TASK-2537; a never-saved list has one too). Send it back as `expectedVersion` to `PUT /admin/search/synonyms`; if the list changed since, that save is refused with 409 STALE_WRITE. The PUT answers the version its save produced.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
           "appliedToSearch": {
             "type": "boolean",
             "description": "True when both search indexes (products, blog) confirmed the new synonyms. False when the engine is unconfigured or unreachable — the list is saved anyway and reaches the engine on the next restart or reindex.",
@@ -20575,6 +20704,7 @@
         "required": [
           "groups",
           "isDefault",
+          "version",
           "appliedToSearch"
         ]
       },
@@ -20621,10 +20751,17 @@
             "items": {
               "$ref": "#/components/schemas/SearchSynonymGroupDto"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "groups"
+          "groups",
+          "expectedVersion"
         ]
       },
       "SearchSynonymsSaveResponseEnvelope": {
@@ -20816,6 +20953,25 @@
             "items": {
               "$ref": "#/components/schemas/ProductSpecEntity"
             }
+          },
+          "specsVersion": {
+            "type": "string",
+            "description": "The version of the structured-spec values (sha256 over the stored rows). Send it back as `expectedVersion` to `PUT /products/:id/specs`; if the specs changed since, that write is refused with 409 STALE_WRITE. Present on `GET /products/admin/:id`, on create and on the main and specs saves.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "deviceCompatVersion": {
+            "type": "string",
+            "description": "The version of this position’s device-compatibility set (sha256 over the model ids). Send it back as `expectedVersion` to `PUT /products/:id/device-compat`; if the set changed since, that write is refused with 409 STALE_WRITE. Present on `GET /products/admin/:id`, on create and on the main and compat saves.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "groupDeviceCompatVersion": {
+            "type": "string",
+            "description": "The version of the compatibility of the WHOLE group (every live position and its set). Send it back as `expectedVersion` to `PUT /products/group/:groupId/device-compat`; if any position’s set, or the group’s membership, changed since, that write is refused with 409 STALE_WRITE. Null for a product with no group. Present where `deviceCompatVersion` is.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$",
+            "nullable": true
           }
         },
         "required": [
@@ -21230,6 +21386,25 @@
               "$ref": "#/components/schemas/ProductSpecEntity"
             }
           },
+          "specsVersion": {
+            "type": "string",
+            "description": "The version of the structured-spec values (sha256 over the stored rows). Send it back as `expectedVersion` to `PUT /products/:id/specs`; if the specs changed since, that write is refused with 409 STALE_WRITE. Present on `GET /products/admin/:id`, on create and on the main and specs saves.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "deviceCompatVersion": {
+            "type": "string",
+            "description": "The version of this position’s device-compatibility set (sha256 over the model ids). Send it back as `expectedVersion` to `PUT /products/:id/device-compat`; if the set changed since, that write is refused with 409 STALE_WRITE. Present on `GET /products/admin/:id`, on create and on the main and compat saves.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "groupDeviceCompatVersion": {
+            "type": "string",
+            "description": "The version of the compatibility of the WHOLE group (every live position and its set). Send it back as `expectedVersion` to `PUT /products/group/:groupId/device-compat`; if any position’s set, or the group’s membership, changed since, that write is refused with 409 STALE_WRITE. Null for a product with no group. Present where `deviceCompatVersion` is.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$",
+            "nullable": true
+          },
           "deletedAt": {
             "type": "string",
             "description": "When the product was deleted (TASK-1830): set on the `deleted=true` list, null on every live row. This is what `sortBy=deletedAt` orders by — `updatedAt` can move after the delete (a cancelled order returning stock), so it is no substitute",
@@ -21374,10 +21549,24 @@
             "type": "number",
             "description": "Number of positions updated",
             "example": 3
+          },
+          "deviceCompatVersion": {
+            "type": "string",
+            "description": "The new `deviceCompatVersion` of every position of the group — they all hold this set now (TASK-2537). The page that applied it sends this with its next compat save.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "groupDeviceCompatVersion": {
+            "type": "string",
+            "description": "The new `groupDeviceCompatVersion` of the group (TASK-2537).",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "updatedCount"
+          "updatedCount",
+          "deviceCompatVersion",
+          "groupDeviceCompatVersion"
         ]
       },
       "GroupDeviceCompatResponseEnvelope": {
@@ -21700,8 +21889,17 @@
             "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
             "example": "https://cdn.example.com/og/iphone-15-case.jpg",
             "nullable": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SetDeviceCompatDto": {
         "type": "object",
@@ -21715,10 +21913,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "deviceModelIds"
+          "deviceModelIds",
+          "expectedVersion"
         ]
       },
       "ProductSpecValueDto": {
@@ -21755,10 +21960,17 @@
             "items": {
               "$ref": "#/components/schemas/ProductSpecValueDto"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "specs"
+          "specs",
+          "expectedVersion"
         ]
       },
       "BulkProductStatusDto": {
@@ -22504,8 +22716,17 @@
             "type": "boolean",
             "description": "Whether the brand is active and visible in the store",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "UpdateBrandStatusDto": {
         "type": "object",
@@ -22548,6 +22769,12 @@
             "description": "Display sort order (lower = first)",
             "example": 0
           },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last update timestamp — the version token of the admin edit form (TASK-2537): send it back as `expectedUpdatedAt` to `PUT /admin/devices/brands/:id`; if the record changed since, the save is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z"
+          },
           "modelCount": {
             "type": "number",
             "description": "Number of device models under this brand (admin listings only)",
@@ -22559,7 +22786,8 @@
           "name",
           "slug",
           "isActive",
-          "sortOrder"
+          "sortOrder",
+          "updatedAt"
         ]
       },
       "DeviceModelListItemEntity": {
@@ -22703,6 +22931,12 @@
             "description": "Whether the model is active and publicly visible",
             "example": true
           },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last update timestamp — the version token of the admin edit form (TASK-2537): send it back as `expectedUpdatedAt` to `PUT /admin/devices/models/:id`; if the record changed since, the save is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z"
+          },
           "metaTitle": {
             "type": "string",
             "description": "Admin override for the compatibility landing page <title> (null = generated)",
@@ -22732,7 +22966,8 @@
           "deviceBrandId",
           "name",
           "slug",
-          "isActive"
+          "isActive",
+          "updatedAt"
         ]
       },
       "DeviceBrandResponseEnvelope": {
@@ -22865,10 +23100,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreateDeviceBrandDto": {
@@ -22912,8 +23155,17 @@
             "type": "boolean",
             "description": "Whether the brand is active and publicly visible",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "CreateDeviceModelDto": {
         "type": "object",
@@ -23022,8 +23274,17 @@
             "description": "Admin override for the landing page lead paragraph under the H1",
             "example": "Усі чохли, що точно сідають на iPhone 15 Pro.",
             "nullable": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "AttributeDefinitionEntity": {
         "type": "object",
@@ -23085,6 +23346,12 @@
             "type": "number",
             "description": "Display sort order (lower = first)",
             "example": 0
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last update timestamp — the version token of the admin edit form (TASK-2537): send it back as `expectedUpdatedAt` to `PATCH /attribute-definitions/:id`; if the record changed since, the save is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z"
           }
         },
         "required": [
@@ -23095,7 +23362,8 @@
           "type",
           "options",
           "isFilterable",
-          "sortOrder"
+          "sortOrder",
+          "updatedAt"
         ]
       },
       "AttributeDefinitionResponse": {
@@ -23273,10 +23541,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "UpdateAttributeDefinitionDto": {
@@ -23331,8 +23607,17 @@
             "type": "number",
             "description": "Display sort order (lower = first)",
             "example": 0
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "FacetValueCountEntity": {
         "type": "object",
@@ -23860,7 +24145,7 @@
           "largest"
         ]
       },
-      "MediaMetadataDto": {
+      "UpdateMediaMetadataDto": {
         "type": "object",
         "properties": {
           "alt": {
@@ -23878,8 +24163,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "UploadedImageEntity": {
         "type": "object",
@@ -25022,6 +25316,12 @@
             "description": "Reviewed product SKU; null when the product has none",
             "example": "CASE-IP15P-BLK",
             "nullable": true
+          },
+          "replyVersion": {
+            "type": "string",
+            "description": "Version of the shop reply as loaded (sha256; \"no reply yet\" has its own value). Send it as `expectedReplyVersion` to `POST /admin/reviews/:id/reply`; if a colleague answered or corrected the reply since, that save is refused with 409 STALE_WRITE. Moderating the review does not move it",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
@@ -25039,7 +25339,8 @@
           "createdIp",
           "userEmail",
           "productName",
-          "productSku"
+          "productSku",
+          "replyVersion"
         ]
       },
       "AdminReviewPaginationMeta": {
@@ -25151,11 +25452,38 @@
           "data"
         ]
       },
+      "AdminReviewReplyEntity": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "The shop’s reply text",
+            "example": "Дякуємо за відгук! Передали ваші зауваження постачальнику."
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "When the shop answered",
+            "example": "2026-07-02T09:15:00.000Z"
+          },
+          "version": {
+            "type": "string",
+            "description": "The reply version this save produced (same meaning as `replyVersion` on the moderation row). Send it as `expectedReplyVersion` with the next correction",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "body",
+          "createdAt",
+          "version"
+        ]
+      },
       "ReviewReplyResponseEnvelope": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/ReviewReplyEntity"
+            "$ref": "#/components/schemas/AdminReviewReplyEntity"
           }
         },
         "required": [
@@ -25203,10 +25531,17 @@
             "example": "Дякуємо за відгук! Передали ваші зауваження постачальнику.",
             "minLength": 1,
             "maxLength": 1000
+          },
+          "expectedReplyVersion": {
+            "type": "string",
+            "description": "The `replyVersion` of the review as loaded (sha256; \"no reply yet\" has its own value). If the reply changed since, the save is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "body"
+          "body",
+          "expectedReplyVersion"
         ]
       },
       "PreviewDiscountDto": {
@@ -25576,8 +25911,17 @@
             "description": "Publish the code on the storefront «Акції» page and in GET /discounts/active (TASK-731). An unpublished code is private but still applies when entered by code.",
             "example": false,
             "default": false
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "PublicDiscountEntity": {
         "type": "object",
@@ -25885,6 +26229,12 @@
               "type": "string"
             }
           },
+          "version": {
+            "type": "string",
+            "description": "The version of this set (sha256 of the sorted keys, TASK-2537). Send it back as `expectedVersion` when replacing the set or applying a template to this person; if the set changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          },
           "catalogue": {
             "description": "Every permission that MAY be granted, with its zone and Ukrainian label",
             "type": "array",
@@ -25907,6 +26257,7 @@
           "level",
           "holdsEverythingByLevel",
           "permissions",
+          "version",
           "catalogue",
           "zones"
         ]
@@ -26056,10 +26407,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "permissions"
+          "permissions",
+          "expectedVersion"
         ]
       },
       "TransferOwnershipDto": {
@@ -26151,13 +26509,20 @@
             "items": {
               "type": "string"
             }
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of the person’s set now (TASK-2537) — the `expectedVersion` for their next permissions write, without re-reading their grid.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
           "template",
           "userId",
           "before",
-          "after"
+          "after",
+          "version"
         ]
       },
       "PermissionTemplateResponseEnvelope": {
@@ -26251,8 +26616,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "ApplyPermissionTemplateDto": {
         "type": "object",
@@ -26261,10 +26635,17 @@
             "type": "string",
             "description": "The account to copy this template onto",
             "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "userId"
+          "userId",
+          "expectedVersion"
         ]
       },
       "UserNoteEntity": {
@@ -26582,6 +26963,12 @@
             "description": "Whether the group is active",
             "example": true
           },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last change of the group (name, active flag, axes). Send it back as `expectedUpdatedAt` to `PATCH /product-groups/:id`; if the group changed since, that write is refused with 409 STALE_WRITE (TASK-2537).",
+            "example": "2026-11-28T10:15:30.123Z"
+          },
           "axes": {
             "type": "array",
             "items": {
@@ -26598,6 +26985,7 @@
           "id",
           "name",
           "isActive",
+          "updatedAt",
           "axes",
           "positionCount"
         ]
@@ -26619,6 +27007,12 @@
             "description": "Whether the group is active",
             "example": true
           },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Last change of the group (name, active flag, axes). Send it back as `expectedUpdatedAt` to `PATCH /product-groups/:id`; if the group changed since, that write is refused with 409 STALE_WRITE (TASK-2537).",
+            "example": "2026-11-28T10:15:30.123Z"
+          },
           "axes": {
             "type": "array",
             "items": {
@@ -26636,6 +27030,7 @@
           "id",
           "name",
           "isActive",
+          "updatedAt",
           "axes",
           "positions"
         ]
@@ -26763,8 +27158,17 @@
             "type": "boolean",
             "description": "Whether the group is active",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "CompatLandingPageEntity": {
         "type": "object",
@@ -27307,10 +27711,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreatePageDto": {
@@ -27485,8 +27897,17 @@
             "type": "number",
             "description": "Sort order for display (lower values appear first)",
             "example": 10
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "BlogPostAuthorSummary": {
         "type": "object",
@@ -27962,10 +28383,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreateBlogCategoryDto": {
@@ -27998,8 +28427,17 @@
             "type": "string",
             "description": "URL-friendly slug",
             "example": "guides"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "CreateBlogPostDto": {
         "type": "object",
@@ -28221,8 +28659,17 @@
             "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
             "example": "https://cdn.example.com/og/iphone-15-case.jpg",
             "nullable": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "BannerEntity": {
         "type": "object",
@@ -28427,6 +28874,13 @@
               "type": "string"
             }
           },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "placement": {
             "type": "string",
             "description": "The placement bucket whose complete ordering `orderedIds` describes",
@@ -28441,6 +28895,7 @@
         },
         "required": [
           "orderedIds",
+          "expectedIds",
           "placement"
         ]
       },
@@ -28589,8 +29044,17 @@
             "description": "ISO-8601 instant to auto-UNPUBLISH at — the end of the publication window (TASK-429). Written together with `status`: a PUT that carries no `status` leaves an existing window untouched. Omit (with a `status`) to clear it. Must be later than scheduledAt when both are given.",
             "example": "2026-09-01T00:00:00.000Z",
             "format": "date-time"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "PublicCarouselEntity": {
         "type": "object",
@@ -28884,6 +29348,20 @@
           "product"
         ]
       },
+      "CarouselItemListMeta": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version of the item list (sha256 over product + position, TASK-2537). Send it back as `expectedVersion` to `PUT /admin/carousels/:id/items`; if the list changed since, that write is refused with 409 STALE_WRITE. Independent of the carousel’s `updatedAt`: saving the carousel form does not move it, and saving the items does not move the carousel’s.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
       "CarouselItemListResponse": {
         "type": "object",
         "properties": {
@@ -28893,10 +29371,14 @@
             "items": {
               "$ref": "#/components/schemas/CarouselItemEntity"
             }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/CarouselItemListMeta"
           }
         },
         "required": [
-          "data"
+          "data",
+          "meta"
         ]
       },
       "ReorderCarouselsDto": {
@@ -28908,10 +29390,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreateCarouselDto": {
@@ -29026,8 +29516,17 @@
             "type": "number",
             "description": "Homepage display order across all carousels (lower values appear first)",
             "example": 10
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SetCarouselItemDto": {
         "type": "object",
@@ -29057,10 +29556,17 @@
             "items": {
               "$ref": "#/components/schemas/SetCarouselItemDto"
             }
+          },
+          "expectedVersion": {
+            "type": "string",
+            "description": "The `version` of the list as it was loaded. If the list changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
-          "items"
+          "items",
+          "expectedVersion"
         ]
       },
       "HomeBlockType": {
@@ -29355,7 +29861,7 @@
             }
           },
           "expectedIds": {
-            "description": "The page order this tab loaded, before the drag (every block id, in order). If the saved order differs — another tab reordered, added or removed a block — the request is refused with 409 REORDER_STALE and nothing changes.",
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
             "type": "array",
             "items": {
               "type": "string"
@@ -29457,8 +29963,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SiteContactSettingsEntity": {
         "type": "object",
@@ -29513,7 +30028,7 @@
           "updatedAt": {
             "format": "date-time",
             "type": "string",
-            "description": "Last update timestamp",
+            "description": "Last update timestamp — the version the admin form sends back as `expectedUpdatedAt` (TASK-2537). Always a real write time: an unseeded row is created on read.",
             "example": "2026-01-01T00:00:00.000Z"
           }
         },
@@ -29566,8 +30081,17 @@
             "type": "string",
             "description": "Instagram profile link",
             "example": "https://instagram.com/example"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SeoSettingsEntity": {
         "type": "object",
@@ -29656,7 +30180,7 @@
           "updatedAt": {
             "format": "date-time",
             "type": "string",
-            "description": "Last update timestamp",
+            "description": "Last update timestamp — the version the admin SEO form sends back as `expectedUpdatedAt` (TASK-2537). The logo routes move it too and answer with the new one. Always a real write time: an unseeded row is created on read.",
             "example": "2026-01-01T00:00:00.000Z"
           }
         },
@@ -29804,8 +30328,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "SetLogoFromLibraryDto": {
         "type": "object",
@@ -29979,10 +30512,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreateFaqItemDto": {
@@ -30037,8 +30578,17 @@
             "type": "boolean",
             "description": "Whether the FAQ item is visible on the storefront",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "ContactMessageCreatedData": {
         "type": "object",
@@ -30362,8 +30912,17 @@
             "description": "Internal admin note (null clears it)",
             "example": "Called back, resolved.",
             "nullable": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "MyDeviceEntity": {
         "type": "object",
@@ -32983,7 +33542,7 @@
           },
           "expectedUpdatedAt": {
             "type": "string",
-            "description": "The order's `updatedAt` as the client last read it. When supplied and no longer current, the request is rejected with 409 ORDER_STALE (another admin changed the order first). Omit for system-driven changes.",
+            "description": "The order's `updatedAt` as the client last read it. If it is no longer current, the request is rejected with 409 ORDER_STALE (another admin changed the order first).",
             "format": "date-time",
             "example": "2026-07-28T10:15:30.000Z"
           },
@@ -32994,7 +33553,8 @@
           }
         },
         "required": [
-          "status"
+          "status",
+          "expectedUpdatedAt"
         ]
       },
       "UpdateOrderDetailsDto": {
@@ -33043,11 +33603,14 @@
           },
           "expectedUpdatedAt": {
             "type": "string",
-            "description": "The order's `updatedAt` as the client last read it. When supplied and no longer current, the request is rejected with 409 ORDER_STALE. REQUIRED with any delivery field (shippingAddress, deliveryMethod, pickupPointId, shippingCost) — 400 ORDER_VERSION_REQUIRED otherwise (TASK-1973); optional for a waybill or notes edit.",
+            "description": "The order's `updatedAt` as the client last read it — REQUIRED for every edit, notes and waybill included (TASK-2537). If it is no longer current, the request is rejected with 409 ORDER_STALE.",
             "format": "date-time",
             "example": "2026-07-28T10:15:30.000Z"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "PaymentStatus": {
         "type": "string",
@@ -33823,6 +34386,12 @@
             "format": "date-time",
             "nullable": true
           },
+          "updatedAt": {
+            "type": "string",
+            "description": "When the return last changed — send it back as `expectedUpdatedAt` on the next PATCH /admin/returns/:returnId or …/credit (TASK-2537).",
+            "format": "date-time",
+            "example": "2026-07-28T10:15:30.123Z"
+          },
           "refundedAmount": {
             "type": "string",
             "description": "What was paid out on this return, in hryvnias as a string — Σ of its payouts on the order money ledger, net of reversals, voided ignored (R2, TASK-2339); null while nothing was paid out. The legacy returns.refunded_amount column is no longer read.",
@@ -33953,6 +34522,7 @@
           "requestedAt",
           "resolvedAt",
           "restockedAt",
+          "updatedAt",
           "refundedAmount",
           "requestedOutcome",
           "channel",
@@ -34116,8 +34686,17 @@
             "type": "boolean",
             "description": "Credit the returned units back to sellable stock. Only meaningful when moving to RECEIVED — the goods are physically back. Guarded so the same return can never be restocked twice.",
             "example": true
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "ReduceReturnCreditDto": {
         "type": "object",
@@ -34133,11 +34712,18 @@
             "description": "Why the amount is lowered — required",
             "maxLength": 500,
             "example": "Повернули без зарядного блока"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
         },
         "required": [
           "creditKop",
-          "reason"
+          "reason",
+          "expectedUpdatedAt"
         ]
       },
       "DecideReturnDto": {
@@ -34547,9 +35133,8 @@
           },
           "updatedAt": {
             "type": "string",
-            "description": "When the settings were last changed. Null when never written.",
-            "format": "date-time",
-            "nullable": true
+            "description": "When the settings were last changed — the version the admin form sends back as `expectedUpdatedAt` (TASK-2537). Always a real write time: an unwritten row is created on read with the schema defaults.",
+            "format": "date-time"
           }
         },
         "required": [
@@ -34644,8 +35229,17 @@
             "nullable": true,
             "minimum": 0,
             "maximum": 100000
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "AdminPickupPointDto": {
         "type": "object",
@@ -34697,6 +35291,12 @@
             "type": "number",
             "description": "Orders that reference this point. Deleting it keeps them (their snapshot keeps the name and address) but unlinks them — deactivating is the usual move.",
             "example": 3
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "Last change to the point. Send it back as `expectedUpdatedAt` to `PUT /admin/pickup-points/:id`; if the point changed since, that save is refused with 409 STALE_WRITE (TASK-2537)",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
         },
         "required": [
@@ -34709,7 +35309,8 @@
           "mapUrl",
           "isActive",
           "sortOrder",
-          "ordersCount"
+          "ordersCount",
+          "updatedAt"
         ]
       },
       "AdminPickupPointListResponse": {
@@ -34771,10 +35372,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "expectedIds": {
+            "description": "The order this tab loaded, before the drag (every id of the list, in order). If the saved order differs — another tab reordered, added or removed an item — the request is refused with 409 REORDER_STALE and nothing changes. Missing → 400.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "orderedIds"
+          "orderedIds",
+          "expectedIds"
         ]
       },
       "CreatePickupPointDto": {
@@ -34862,8 +35471,17 @@
             "type": "boolean",
             "description": "Shown at checkout. False hides it; existing orders keep their snapshot.",
             "example": false
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
       },
       "PaymentCheckoutEntity": {
         "type": "object",

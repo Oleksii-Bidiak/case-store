@@ -1,7 +1,9 @@
 export {
   ProductGroupForm,
   formatPriceRange,
+  type ProductGroupFormLock,
   type ProductGroupFormSetError,
+  type ProductGroupSaveLock,
 } from "./ui/product-group-form";
 export { GroupPositionsSection } from "./ui/group-positions-section";
 export {

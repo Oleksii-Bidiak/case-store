@@ -16,6 +16,13 @@ export {
   getAdminHomeBlockControllerFindByIdQueryKey,
 } from "@/shared/api";
 
+// TASK-2537: the block past the cache after a stale save, and the answer of a
+// save written into the list the dialogs are opened from.
+export {
+  fetchFreshHomeBlock,
+  putHomeBlockInList,
+} from "./lib/fresh-home-block";
+
 export type {
   HomeBlockEntity,
   HomeBlockTabEntity,

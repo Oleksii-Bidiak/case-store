@@ -17,6 +17,7 @@ jest.mock("next/navigation", () => ({
 
 const c = dict.carouselItems;
 const f = dict.carouselForm;
+const EMPTY_VERSION = "e".repeat(64);
 
 /**
  * КР8: «Вибрані вручну» shows the list straight away on a NEW carousel — the
@@ -51,6 +52,10 @@ describe("CreateCarouselView — the hand-picked list before the first save", ()
           data: { id: "new-1", title: "Редакція обирає" },
         });
       }),
+      // TASK-2537: the new carousel's list version, read before the write.
+      http.get("*/api/admin/carousels/new-1/items", () =>
+        HttpResponse.json({ data: [], meta: { version: EMPTY_VERSION } }),
+      ),
       http.put("*/api/admin/carousels/:id/items", async ({ request }) => {
         writes.push({
           kind: "items",
@@ -96,6 +101,7 @@ describe("CreateCarouselView — the hand-picked list before the first save", ()
     expect(writes[1].url).toContain("/api/admin/carousels/new-1/items");
     expect(writes[1].body).toEqual({
       items: [{ productId: "p9", sortOrder: 0 }],
+      expectedVersion: EMPTY_VERSION,
     });
     await waitFor(() => expect(push).toHaveBeenCalledWith("/carousels"));
   });

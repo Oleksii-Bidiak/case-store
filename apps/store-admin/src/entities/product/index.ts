@@ -69,6 +69,9 @@ export type {
   RestoreProductDto,
 } from "@/shared/api";
 
+// TASK-2537: the product past the cache, for a save refused as stale.
+export { fetchFreshProduct } from "./lib/fetch-fresh-product";
+
 // TASK-656: a deleted product's native slug / артикул, without `deleted:<id>:`.
 export { stripTombstonePrefix, tombstonePrefix } from "./lib/tombstone";
 

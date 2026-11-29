@@ -11,6 +11,7 @@ import {
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 import { trimString } from '../../common/utils';
 import { CATEGORY_IMAGE_URL_OPTIONS } from './create-category.dto';
 import { IsKeywordsField, IsOgImageField } from '../../common/validators';
@@ -19,7 +20,8 @@ import { IsCategoryIconField, type CategoryIconKey } from '../category-icons';
 /**
  * DTO for updating an existing category.
  *
- * All fields are optional — only provided fields will be updated.
+ * All fields are optional — only provided fields will be updated — except
+ * `expectedUpdatedAt` (TASK-2537), which is required.
  * Admin-only endpoint.
  */
 export class UpdateCategoryDto {
@@ -139,4 +141,13 @@ export class UpdateCategoryDto {
   // TASK-1956: absent → untouched, `null` → cleared («folder»), unknown key → 400.
   @IsCategoryIconField()
   icon?: CategoryIconKey | null;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the form loaded.
+   * Of two tabs saving one category, the later save is refused (409 STALE_WRITE)
+   * instead of silently undoing the first. The page's add-on template carries its own
+   * token (`templateVersion`) and does not move this one.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

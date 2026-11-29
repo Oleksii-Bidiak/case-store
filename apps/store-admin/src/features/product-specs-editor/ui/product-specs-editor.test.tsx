@@ -16,6 +16,7 @@ import { ProductSpecsEditor } from "./product-specs-editor";
 const CATEGORY_ID = "11111111-1111-4111-8111-111111111111";
 const PRODUCT_ID = "22222222-2222-4222-8222-222222222222";
 const d = dict.productSpecs;
+const SPECS_VERSION = "a".repeat(64);
 
 function stubEffectiveDefinitions(rows: unknown[]) {
   server.use(
@@ -56,6 +57,7 @@ describe("ProductSpecsEditor (TASK-191)", () => {
       <ProductSpecsEditor
         productId={PRODUCT_ID}
         categoryId={CATEGORY_ID}
+        version={SPECS_VERSION}
         initialSpecs={[
           {
             key: "material",
@@ -81,6 +83,7 @@ describe("ProductSpecsEditor (TASK-191)", () => {
       <ProductSpecsEditor
         productId={PRODUCT_ID}
         categoryId={CATEGORY_ID}
+        version={SPECS_VERSION}
         initialSpecs={[]}
       />,
     );
@@ -102,6 +105,7 @@ describe("ProductSpecsEditor (TASK-191)", () => {
       <ProductSpecsEditor
         productId={PRODUCT_ID}
         categoryId={CATEGORY_ID}
+        version={SPECS_VERSION}
         initialSpecs={[
           {
             key: "material",
@@ -121,6 +125,7 @@ describe("ProductSpecsEditor (TASK-191)", () => {
     await waitFor(() => expect(captured).not.toBeNull());
     expect(captured).toEqual({
       specs: [{ definitionId: "def-material", value: "Шкіра" }],
+      expectedVersion: SPECS_VERSION,
     });
   });
 });
@@ -153,6 +158,7 @@ describe("ProductSpecsEditor — так / ні / не вказано (TASK-1050)
       <ProductSpecsEditor
         productId={PRODUCT_ID}
         categoryId={CATEGORY_ID}
+        version={SPECS_VERSION}
         initialSpecs={[savedMagsafe("false")]}
       />,
     );
@@ -182,6 +188,7 @@ describe("ProductSpecsEditor — так / ні / не вказано (TASK-1050)
       <ProductSpecsEditor
         productId={PRODUCT_ID}
         categoryId={CATEGORY_ID}
+        version={SPECS_VERSION}
         initialSpecs={[savedMagsafe("true")]}
       />,
     );
@@ -193,7 +200,9 @@ describe("ProductSpecsEditor — так / ні / не вказано (TASK-1050)
       within(group).getByRole("button", { name: d.booleanUnset }),
     );
     await userEvent.click(screen.getByRole("button", { name: d.save }));
-    await waitFor(() => expect(captured).toEqual({ specs: [] }));
+    await waitFor(() =>
+      expect(captured).toEqual({ specs: [], expectedVersion: SPECS_VERSION }),
+    );
   });
 });
 
@@ -213,6 +222,7 @@ describe("ProductSpecsEditor — saved by the form's one «Зберегти» (T
       <ProductSpecsEditor
         productId={PRODUCT_ID}
         categoryId={CATEGORY_ID}
+        version={SPECS_VERSION}
         initialSpecs={[savedMagsafe("false")]}
         controllerRef={controller}
         onDirtyChange={onDirtyChange}
@@ -243,6 +253,7 @@ describe("ProductSpecsEditor — saved by the form's one «Зберегти» (T
     });
     expect(captured).toEqual({
       specs: [{ definitionId: "def-magsafe", value: "true" }],
+      expectedVersion: SPECS_VERSION,
     });
   });
 });

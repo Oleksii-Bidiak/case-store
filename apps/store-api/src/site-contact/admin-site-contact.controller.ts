@@ -9,7 +9,7 @@ import { SiteContactResponseEnvelope } from './site-contact.controller';
 /**
  * Admin controller for managing the singleton site-contact settings.
  *
- *   PUT /api/admin/site-contact — upsert the contact block (ADMIN role required)
+ *   PUT /api/admin/site-contact — save the contact block (ADMIN, expectedUpdatedAt)
  */
 @ApiTags('SiteContact')
 @ApiExtraModels(SiteContactSettingsEntity, SiteContactResponseEnvelope)
@@ -22,7 +22,7 @@ export class AdminSiteContactController {
   /**
    * PUT /api/admin/site-contact
    *
-   * Upserts the singleton contact row with the provided fields. All fields are
+   * Writes the provided fields to the singleton contact row. All fields but the version are
    * optional — send only the fields you want to change. Admin-only.
    */
   @Put()
@@ -33,7 +33,16 @@ export class AdminSiteContactController {
     description: 'Site contact settings updated',
     type: SiteContactResponseEnvelope,
   })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input data (including a missing expectedUpdatedAt)',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first; ' +
+      'reload and retry, TASK-2537)',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(@Body() dto: UpdateSiteContactDto): Promise<SiteContactResponseEnvelope> {

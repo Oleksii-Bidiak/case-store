@@ -8,18 +8,18 @@
  *
  *   $transaction(async (tx) => {
  *     await acquireAdvisoryLocks(tx, [lockKey('banners', null)]);
- *     await writeSiblingOrder(tx.banner, dto.orderedIds);
+ *     await writeSiblingOrder(tx, 'banner', dto.orderedIds);
  *   });
  *
  * i.e. the degenerate one-bucket, reparent-free case of the tree contract — no cycle and
  * no depth guard, because a flat list has neither.
  *
- * NOTE (plan §3.1): the full-bucket rewrite writes one row at a time INSIDE a
- * transaction, so intermediate states legitimately contain duplicate
- * `(scope, sortOrder)` pairs. It is safe only because no `@@unique` touches `sortOrder`
- * on Category / Banner / BlogCategory / DeviceBrand / ProductGroup. Adding one would
- * break every reorder and force a two-phase negative-offset write.
+ * NOTE (plan §3.1): no `@@unique` touches `sortOrder` on any sortable model. A batch is
+ * one statement since TASK-2667, but a reparent still writes its buckets in separate
+ * statements; adding such a constraint would force a two-phase negative-offset write.
  */
+
+import { SortOrderWriteClient, SortableTable, writeSortOrders } from './sort-order-sql.util';
 
 /** The root bucket has no parent row to key on — hence the sentinel. */
 export const ROOT_BUCKET = '__root__';
@@ -92,18 +92,6 @@ export async function acquireSharedAdvisoryLocks(
   }
 }
 
-/**
- * The subset of a Prisma model delegate this module needs. Structural on purpose — any
- * `tx.<model>` with a `sortOrder` column satisfies it, and the module stays free of any
- * concrete model import.
- */
-export interface SortableDelegate {
-  updateMany(args: {
-    where: Record<string, unknown>;
-    data: Record<string, unknown>;
-  }): Promise<{ count: number }>;
-}
-
 /** One resolved row to write. `parentId` is present only for tree resources. */
 export interface SortOrderWrite {
   id: string;
@@ -129,8 +117,8 @@ export interface SiblingSnapshotRow {
  * Resolve which rows a full-bucket rewrite actually has to touch: `orderedIds` MINUS every
  * row the snapshot already shows sitting at its target index.
  *
- * WHY this exists (TASK-429, review finding #3). `sortOrder` writes go through Prisma
- * `update`/`updateMany`, and every sortable model stamps `updatedAt` via `@updatedAt`. So a
+ * WHY this exists (TASK-429, review finding #3). `sortOrder` writes went through Prisma
+ * `update`/`updateMany` (raw SQL since TASK-2667), and Prisma stamped `@updatedAt`. So a
  * blind `orderedIds.map((id, index) => …)` rewrites — and re-stamps — the WHOLE bucket on
  * every drag, including the rows nobody moved. On `Page` that is user-visible, not
  * cosmetic: the storefront reads `updatedAt` as the document's revision date
@@ -140,10 +128,9 @@ export interface SiblingSnapshotRow {
  * true dates were gone for good. The tree path never had the bug — `category-reorder.rules`
  * returns early on `row.sortOrder === index` — and this is the flat path's equivalent.
  *
- * Filtering is safe against the transient duplicate `(scope, sortOrder)` pairs the
- * one-row-at-a-time write produces (see the NOTE at the top of this file): the FINAL state
- * is still exactly `index → sortOrder` for the whole bucket, because a row is skipped only
- * when it is ALREADY at the value the write would have given it.
+ * Filtering is safe: the FINAL state is still exactly `index → sortOrder` for the whole
+ * bucket, because a row is skipped only when it is ALREADY at the value the write would
+ * have given it.
  *
  * Only the WRITE list is trimmed. `assertFlatReorder` still validates the payload against
  * the COMPLETE snapshot — dropping a no-op row from the validation would turn a partial,
@@ -170,23 +157,21 @@ export function resolveSiblingOrderWrites(
 /**
  * Apply already-resolved `sortOrder` (and, for a tree, `parentId`) writes.
  *
- * `updateMany` — NOT `update` — so a row that vanished concurrently is a silent no-op
- * rather than a `P2025` aborting an otherwise legal batch. Callers are expected to have
- * OMITTED rows that are already at their target, which avoids gratuitous `@updatedAt`
- * churn (the storefront sitemap's `lastModified` reads it) — the tree path does that in
- * `category-reorder.rules.ts`, the flat path in {@link resolveSiblingOrderWrites}.
+ * Through {@link writeSortOrders}: ONE raw `UPDATE … FROM (VALUES …)` that names only
+ * `sort_order` (and `parent_id`), so a reorder never moves a row's `updatedAt` — the version
+ * token of its edit form (TASK-2667); only a real parent change stamps it. A row that
+ * vanished concurrently, or one outside `scope`, matches nothing — a silent no-op, never an
+ * abort of an otherwise legal batch. Callers still OMIT the rows already at their target
+ * (the tree in `category-reorder.rules.ts`, the flat path in
+ * {@link resolveSiblingOrderWrites}), which keeps the statement small.
  */
-export async function applySortOrderWrites(
-  delegate: SortableDelegate,
+export function applySortOrderWrites(
+  client: SortOrderWriteClient,
+  table: SortableTable,
   writes: readonly SortOrderWrite[],
   scope: Record<string, unknown> = {},
 ): Promise<void> {
-  for (const write of writes) {
-    const data: Record<string, unknown> = { sortOrder: write.sortOrder };
-    if (write.parentId !== undefined) data.parentId = write.parentId;
-
-    await delegate.updateMany({ where: { id: write.id, ...scope }, data });
-  }
+  return writeSortOrders(client, table, writes, scope);
 }
 
 /**
@@ -197,19 +182,26 @@ export async function applySortOrderWrites(
  *
  * `orderedIds` MAY be empty — a bucket losing its last member is legal.
  *
- * `scope` is an extra WHERE guard (e.g. `{ productId }`), so an id forged from another
- * scope silently updates nothing instead of being stolen into this one.
+ * `scope` is an extra WHERE guard (e.g. `{ placement }`, whitelisted per table in
+ * `SORTABLE_TABLES`), so an id forged from another scope silently updates nothing instead
+ * of being stolen into this one.
  *
  * `snapshot` is the bucket as it stands right now, read under the same advisory lock. When
  * its rows carry `sortOrder`, the rows already at their target index are NOT written
- * (TASK-429) — see {@link resolveSiblingOrderWrites} for why that matters. Omitting it (or
- * selecting only `id`) keeps the pre-TASK-429 full rewrite.
+ * (TASK-429) — see {@link resolveSiblingOrderWrites}. Omitting it (or selecting only `id`)
+ * writes the whole bucket.
  */
 export function writeSiblingOrder(
-  delegate: SortableDelegate,
+  client: SortOrderWriteClient,
+  table: SortableTable,
   orderedIds: readonly string[],
   scope: Record<string, unknown> = {},
   snapshot: readonly SiblingSnapshotRow[] = [],
 ): Promise<void> {
-  return applySortOrderWrites(delegate, resolveSiblingOrderWrites(orderedIds, snapshot), scope);
+  return applySortOrderWrites(
+    client,
+    table,
+    resolveSiblingOrderWrites(orderedIds, snapshot),
+    scope,
+  );
 }

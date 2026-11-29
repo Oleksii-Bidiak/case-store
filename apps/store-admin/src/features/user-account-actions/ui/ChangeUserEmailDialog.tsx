@@ -24,6 +24,7 @@ import {
 import { apiErrorMessage, apiErrorStatus } from "@/shared/lib";
 import { mapServerFieldErrors } from "@/shared/lib/form-errors";
 import { EMAIL_MAX_LENGTH } from "@/shared/lib/form-fields";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { dict } from "@/shared/config";
 import {
   CHANGE_EMAIL_FIELD_MAP,
@@ -79,6 +80,12 @@ export function ChangeUserEmailDialog({
     }
     onOpenChange(next);
   };
+  // TASK-2538: Esc, the overlay, ✕ and «Скасувати» ask before dropping a
+  // typed address or reason. The close after a successful change does not.
+  const guardedClose = useDirtyDialogGuard(
+    open && (newEmail !== "" || reason !== ""),
+    close,
+  );
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -144,7 +151,7 @@ export function ChangeUserEmailDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={close}>
+    <Dialog open={open} onOpenChange={guardedClose}>
       <DialogContent>
         <form
           onSubmit={handleSubmit}
@@ -227,7 +234,7 @@ export function ChangeUserEmailDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={() => close(false)}
+              onClick={() => guardedClose(false)}
               disabled={changeEmail.isPending}
             >
               {dict.common.cancel}

@@ -73,7 +73,12 @@ export class SiteContactSettingsEntity {
   @ApiProperty({ description: 'Creation timestamp', example: '2026-01-01T00:00:00.000Z' })
   createdAt!: Date;
 
-  @ApiProperty({ description: 'Last update timestamp', example: '2026-01-01T00:00:00.000Z' })
+  @ApiProperty({
+    description:
+      'Last update timestamp — the version the admin form sends back as `expectedUpdatedAt` ' +
+      '(TASK-2537). Always a real write time: an unseeded row is created on read.',
+    example: '2026-01-01T00:00:00.000Z',
+  })
   updatedAt!: Date;
 
   /**
@@ -90,25 +95,6 @@ export class SiteContactSettingsEntity {
     entity.instagramLink = row.instagramLink;
     entity.createdAt = row.createdAt;
     entity.updatedAt = row.updatedAt;
-    return entity;
-  }
-
-  /**
-   * Build an empty entity (all contact fields null) for the case where the
-   * singleton row has not been seeded yet. The public GET endpoint never 404s.
-   */
-  static empty(): SiteContactSettingsEntity {
-    const entity = new SiteContactSettingsEntity();
-    const now = new Date(0);
-    entity.id = '00000000-0000-0000-0000-000000000001';
-    entity.email = null;
-    entity.phone = null;
-    entity.workingHours = null;
-    entity.viberLink = null;
-    entity.telegramLink = null;
-    entity.instagramLink = null;
-    entity.createdAt = now;
-    entity.updatedAt = now;
     return entity;
   }
 }

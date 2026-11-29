@@ -1,4 +1,4 @@
-import { plainToInstance } from 'class-transformer';
+import { ClassConstructor, plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateBlogPostDto } from './create-blog-post.dto';
 import { UpdateBlogPostDto } from './update-blog-post.dto';
@@ -8,7 +8,7 @@ import { UpdateBlogPostDto } from './update-blog-post.dto';
  * absolute http(s) URL. Only the `coverImageUrl` errors are read.
  */
 const coverErrors = async (
-  dto: typeof CreateBlogPostDto | typeof UpdateBlogPostDto,
+  dto: ClassConstructor<object>,
   coverImageUrl: string,
 ): Promise<string[]> => {
   const errors = await validate(plainToInstance(dto, { coverImageUrl }));

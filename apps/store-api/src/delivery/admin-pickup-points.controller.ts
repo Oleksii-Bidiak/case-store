@@ -96,11 +96,18 @@ export class AdminPickupPointsController {
     description: 'The full refreshed list (same envelope as the list)',
     type: AdminPickupPointListResponse,
   })
-  @ApiResponse({ status: 400, description: 'Validation error, or REORDER_DUPLICATE_ID' })
+  @ApiResponse({
+    status: 400,
+    description: 'Validation error (e.g. no `expectedIds`), or REORDER_DUPLICATE_ID',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
   @ApiResponse({ status: 403, description: 'Forbidden — settings:delivery required' })
   @ApiResponse({ status: 404, description: 'REORDER_NOT_FOUND — an id is not a pickup point' })
-  @ApiResponse({ status: 409, description: 'REORDER_STALE — the list changed since it was read' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry',
+  })
   async reorder(@Body() dto: ReorderPickupPointsDto): Promise<AdminPickupPointListResponse> {
     return { data: await this.pickupPoints.reorder(dto) };
   }
@@ -127,15 +134,27 @@ export class AdminPickupPointsController {
   })
   @ApiParam({ name: 'id', description: 'Pickup point UUID' })
   @ApiResponse({ status: 200, description: 'Point updated', type: AdminPickupPointResponse })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
   @ApiResponse({ status: 403, description: 'Forbidden — settings:delivery required' })
   @ApiResponse({ status: 404, description: 'Pickup point not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the point’s `updatedAt`: a ' +
+      'colleague edited or switched it since the list loaded; nothing was written, reload ' +
+      'and retry (TASK-2537)',
+  })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdatePickupPointDto,
   ): Promise<AdminPickupPointResponse> {
-    return { data: await this.pickupPoints.update(id, dto) };
+    const { expectedUpdatedAt, ...input } = dto;
+    return { data: await this.pickupPoints.update(id, input, expectedUpdatedAt) };
   }
 
   @Delete(':id')

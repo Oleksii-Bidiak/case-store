@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../prisma';
 import { FaqRepository } from './faq.repository';
-import { ReorderStaleError } from '../common/reorder';
+import { ReorderStaleError, buildSortOrderUpdate } from '../common/reorder';
 
 const mockFaq = {
   id: 'faq-uuid-1',
@@ -20,6 +20,8 @@ const mockFaq = {
  */
 const faqDelegate = {
   findUnique: jest.fn(),
+  findUniqueOrThrow: jest.fn(),
+  findFirst: jest.fn(),
   findMany: jest.fn(),
   count: jest.fn(),
   aggregate: jest.fn(),
@@ -76,7 +78,7 @@ describe('FaqRepository', () => {
       expect(result).toEqual({ items: [mockFaq], total: 1 });
       expect(prismaMock.faqItem.findMany).toHaveBeenCalledWith({
         where: {},
-        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       });
     });
 
@@ -115,7 +117,7 @@ describe('FaqRepository', () => {
           take: 10,
           // A paginated page must slice the operator's own sortOrder sequence, not
           // some other ordering the storefront would never honour.
-          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         }),
       );
     });
@@ -210,39 +212,51 @@ describe('FaqRepository', () => {
           { ...mockFaq, sortOrder: 1 },
         ]);
 
-      const result = await repository.reorderAll([b, a]);
+      const result = await repository.reorderAll([b, a], [a, b]);
 
       expect(result.total).toBe(2);
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
-      expect(prismaMock.faqItem.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b },
-        data: { sortOrder: 0 },
-      });
-      expect(prismaMock.faqItem.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a },
-        data: { sortOrder: 1 },
-      });
+      // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate('faqItem', [
+          { id: b, sortOrder: 0 },
+          { id: a, sortOrder: 1 },
+        ]),
+      );
     });
 
     it('rejects a PARTIAL ordering (a row appeared underneath the client) as stale', async () => {
       prismaMock.faqItem.findMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
-      await expect(repository.reorderAll([a])).rejects.toBeInstanceOf(ReorderStaleError);
+      await expect(repository.reorderAll([a], [a, b])).rejects.toBeInstanceOf(ReorderStaleError);
       expect(prismaMock.faqItem.updateMany).not.toHaveBeenCalled();
     });
   });
 
   describe('update', () => {
-    it('writes only the provided fields', async () => {
-      prismaMock.faqItem.update.mockResolvedValue({ ...mockFaq, sortOrder: 3 });
+    /** TASK-2537: every edit echoes the `updatedAt` its form loaded. */
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
-      const result = await repository.update('faq-uuid-1', { sortOrder: 3 });
+    it('writes only the provided fields, guarded by the loaded version', async () => {
+      faqDelegate.updateMany.mockResolvedValue({ count: 1 });
+      faqDelegate.findUniqueOrThrow.mockResolvedValue({ ...mockFaq, sortOrder: 3 });
+
+      const result = await repository.update('faq-uuid-1', { sortOrder: 3 }, LOADED_AT);
 
       expect(result.sortOrder).toBe(3);
-      expect(prismaMock.faqItem.update).toHaveBeenCalledWith({
-        where: { id: 'faq-uuid-1' },
+      expect(faqDelegate.updateMany).toHaveBeenCalledWith({
+        where: { id: 'faq-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { sortOrder: 3 },
       });
+    });
+
+    it('refuses a stale save with 409 STALE_WRITE (TASK-2537)', async () => {
+      faqDelegate.updateMany.mockResolvedValue({ count: 0 });
+      faqDelegate.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(
+        repository.update('faq-uuid-1', { isActive: false }, LOADED_AT),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
     });
   });
 

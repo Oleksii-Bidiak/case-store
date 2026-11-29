@@ -58,9 +58,19 @@ const logoMulterOptions = {
 };
 
 /**
+ * The logo routes carry no version token (they are separate actions, not the SEO form),
+ * but they DO move the row's `updatedAt` (TASK-2537). The response is the whole settings
+ * entity with the new one — an open SEO form must continue from it, or its next save is
+ * a 409 STALE_WRITE of its own making.
+ */
+const LOGO_MOVES_VERSION = (what: string): string =>
+  `${what}. Moves the settings' updatedAt — the SEO form must take the returned one as ` +
+  'its expectedUpdatedAt (TASK-2537)';
+
+/**
  * Admin controller for managing the singleton SEO settings.
  *
- *   PUT    /api/admin/seo-settings         — upsert the SEO settings (ADMIN)
+ *   PUT    /api/admin/seo-settings         — save the SEO form (ADMIN, expectedUpdatedAt)
  *   GET    /api/admin/seo-settings/health  — SEO-health checklist counts (ADMIN)
  *   POST   /api/admin/seo-settings/logo    — upload the store logo (ADMIN)
  *   PUT    /api/admin/seo-settings/logo    — use a media-library asset as the logo (ADMIN)
@@ -85,9 +95,9 @@ export class AdminSeoSettingsController {
   /**
    * PUT /api/admin/seo-settings
    *
-   * Upserts the singleton SEO-settings row with the provided fields, then
-   * triggers a storefront revalidation. All fields are optional — send only the
-   * fields you want to change. Admin-only.
+   * Writes the provided fields to the singleton SEO-settings row, then triggers a
+   * storefront revalidation. All fields but `expectedUpdatedAt` are optional — send only
+   * the fields you want to change. Admin-only.
    */
   @Put()
   @ApiBearerAuth('access-token')
@@ -97,7 +107,16 @@ export class AdminSeoSettingsController {
     description: 'SEO settings updated',
     type: SeoSettingsResponseEnvelope,
   })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input data (including a missing expectedUpdatedAt)',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE (expectedUpdatedAt is no longer current — a colleague saved first, ' +
+      'or a logo route moved it; reload and retry, TASK-2537)',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(@Body() dto: UpdateSeoSettingsDto): Promise<SeoSettingsResponseEnvelope> {
@@ -155,7 +174,11 @@ export class AdminSeoSettingsController {
       properties: { file: { type: 'string', format: 'binary' } },
     },
   })
-  @ApiResponse({ status: 201, description: 'Logo uploaded', type: SeoSettingsResponseEnvelope })
+  @ApiResponse({
+    status: 201,
+    description: LOGO_MOVES_VERSION('Logo uploaded'),
+    type: SeoSettingsResponseEnvelope,
+  })
   @ApiResponse({ status: 400, description: 'Missing file, or unsafe/unrenderable SVG' })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
@@ -183,14 +206,23 @@ export class AdminSeoSettingsController {
     summary: 'Set the store logo from the media library (admin)',
     operationId: 'adminSeoSettingsControllerSetLogoFromLibrary',
   })
-  @ApiResponse({ status: 200, description: 'Logo set', type: SeoSettingsResponseEnvelope })
+  @ApiResponse({
+    status: 200,
+    description: LOGO_MOVES_VERSION('Logo set'),
+    type: SeoSettingsResponseEnvelope,
+  })
   @ApiResponse({
     status: 400,
     description: 'Invalid asset id, or an asset type that cannot be the logo (e.g. GIF)',
   })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
   @ApiResponse({ status: 403, description: 'Forbidden — settings:seo required' })
-  @ApiResponse({ status: 404, description: 'Media asset not found' })
+  @ApiResponse({
+    status: 404,
+    description:
+      'Media asset not found — including one deleted from the library while this pick waited ' +
+      'for it (TASK-2517)',
+  })
   async setLogoFromLibrary(
     @Body() dto: SetLogoFromLibraryDto,
   ): Promise<SeoSettingsResponseEnvelope> {
@@ -212,7 +244,11 @@ export class AdminSeoSettingsController {
     summary: 'Remove the store logo (admin)',
     operationId: 'adminSeoSettingsControllerDeleteLogo',
   })
-  @ApiResponse({ status: 200, description: 'Logo removed', type: SeoSettingsResponseEnvelope })
+  @ApiResponse({
+    status: 200,
+    description: LOGO_MOVES_VERSION('Logo removed'),
+    type: SeoSettingsResponseEnvelope,
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized — authentication required' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async deleteLogo(): Promise<SeoSettingsResponseEnvelope> {

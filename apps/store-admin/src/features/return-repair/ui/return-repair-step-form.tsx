@@ -25,6 +25,7 @@ import {
   Textarea,
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
 import { repairErrorOf } from "../model/repair-error";
 import {
   REPAIR_DEFAULT_VALUES,
@@ -88,7 +89,9 @@ export function ReturnRepairStepForm({
     defaultValues: REPAIR_DEFAULT_VALUES,
   });
   const result = useWatch({ control: form.control, name: "result" });
-  const { errors, isSubmitted } = form.formState;
+  const { errors, isSubmitted, dirtyFields } = form.formState;
+  // TASK-2538: a half-written repair step is not lost to a menu click.
+  useUnsavedChangesGuard(Object.keys(dirtyFields).length > 0);
 
   const byIdKey = getAdminReturnControllerFindByIdQueryKey(rma.id);
 
@@ -109,6 +112,8 @@ export function ReturnRepairStepForm({
               rma.orderId,
             ),
           });
+          // Recorded, so no longer a draft — even if this step's form stays.
+          form.reset(REPAIR_DEFAULT_VALUES);
           toast.success(d.repairSuccess(stepLabel));
           onRecorded?.();
         },

@@ -3,6 +3,7 @@ import { ReviewHiddenReason, ReviewTextStatus } from '@prisma/client';
 import { ReviewEntity } from './review.entity';
 import { ReviewReplyEntity } from './review-reply.entity';
 import type { ReviewModerationRow } from '../review.repository';
+import { reviewReplyVersionOf } from '../review-reply-version';
 
 /**
  * Moderation-queue projection of a review. Extends {@link ReviewEntity} with the
@@ -112,6 +113,23 @@ export class AdminReviewEntity extends ReviewEntity {
   productSku!: string | null;
 
   /**
+   * The version of the shop's reply as this row shows it (TASK-2537) — a fingerprint of
+   * the reply text, with its own value when there is no reply yet. The reply save echoes
+   * it as `expectedReplyVersion`, so a colleague who answered (or corrected the answer)
+   * meanwhile makes the save a 409 instead of being silently overwritten.
+   */
+  @ApiProperty({
+    description:
+      'Version of the shop reply as loaded (sha256; "no reply yet" has its own value). ' +
+      'Send it as `expectedReplyVersion` to `POST /admin/reviews/:id/reply`; if a ' +
+      'colleague answered or corrected the reply since, that save is refused with 409 ' +
+      'STALE_WRITE. Moderating the review does not move it',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+  })
+  replyVersion!: string;
+
+  /**
    * Build an AdminReviewEntity from an enriched moderation row (review joined
    * with its user and product). `verifiedPurchase` is not relevant in the
    * moderation context and defaults to false.
@@ -133,6 +151,7 @@ export class AdminReviewEntity extends ReviewEntity {
     // What the shop already answered (TASK-587) — the panel needs it to show a
     // "replied" state instead of offering a fresh answer that would overwrite it.
     entity.reply = row.reply ? ReviewReplyEntity.fromPrisma(row.reply) : null;
+    entity.replyVersion = reviewReplyVersionOf(row.reply);
     entity.userEmail = row.user.email;
     entity.productName = row.product.name;
     entity.productSku = row.product.sku;

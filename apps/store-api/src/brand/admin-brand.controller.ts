@@ -147,15 +147,26 @@ export class AdminBrandController {
   @ApiOperation({ summary: 'Update a brand (admin)' })
   @ApiParam({ name: 'id', description: 'Brand UUID' })
   @ApiResponse({ status: 200, description: 'Brand updated', type: BrandResponseEnvelope })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input data, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Brand not found' })
-  @ApiResponse({ status: 409, description: 'A brand with this slug already exists' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the brand’s `updatedAt`: a ' +
+      'colleague saved or toggled it since the form loaded; nothing was written, reload and ' +
+      'retry (TASK-2537). Also BRAND_SLUG_CONFLICT when the slug is already taken',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateBrandDto,
   ): Promise<BrandResponseEnvelope> {
-    const brand = await this.brandService.update(id, dto);
+    const { expectedUpdatedAt, ...input } = dto;
+    const brand = await this.brandService.update(id, input, expectedUpdatedAt);
     return { data: brand };
   }
 

@@ -425,7 +425,8 @@ export class ReturnService {
         // request stamps it.
         resolvedAt: new Date(),
       },
-      { restock: dto.restock === true },
+      // TASK-2537: …and on the version the operator's screen was loaded with.
+      { restock: dto.restock === true, expectedUpdatedAt: new Date(dto.expectedUpdatedAt) },
     );
 
     this.logger.info(
@@ -468,7 +469,11 @@ export class ReturnService {
       throw returnNotFoundError();
     }
 
-    const updated = await this.returnRepository.updateNotes(existing.id, dto.operatorNotes);
+    const updated = await this.returnRepository.updateNotes(
+      existing.id,
+      dto.operatorNotes,
+      new Date(dto.expectedUpdatedAt),
+    );
 
     this.logger.info(
       {
@@ -627,6 +632,7 @@ export class ReturnService {
           }
         },
         actorId,
+        expectedUpdatedAt: new Date(dto.expectedUpdatedAt),
       },
     );
 

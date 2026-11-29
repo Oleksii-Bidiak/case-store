@@ -37,5 +37,7 @@ export {
   type BannerDisplayState,
 } from "./lib/display-state";
 export { duplicateBannerPayload } from "./lib/duplicate";
+// TASK-2537: the banner past the cache after a stale save.
+export { fetchFreshBanner } from "./lib/fetch-fresh-banner";
 // TASK-2013: Ukrainian wording for the API's coded banner-write refusals.
 export { bannerWriteErrorMessage } from "./lib/write-error";

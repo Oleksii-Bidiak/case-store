@@ -78,11 +78,12 @@ export class ProductGroupService {
     if (!existing) {
       throw new NotFoundException('Product group not found');
     }
-    const group = await this.repository.update(id, {
-      name: dto.name,
-      isActive: dto.isActive,
-      axes: dto.axes,
-    });
+    // TASK-2537: 409 STALE_WRITE when the group was saved since the form loaded it.
+    const group = await this.repository.update(
+      id,
+      { name: dto.name, isActive: dto.isActive, axes: dto.axes },
+      dto.expectedUpdatedAt,
+    );
     return ProductGroupDetailEntity.fromPrisma(group);
   }
 }

@@ -41,6 +41,12 @@ export {
 
 export { useLiveCompatPages } from "./model/use-live-compat-pages";
 
+// TASK-2537: a device brand / model past the cache, for a stale save.
+export {
+  fetchFreshDeviceBrand,
+  fetchFreshDeviceModel,
+} from "./lib/fetch-fresh-device";
+
 export type {
   DeviceBrandEntity,
   DeviceModelEntity,

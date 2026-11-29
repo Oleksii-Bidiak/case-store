@@ -12,6 +12,7 @@ import { MeiliClient, PRODUCTS_INDEX, BLOG_POSTS_INDEX } from '../src/search';
 import { DEFAULT_SYNONYM_GROUPS } from '../src/search/search-synonyms';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
+import { synonymListVersionOf } from '../src/search-synonyms/search-synonyms-version';
 
 /**
  * E2E for the admin-edited search synonyms (TASK-559):
@@ -29,6 +30,9 @@ class ThrottlerGuardPassThrough extends ThrottlerGuard {
 }
 
 const URL = '/api/admin/search/synonyms';
+
+/** TASK-2537: the version of the never-saved (empty) list. */
+const NEVER_SAVED = synonymListVersionOf([]);
 
 describe('Search synonyms (e2e)', () => {
   let app: INestApplication;
@@ -54,8 +58,16 @@ describe('Search synonyms (e2e)', () => {
   const prismaServiceMock = {
     $connect: jest.fn(),
     $disconnect: jest.fn(),
-    // The array form: the operations are already-started promises.
-    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    // The interactive form (the guarded replace, TASK-2537): the callback gets a client
+    // with the advisory-lock `$executeRaw`. The array form: already-started promises.
+    $transaction: jest.fn((arg: unknown): Promise<unknown> =>
+      typeof arg === 'function'
+        ? (arg as (tx: unknown) => Promise<unknown>)({
+            searchSynonymGroup,
+            $executeRaw: async () => 0,
+          })
+        : Promise.all(arg as Promise<unknown>[]),
+    ),
     searchSynonymGroup,
     // Boot-time reads other modules make; empty answers are enough here.
     product: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
@@ -140,6 +152,7 @@ describe('Search synonyms (e2e)', () => {
       expect(res.body.data).toEqual({
         isDefault: false,
         groups: [{ terms: ['гаджет', 'gadget'] }],
+        version: synonymListVersionOf([['гаджет', 'gadget']]),
       });
     });
   });
@@ -151,6 +164,7 @@ describe('Search synonyms (e2e)', () => {
         .set('Authorization', admin())
         .send({
           groups: [{ terms: [' Гаджет', 'GADGET', 'гаджет'] }, { terms: ['чохол', 'case'] }],
+          expectedVersion: NEVER_SAVED,
         })
         .expect(200);
 
@@ -158,6 +172,11 @@ describe('Search synonyms (e2e)', () => {
         isDefault: false,
         appliedToSearch: true,
         groups: [{ terms: ['гаджет', 'gadget'] }, { terms: ['чохол', 'case'] }],
+        // The version this save produced — what the screen sends next.
+        version: synonymListVersionOf([
+          ['гаджет', 'gadget'],
+          ['чохол', 'case'],
+        ]),
       });
       expect(searchSynonymGroup.createMany).toHaveBeenCalledWith({
         data: [
@@ -181,7 +200,7 @@ describe('Search synonyms (e2e)', () => {
       const res = await request(app.getHttpServer())
         .put(URL)
         .set('Authorization', admin())
-        .send({ groups: [{ terms: ['гаджет', 'gadget'] }] })
+        .send({ groups: [{ terms: ['гаджет', 'gadget'] }], expectedVersion: NEVER_SAVED })
         .expect(200);
 
       expect(res.body.data.appliedToSearch).toBe(false);
@@ -194,11 +213,37 @@ describe('Search synonyms (e2e)', () => {
       const res = await request(app.getHttpServer())
         .put(URL)
         .set('Authorization', admin())
-        .send({ groups: [] })
+        .send({ groups: [], expectedVersion: synonymListVersionOf([['гаджет', 'gadget']]) })
         .expect(200);
 
       expect(res.body.data.isDefault).toBe(true);
       expect(savedRows).toEqual([]);
+    });
+
+    // TASK-2537: the list version is required, and a stale one is a 409 the screen keys off.
+    it('400 — no expectedVersion, naming the field, and nothing is written', async () => {
+      const res = await request(app.getHttpServer())
+        .put(URL)
+        .set('Authorization', admin())
+        .send({ groups: [] })
+        .expect(400);
+
+      expect(JSON.stringify(res.body.message)).toContain('expectedVersion');
+      expect(searchSynonymGroup.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('409 STALE_WRITE — a colleague saved since the screen loaded; nothing is written', async () => {
+      savedRows = [{ terms: ['гаджет', 'gadget'], sortOrder: 0 }];
+
+      const res = await request(app.getHttpServer())
+        .put(URL)
+        .set('Authorization', admin())
+        .send({ groups: [{ terms: ['чохол', 'case'] }], expectedVersion: NEVER_SAVED })
+        .expect(409);
+
+      expect(res.body.error).toBe('STALE_WRITE');
+      expect(savedRows).toEqual([{ terms: ['гаджет', 'gadget'], sortOrder: 0 }]);
+      expect(meiliClientMock.updateSynonyms).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -211,7 +256,7 @@ describe('Search synonyms (e2e)', () => {
       await request(app.getHttpServer())
         .put(URL)
         .set('Authorization', admin())
-        .send(body)
+        .send({ expectedVersion: NEVER_SAVED, ...body })
         .expect(400);
 
       expect(searchSynonymGroup.deleteMany).not.toHaveBeenCalled();

@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Carousel, HomeBlockType, Prisma, PublishStatus } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import type { PublishablePort, RevalidateTarget } from '../publishing';
 import {
@@ -184,7 +185,7 @@ export class HomeBlockRepository implements PublishablePort {
       const orderedIds = page.map((row) => row.id);
       orderedIds.splice(slot, 0, created.id);
       // The new row already sits at `slot`, so only the blocks after it are written.
-      await writeSiblingOrder(tx.homeBlock, orderedIds, {}, [
+      await writeSiblingOrder(tx, 'homeBlock', orderedIds, {}, [
         ...page,
         { id: created.id, sortOrder: slot },
       ]);
@@ -206,30 +207,47 @@ export class HomeBlockRepository implements PublishablePort {
    * the same tabs would otherwise both delete, then both insert, and the second insert
    * dies on the `(homeBlockId, carouselId)` unique index — a 500 for a perfectly valid
    * edit. The block row is written BEFORE the tabs, so a block deleted underneath the
-   * edit surfaces as Prisma P2025 (→ 404 through the global filter) rather than as a
+   * edit surfaces as a 404 (the guard's `notFound`) rather than as a
    * foreign-key failure on the tab insert. A carousel deleted between the service's
    * existence check and the insert is P2003 → 409 the same way.
    *
    * `!= null` guards are defence in depth: the DTO already rejects `null`.
+   *
+   * TASK-2537 / TASK-1906: `expectedUpdatedAt` is the `updatedAt` the dialog loaded. The
+   * block row goes through {@link guardedUpdate} — the first row write of the
+   * transaction, before the tab replace — so of two tabs the later save is refused with
+   * 409 STALE_WRITE and NOTHING is written, tabs included (404 for a block gone
+   * meanwhile). The row lock it takes is held to COMMIT, so the tab replace that follows
+   * is atomic with the check. A tab replace stamps the row's `updatedAt` explicitly, so
+   * the tab list is covered by the same token. The echo is re-read in the same transaction: it carries the version THIS
+   * write produced.
    */
-  update(id: string, input: UpdateHomeBlockInput): Promise<HomeBlockRecord> {
+  update(
+    id: string,
+    input: UpdateHomeBlockInput,
+    expectedUpdatedAt: string,
+  ): Promise<HomeBlockRecord> {
     return this.prisma.$transaction(async (tx) => {
       const replaceTabs = input.tabCarouselIds != null;
       if (replaceTabs) {
         await acquireAdvisoryLocks(tx, [PAGE_LOCK_KEY]);
       }
 
-      await tx.homeBlock.update({
-        where: { id },
-        data: {
+      await guardedUpdate(
+        tx.homeBlock,
+        { id, expectedUpdatedAt },
+        {
           title: input.title ?? undefined,
           carouselId: input.carouselId ?? undefined,
           status: input.status ?? undefined,
           publishedAt: input.publishedAt,
           scheduledAt: input.scheduledAt,
+          // A tabs-only edit sends no row field, and an UPDATE with nothing to set does
+          // not run `@updatedAt` — the tab list would change under an unchanged token.
+          ...(replaceTabs && { updatedAt: new Date() }),
         },
-        select: { id: true },
-      });
+        { notFound: () => new NotFoundException('Home block not found') },
+      );
 
       if (replaceTabs && input.tabCarouselIds) {
         await tx.homeBlockTab.deleteMany({ where: { homeBlockId: id } });
@@ -287,7 +305,8 @@ export class HomeBlockRepository implements PublishablePort {
 
       const page = await this.readPageOrder(tx);
       await writeSiblingOrder(
-        tx.homeBlock,
+        tx,
+        'homeBlock',
         page.map((row) => row.id),
         {},
         page,
@@ -317,7 +336,7 @@ export class HomeBlockRepository implements PublishablePort {
       expectedIds,
       snapshot: (tx) =>
         tx.homeBlock.findMany({ select: { id: true, sortOrder: true }, orderBy: PAGE_ORDER }),
-      delegate: (tx) => tx.homeBlock,
+      table: 'homeBlock',
       result: (tx) => this.findAll(tx),
     });
   }

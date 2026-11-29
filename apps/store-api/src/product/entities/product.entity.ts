@@ -223,6 +223,52 @@ export class ProductEntity {
   })
   highlights!: ProductSpecEntity[];
 
+  // ─── Section tokens (TASK-2537) ────────────────────────────────────────────
+  // The edit page saves the main form and the specs / compat sections as separate
+  // requests, each guarded by its OWN token: `updatedAt` for the main form, these
+  // for the lists. A section write never moves another section's token. Present on
+  // the admin read and on the echoes of the writes that touch them; absent on the
+  // other admin echoes (activate, delete, …), which do not load the lists.
+
+  @ApiProperty({
+    description:
+      'The version of the structured-spec values (sha256 over the stored rows). Send it back ' +
+      'as `expectedVersion` to `PUT /products/:id/specs`; if the specs changed since, that ' +
+      'write is refused with 409 STALE_WRITE. Present on `GET /products/admin/:id`, on create ' +
+      'and on the main and specs saves.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+    required: false,
+  })
+  specsVersion?: string;
+
+  @ApiProperty({
+    description:
+      'The version of this position’s device-compatibility set (sha256 over the model ids). ' +
+      'Send it back as `expectedVersion` to `PUT /products/:id/device-compat`; if the set ' +
+      'changed since, that write is refused with 409 STALE_WRITE. Present on ' +
+      '`GET /products/admin/:id`, on create and on the main and compat saves.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+    required: false,
+  })
+  deviceCompatVersion?: string;
+
+  @ApiProperty({
+    description:
+      'The version of the compatibility of the WHOLE group (every live position and its set). ' +
+      'Send it back as `expectedVersion` to `PUT /products/group/:groupId/device-compat`; if ' +
+      'any position’s set, or the group’s membership, changed since, that write is refused ' +
+      'with 409 STALE_WRITE. Null for a product with no group. Present where ' +
+      '`deviceCompatVersion` is.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+    nullable: true,
+    required: false,
+    type: String,
+  })
+  groupDeviceCompatVersion?: string | null;
+
   /**
    * Create a ProductEntity from a Prisma Product model.
    * Converts Decimal fields to strings and strips out relation fields.

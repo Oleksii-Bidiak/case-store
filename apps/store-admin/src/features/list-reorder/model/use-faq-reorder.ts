@@ -28,9 +28,10 @@ import {
   type ReorderFaqItemsDto,
 } from "@/shared/api";
 import {
+  flatReorderPayload,
   flatReorderStrings,
+  freshListRead,
   isFlatReorderConflict,
-  orderedIdsIfChanged,
   type ReorderLifecycleApi,
 } from "@/shared/lib/list-reorder";
 import type { TreeItem } from "@/shared/lib/sortable-tree";
@@ -67,11 +68,10 @@ export function useFaqReorder({
   const reorder = useAdminFaqControllerReorder();
   const { mutate: rawMutate } = reorder;
 
+  // TASK-2606: the full new order plus the order it was made from.
   const toPayload = useCallback(
-    (from: TreeItem[], to: TreeItem[]): ReorderFaqItemsDto | null => {
-      const orderedIds = orderedIdsIfChanged(from, to);
-      return orderedIds === null ? null : { orderedIds };
-    },
+    (from: TreeItem[], to: TreeItem[]): ReorderFaqItemsDto | null =>
+      flatReorderPayload(from, to),
     [],
   );
 
@@ -97,7 +97,7 @@ export function useFaqReorder({
   const refetch = useCallback(
     () =>
       queryClient
-        .fetchQuery(getAdminFaqControllerFindAllQueryOptions())
+        .fetchQuery(freshListRead(getAdminFaqControllerFindAllQueryOptions()))
         .then((fresh: AdminFaqListResponse) =>
           faqItemsToItems(fresh?.data ?? []),
         ),

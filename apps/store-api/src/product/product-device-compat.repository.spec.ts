@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ProductDeviceCompatRepository } from './product-device-compat.repository';
 import { PrismaService } from '../prisma';
+import { deviceCompatVersionOf, groupDeviceCompatVersionOf } from './product-list-locks';
 
 describe('ProductDeviceCompatRepository', () => {
   let repo: ProductDeviceCompatRepository;
@@ -16,14 +17,21 @@ describe('ProductDeviceCompatRepository', () => {
       count: jest.fn(),
     },
     // $transaction runs the array of prepared operations (they are mock return
-    // values here) — mirrors Prisma's batch semantics closely enough for a unit.
-    $transaction: jest.fn((ops: unknown[]) => Promise.resolve(ops)),
+    // values here) — mirrors Prisma's batch semantics closely enough for a unit —
+    // or, in its interactive form, the callback with this mock as the tx client.
+    $transaction: jest.fn(),
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
   };
+  const runTransaction = (arg: unknown) =>
+    typeof arg === 'function'
+      ? (arg as (tx: typeof prismaMock) => Promise<unknown>)(prismaMock)
+      : Promise.resolve(arg);
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    prismaMock.$transaction.mockImplementation((ops: unknown[]) => Promise.resolve(ops));
+    prismaMock.$transaction.mockImplementation(runTransaction);
+    prismaMock.productDeviceCompat.findMany.mockResolvedValue([]);
     const module: TestingModule = await Test.createTestingModule({
       providers: [ProductDeviceCompatRepository, { provide: PrismaService, useValue: prismaMock }],
     }).compile();
@@ -32,7 +40,7 @@ describe('ProductDeviceCompatRepository', () => {
 
   describe('setDeviceCompat', () => {
     it('replaces the set inside one transaction (delete + insert, de-duplicated)', async () => {
-      await repo.setDeviceCompat('p1', ['m1', 'm2', 'm1']);
+      await repo.setDeviceCompat('p1', ['m1', 'm2', 'm1'], deviceCompatVersionOf([]));
 
       expect(prismaMock.productDeviceCompat.deleteMany).toHaveBeenCalledWith({
         where: { productId: 'p1' },
@@ -47,8 +55,20 @@ describe('ProductDeviceCompatRepository', () => {
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
     });
 
+    it('refuses a set that moved on since the page loaded it — 409, nothing written (TASK-2537)', async () => {
+      prismaMock.productDeviceCompat.findMany.mockResolvedValue([{ deviceModelId: 'm9' }]);
+
+      const caught = await repo
+        .setDeviceCompat('p1', ['m1'], deviceCompatVersionOf([]))
+        .catch((e: unknown) => e);
+
+      expect((caught as { getStatus(): number }).getStatus()).toBe(409);
+      expect(prismaMock.$executeRaw).toHaveBeenCalled();
+      expect(prismaMock.productDeviceCompat.deleteMany).not.toHaveBeenCalled();
+    });
+
     it('clears all compat when given an empty set (delete only, no insert)', async () => {
-      await repo.setDeviceCompat('p1', []);
+      await repo.setDeviceCompat('p1', [], deviceCompatVersionOf([]));
 
       expect(prismaMock.productDeviceCompat.deleteMany).toHaveBeenCalled();
       expect(prismaMock.productDeviceCompat.createMany).not.toHaveBeenCalled();
@@ -62,11 +82,26 @@ describe('ProductDeviceCompatRepository', () => {
         { id: 'p2', slug: 'case-blue', isActive: false },
         { id: 'p3', slug: 'case-green', isActive: true },
       ];
-      prismaMock.product.findMany.mockResolvedValue(positions);
+      const state = (ids: string[]) =>
+        positions.map((p) => ({
+          id: p.id,
+          deviceCompat: ids.map((deviceModelId) => ({ deviceModelId })),
+        }));
+      prismaMock.product.findMany
+        .mockResolvedValueOnce(positions)
+        .mockResolvedValueOnce(state([]))
+        .mockResolvedValueOnce(state(['m1']));
+      const loaded = groupDeviceCompatVersionOf(
+        positions.map((p) => ({ productId: p.id, deviceModelIds: [] })),
+      );
 
-      const result = await repo.setDeviceCompatForGroup('g1', ['m1']);
+      const result = await repo.setDeviceCompatForGroup('g1', ['m1'], loaded);
 
-      expect(result).toEqual({ updatedCount: 3, positions });
+      expect(result).toEqual({
+        updatedCount: 3,
+        positions,
+        groupState: positions.map((p) => ({ productId: p.id, deviceModelIds: ['m1'] })),
+      });
       expect(prismaMock.product.findMany).toHaveBeenCalledWith({
         where: { groupId: 'g1', deletedAt: null },
         select: { id: true, slug: true, isActive: true },
@@ -87,10 +122,10 @@ describe('ProductDeviceCompatRepository', () => {
     it('returns count 0 and writes nothing when the group has no positions', async () => {
       prismaMock.product.findMany.mockResolvedValue([]);
 
-      const result = await repo.setDeviceCompatForGroup('empty', ['m1']);
+      const result = await repo.setDeviceCompatForGroup('empty', ['m1'], deviceCompatVersionOf([]));
 
-      expect(result).toEqual({ updatedCount: 0, positions: [] });
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(result).toEqual({ updatedCount: 0, positions: [], groupState: [] });
+      expect(prismaMock.productDeviceCompat.deleteMany).not.toHaveBeenCalled();
     });
   });
 

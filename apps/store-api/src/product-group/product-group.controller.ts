@@ -129,8 +129,18 @@ export class ProductGroupController {
     description: 'Product group updated',
     type: ProductGroupResponseEnvelope,
   })
-  @ApiResponse({ status: 400, description: 'Invalid input data' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input data, or a missing or malformed expectedUpdatedAt',
+  })
   @ApiResponse({ status: 404, description: 'Product group not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the group’s `updatedAt`: a ' +
+      'colleague saved its name, flag or axes since the form loaded; nothing was written, ' +
+      'reload and retry (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(
     @Param('id') id: string,

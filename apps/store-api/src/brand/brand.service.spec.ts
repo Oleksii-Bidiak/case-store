@@ -8,6 +8,9 @@ import { CategoryRepository } from '../category/category.repository';
 import { CacheService } from '../cache';
 import { BRAND_LIST_PREFIX, brandListCategoryKey } from '../cache/cache-key.util';
 
+/** TASK-2537: every admin edit save echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 const mockBrand = {
   id: 'brand-uuid-1',
   name: 'Spigen',
@@ -224,14 +227,16 @@ describe('BrandService', () => {
     it('throws NotFoundException when the brand is missing', async () => {
       brandRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.update('ghost', { name: 'x' })).rejects.toThrow(NotFoundException);
+      await expect(service.update('ghost', { name: 'x' }, LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('rejects a slug that collides with a different brand', async () => {
       brandRepositoryMock.findById.mockResolvedValue(mockBrand);
       brandRepositoryMock.findBySlug.mockResolvedValue({ ...mockBrand, id: 'other' });
 
-      await expect(service.update('brand-uuid-1', { slug: 'taken' })).rejects.toThrow(
+      await expect(service.update('brand-uuid-1', { slug: 'taken' }, LOADED_AT)).rejects.toThrow(
         ConflictException,
       );
       expect(brandRepositoryMock.update).not.toHaveBeenCalled();
@@ -241,7 +246,11 @@ describe('BrandService', () => {
       brandRepositoryMock.findById.mockResolvedValue(mockBrand);
       brandRepositoryMock.update.mockResolvedValue({ ...mockBrand, name: 'Spigen UA' });
 
-      const result = await service.update('brand-uuid-1', { name: 'Spigen UA', slug: 'spigen' });
+      const result = await service.update(
+        'brand-uuid-1',
+        { name: 'Spigen UA', slug: 'spigen' },
+        LOADED_AT,
+      );
 
       // slug unchanged → no uniqueness lookup needed
       expect(brandRepositoryMock.findBySlug).not.toHaveBeenCalled();
@@ -252,7 +261,7 @@ describe('BrandService', () => {
       brandRepositoryMock.findById.mockResolvedValue(mockBrand);
       brandRepositoryMock.update.mockResolvedValue({ ...mockBrand, name: 'Spigen UA' });
 
-      await service.update('brand-uuid-1', { name: 'Spigen UA' });
+      await service.update('brand-uuid-1', { name: 'Spigen UA' }, LOADED_AT);
 
       expect(cacheServiceMock.delByPrefix).toHaveBeenCalledWith(BRAND_LIST_PREFIX);
     });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -13,10 +13,15 @@ import {
   ReadOnlyField,
   ReadOnlyFields,
   ReadOnlyNotice,
+  StaleWritePanel,
   Switch,
   Textarea,
 } from "@/shared/ui";
 import { cn } from "@/shared/lib/utils";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import { dict } from "@/shared/config";
 import {
   FAQ_ANSWER_MAX,
@@ -29,17 +34,50 @@ import type { FaqFormSetError } from "../model/save-error";
 
 const f = dict.faqForm;
 
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface FaqFormLock {
+  /** The item's `updatedAt` as loaded. */
+  current: string;
+  /** The item past the cache, mapped to form values. */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<FaqFormInput>>>;
+}
+
+/** What the dialog's save needs from the lock (TASK-2537). */
+export interface FaqSaveLock {
+  /** Send as `expectedUpdatedAt`. Empty in create mode. */
+  expectedUpdatedAt: string;
+  /** Call FIRST in `onError`: `true` — a stale 409, the panel handles it. */
+  onSaveError: (error: unknown) => boolean;
+}
+
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new FAQ item has no saved version"));
+
 interface FaqFormProps {
-  /** Entity id (edit mode). Drives the forms.md Rule 2b reset: the form
-   *  re-seeds from `defaultValues` only when navigating to a different item,
-   *  never on a background refetch. Omitted in create mode. */
+  /**
+   * Entity id (edit mode). The dialog keys the form by it; within one item
+   * the form follows `defaultValues` (forms.md Rule 2a, `values` +
+   * `keepDirtyValues`): untouched fields refresh, edited ones stay.
+   */
   id?: string;
   defaultValues?: Partial<FaqFormInput>;
+  /**
+   * Edit mode (TASK-2537): a colleague's save in between is a 409 and the
+   * panel above the buttons.
+   */
+  lock?: FaqFormLock;
   /**
    * The dialog's save. `setError` is how a server refusal lands under its
    * field (TASK-1984, Rule 6b) — hand it to `placeFaqSaveError`.
    */
-  onSubmit: (values: FaqFormValues, setError: FaqFormSetError) => void;
+  onSubmit: (
+    values: FaqFormValues,
+    setError: FaqFormSetError,
+    save: FaqSaveLock,
+  ) => void;
+  /** The form holds unsaved edits — the dialog asks before closing then. */
+  onDirtyChange?: (dirty: boolean) => void;
   isPending: boolean;
   submitLabel?: string;
   /** «Скасувати» (or «Закрити» when read-only). */
@@ -110,31 +148,63 @@ export function FaqForm({ readOnly = false, ...props }: FaqFormProps) {
 function EditableFaqForm({
   id,
   defaultValues,
+  lock,
   onSubmit,
+  onDirtyChange,
   isPending,
   submitLabel = f.submit,
   onCancel,
 }: Omit<FaqFormProps, "readOnly">) {
+  const seed: FaqFormInput = { ...EMPTY_VALUES, ...defaultValues };
   const {
     register,
     control,
     handleSubmit,
     reset,
     setError,
-    formState: { errors, submitCount },
+    formState: { errors, submitCount, dirtyFields },
   } = useForm<FaqFormInput, unknown, FaqFormValues>({
     resolver: zodResolver(faqSchema),
-    defaultValues: EMPTY_VALUES,
+    // forms.md Rule 2a in edit mode: follow the item, keep the edits — so
+    // «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. Create mode seeds once.
+    ...(id ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
   });
 
-  // forms.md Rule 2b: re-seed only when navigating to a different entity (`id`
-  // changes), NOT on every render or background refetch.
+  // A DIFFERENT item starts from its own values — `keepDirtyValues` must not
+  // carry the previous one's draft over.
+  const seededId = useRef(id);
   useEffect(() => {
-    if (id && defaultValues) {
-      reset({ ...EMPTY_VALUES, ...defaultValues });
-    }
+    if (seededId.current === id) return;
+    seededId.current = id;
+    reset(seed, { keepDirtyValues: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  const isDirty = Object.values(dirtyFields).some(Boolean);
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  // TASK-2537: the token is the version the operator started editing.
+  const stale = useStaleWriteGuard<Partial<FaqFormInput>>({
+    isDirty,
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset({ ...EMPTY_VALUES, ...fresh.values }, { keepDirtyValues: false }),
+  });
+
+  const onFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+    if (event.target !== event.currentTarget) return;
+    void handleSubmit((values) =>
+      onSubmit(values, setError, {
+        expectedUpdatedAt: stale.token,
+        onSaveError: stale.onSaveError,
+      }),
+    )(event);
+  };
 
   const question = useWatch({ control, name: "question" }) ?? "";
   const answer = useWatch({ control, name: "answer" }) ?? "";
@@ -148,11 +218,7 @@ function EditableFaqForm({
   });
 
   return (
-    <form
-      onSubmit={handleSubmit((values) => onSubmit(values, setError))}
-      className="flex flex-col gap-4"
-      noValidate
-    >
+    <form onSubmit={onFormSubmit} className="flex flex-col gap-4" noValidate>
       {submitCount > 0 && hasErrors ? (
         <FormAlert>{f.formAlert}</FormAlert>
       ) : null}
@@ -239,6 +305,8 @@ function EditableFaqForm({
 
       <FaqPreview question={question} answer={answer} />
 
+      {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
+
       <div className="flex flex-col-reverse gap-2 md:flex-row md:justify-end">
         {onCancel ? (
           <Button
@@ -250,7 +318,11 @@ function EditableFaqForm({
             {dict.common.cancel}
           </Button>
         ) : null}
-        <Button type="submit" disabled={isPending} className="max-md:h-11">
+        <Button
+          type="submit"
+          disabled={isPending || stale.conflict}
+          className="max-md:h-11"
+        >
           {isPending ? dict.common.saving : submitLabel}
         </Button>
       </div>

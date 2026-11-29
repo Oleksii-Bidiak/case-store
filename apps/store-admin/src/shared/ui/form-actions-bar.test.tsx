@@ -1,7 +1,13 @@
 import { render, screen, userEvent } from "@/shared/test/render";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { FormActionsBar } from "./form-actions-bar";
 import { Button } from "./button";
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => "/brands/1",
+}));
 
 describe("FormActionsBar (TASK-258)", () => {
   it("renders its children (submit button stays queryable by role)", () => {
@@ -157,5 +163,54 @@ describe("FormActionsBar — sticky variant", () => {
       screen.getByRole("button", { name: dict.canon.discardChanges }),
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "Зберегти" })).toBeDisabled();
+  });
+});
+
+describe("FormActionsBar — stale write + unsaved guard (TASK-2537, TASK-2538)", () => {
+  it("renders the stale-write panel and disables save while a conflict is open", async () => {
+    const onReload = jest.fn();
+    render(
+      <FormActionsBar
+        variant="sticky"
+        dirtySections={["Основне"]}
+        saveLabel="Зберегти"
+        conflict={{ onReload, onKeepMine: jest.fn() }}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Зберегти" })).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.canon.staleWriteReload }),
+    );
+    expect(onReload).toHaveBeenCalled();
+  });
+
+  function fireBeforeUnload(): boolean {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it("guards the page only with guardUnsaved and only while sections are dirty", () => {
+    const bar = (props: { guard?: boolean; dirty: boolean }) => (
+      <UnsavedChangesProvider>
+        <FormActionsBar
+          variant="sticky"
+          guardUnsaved={props.guard}
+          dirtySections={props.dirty ? ["Основне"] : []}
+          saveLabel="Зберегти"
+        />
+      </UnsavedChangesProvider>
+    );
+    const { rerender } = render(bar({ dirty: true }));
+    // Off by default: existing forms are unchanged.
+    expect(fireBeforeUnload()).toBe(false);
+
+    rerender(bar({ guard: true, dirty: true }));
+    expect(fireBeforeUnload()).toBe(true);
+
+    rerender(bar({ guard: true, dirty: false }));
+    expect(fireBeforeUnload()).toBe(false);
   });
 });

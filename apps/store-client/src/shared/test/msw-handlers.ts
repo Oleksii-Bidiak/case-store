@@ -278,6 +278,7 @@ export function makeReturn(
     requestedAt: "2026-06-10T10:00:00.000Z",
     resolvedAt: null,
     restockedAt: null,
+    updatedAt: "2026-06-10T10:00:00.000Z",
     refundedAmount: null,
     requestedOutcome: null,
     channel: "ACCOUNT",

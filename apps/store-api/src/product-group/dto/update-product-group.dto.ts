@@ -9,6 +9,7 @@ import {
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 import { trimString } from '../../common/utils';
 import { ProductGroupAxisInputDto } from './product-group-axis-input.dto';
 
@@ -45,4 +46,12 @@ export class UpdateProductGroupDto {
   @IsOptional()
   @IsBoolean({ message: 'isActive must be true or false' })
   isActive?: boolean;
+
+  /**
+   * TASK-2537: REQUIRED — the group's `updatedAt` as the form loaded it. Of two tabs
+   * saving one group, the later save is refused (409 STALE_WRITE) instead of silently
+   * putting back the name or the axes the first one just changed.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

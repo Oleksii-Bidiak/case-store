@@ -9,9 +9,11 @@ import {
   CategoryForm,
   categoryFormValuesToDto,
   placeCategorySaveError,
+  type CategoryFormLock,
   type CategoryFormSetError,
   type CategoryFormInput,
   type CategoryFormValues,
+  type CategorySaveLock,
 } from "@/features/category-form";
 import { AttributeDefinitionEditor } from "@/features/attribute-definition-editor";
 import { CategoryDeleteAction } from "@/features/category-delete";
@@ -35,11 +37,13 @@ import {
   ReadOnlyTags,
   useConfirmDialog,
 } from "@/shared/ui";
+import { isStaleWriteError } from "@/shared/lib";
 import { refusalMessage } from "@/shared/lib/refusal-message";
 import { formatKeywords } from "@/shared/lib/seo";
 import { descendantsOf } from "@/shared/lib/sortable-tree";
 import {
   categoryIconLabel,
+  fetchFreshCategory,
   flattenAdminCategoryTree,
   isCategoryIconKey,
   getAdminCategoryControllerFindAllWithProductCountQueryKey,
@@ -79,6 +83,13 @@ interface EditCategoryViewProps {
  *   2. the add-on services template, only when it was changed.
  * Characteristics are not in that list on purpose: each of their writes goes
  * to its own endpoint at once (as before), so there is nothing to hold back.
+ *
+ * ── A colleague saved first (TASK-2537) ─────────────────────────────────────
+ * Two writes, two tokens: the category goes with its `updatedAt` (`lock`, the
+ * panel in the bar), the add-on template with its `templateVersion` (the
+ * picker's own panel). Neither write moves the other's token, so the one
+ * «Зберегти» never refuses its own second step. Each characteristic carries
+ * its own `updatedAt` in its dialog.
  *
  * A missing category (404) redirects back to the list.
  *
@@ -234,9 +245,23 @@ function EditableCategoryBody({
   const { mutateAsync: updateAsync } = update;
   const addonTemplate = useCategoryAddonTemplate(categoryId);
 
+  // TASK-2537: the version the category's own fields are judged against, and
+  // the way back to the server's one when a colleague saved first.
+  const lock: CategoryFormLock = {
+    current: category.updatedAt,
+    fetchFresh: async () => {
+      const fresh = await fetchFreshCategory(queryClient, categoryId);
+      return {
+        version: fresh.updatedAt,
+        values: mapCategoryToFormValues(fresh),
+      };
+    },
+  };
+
   const handleSubmit = async (
     values: CategoryFormValues,
     setError: CategoryFormSetError,
+    save: CategorySaveLock,
   ) => {
     // TASK-285: renaming an ACTIVE category's slug kills its indexed URL — warn
     // first. A blank slug means "auto-generate" (treated as no rename here).
@@ -257,9 +282,15 @@ function EditableCategoryBody({
       try {
         await updateAsync({
           id: categoryId,
-          data: categoryFormValuesToDto(values, { isUpdate: true }),
+          data: {
+            ...categoryFormValuesToDto(values, { isUpdate: true }),
+            expectedUpdatedAt: save.expectedUpdatedAt,
+          },
         });
       } catch (error) {
+        // A colleague saved first: the panel in the bar — checked before the
+        // slug-taken 409, which shares the status.
+        if (save.onSaveError(error)) return false;
         // TASK-1984 Rule 6b: under the field when it is about one; a refusal
         // no field takes (4xx) in the server's own words; a failure (5xx, no
         // answer) names the section that did not save.
@@ -274,7 +305,10 @@ function EditableCategoryBody({
       void queryClient.invalidateQueries({
         queryKey: getAdminCategoryControllerFindAllWithProductCountQueryKey(),
       });
-      void queryClient.invalidateQueries({
+      // Awaited (TASK-2537): the form turns pristine once this returns, and
+      // its next edit takes the token from the cache — which must already
+      // carry the `updatedAt` this save produced, or it would refuse itself.
+      await queryClient.invalidateQueries({
         queryKey: getAdminCategoryControllerFindByIdQueryKey(categoryId),
       });
       // §3.11: the treegrid reads the admin-tree query, which nothing
@@ -288,7 +322,10 @@ function EditableCategoryBody({
       if (addonTemplate.isDirty) {
         try {
           await addonTemplate.save();
-        } catch {
+        } catch (error) {
+          // A colleague changed the template: its panel in the picker says so.
+          // The category DID save — its form takes the new baseline.
+          if (isStaleWriteError(error)) return true;
           toast.error(
             dict.categories.saveStepFailed(f.sectionMain, f.sectionAddons),
           );
@@ -310,6 +347,7 @@ function EditableCategoryBody({
       <CategoryForm
         id={categoryId}
         defaultValues={mapCategoryToFormValues(category)}
+        lock={lock}
         excludeParentId={categoryId}
         onSubmit={handleSubmit}
         isPending={saving}

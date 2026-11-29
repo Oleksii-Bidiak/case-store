@@ -11,6 +11,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { trimString } from '../../common/utils';
 import { BRAND_LOGO_URL_OPTIONS } from './create-brand.dto';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * DTO for updating an existing brand (admin-only).
@@ -63,4 +64,12 @@ export class UpdateBrandDto {
   @IsOptional()
   @IsBoolean({ message: 'isActive must be true or false' })
   isActive?: boolean;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the brand form loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

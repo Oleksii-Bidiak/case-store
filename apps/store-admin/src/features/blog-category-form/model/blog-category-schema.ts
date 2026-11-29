@@ -53,9 +53,18 @@ export function blogCategoryFormValuesToCreateDto(
   };
 }
 
+/**
+ * The update payload without its lock token: the dialog adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type BlogCategoryUpdateFields = Omit<
+  UpdateBlogCategoryDto,
+  "expectedUpdatedAt"
+>;
+
 /** Update payload mirrors the create mapper. */
 export function blogCategoryFormValuesToUpdateDto(
   values: BlogCategoryFormValues,
-): UpdateBlogCategoryDto {
+): BlogCategoryUpdateFields {
   return blogCategoryFormValuesToCreateDto(values);
 }

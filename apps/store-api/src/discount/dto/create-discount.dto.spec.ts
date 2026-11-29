@@ -30,8 +30,21 @@ describe('CreateDiscountDto — minSpend (TASK-797)', () => {
 });
 
 describe('UpdateDiscountDto — minSpend', () => {
+  const loaded = { expectedUpdatedAt: '2026-11-28T10:00:00.000Z' };
+
   it('still accepts minSpend: null on update (clears the minimum)', async () => {
-    expect(await errorsFor(UpdateDiscountDto, { minSpend: null })).toEqual([]);
+    expect(await errorsFor(UpdateDiscountDto, { ...loaded, minSpend: null })).toEqual([]);
+  });
+
+  // TASK-2537: without the version a stale tab would overwrite a colleague's save.
+  it('requires expectedUpdatedAt', async () => {
+    expect(await errorsFor(UpdateDiscountDto, { minSpend: null })).toEqual(['expectedUpdatedAt']);
+  });
+
+  it('rejects an expectedUpdatedAt that is not an ISO 8601 instant', async () => {
+    expect(await errorsFor(UpdateDiscountDto, { expectedUpdatedAt: 'yesterday' })).toEqual([
+      'expectedUpdatedAt',
+    ]);
   });
 });
 

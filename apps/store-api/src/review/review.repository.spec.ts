@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ReviewHiddenReason } from '@prisma/client';
 import { ReviewRepository, strongerReason } from './review.repository';
 import { PrismaService } from '../prisma';
+import { reviewReplyVersionOf } from './review-reply-version';
 
 /**
  * Unit tests for the BATCHED verified-purchase lookup (TASK-298) — the replacement for the
@@ -498,17 +499,27 @@ describe('ReviewRepository — the shop replies once (TASK-587)', () => {
   let repo: ReviewRepository;
 
   const replyUpsert = jest.fn();
+  const replyFind = jest.fn();
+  /** TASK-2537: the version of "no reply yet" — what a first answer echoes. */
+  const NO_REPLY = reviewReplyVersionOf(null);
 
+  const tx = {
+    reviewReply: { upsert: replyUpsert, findUnique: replyFind },
+    // `pg_advisory_xact_lock` of the review's reply.
+    $executeRaw: jest.fn(),
+  };
   const prismaMock = {
     order: { findMany: jest.fn() },
     orderItem: { findFirst: jest.fn() },
     review: {},
-    reviewReply: { upsert: replyUpsert },
+    reviewReply: tx.reviewReply,
+    $transaction: jest.fn((cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
   };
 
   beforeEach(async () => {
     jest.clearAllMocks();
     replyUpsert.mockResolvedValue({ id: 'reply-1' });
+    replyFind.mockResolvedValue(null);
     const module: TestingModule = await Test.createTestingModule({
       providers: [ReviewRepository, { provide: PrismaService, useValue: prismaMock }],
     }).compile();
@@ -516,7 +527,7 @@ describe('ReviewRepository — the shop replies once (TASK-587)', () => {
   });
 
   it('upserts on the review id, so posting again REPLACES the answer', async () => {
-    await repo.upsertReply('review-1', 'staff-1', 'Дякуємо!');
+    await repo.upsertReply('review-1', 'staff-1', 'Дякуємо!', NO_REPLY);
 
     expect(replyUpsert).toHaveBeenCalledWith({
       where: { reviewId: 'review-1' },
@@ -529,12 +540,29 @@ describe('ReviewRepository — the shop replies once (TASK-587)', () => {
     // The `update` arm carries `authorUserId` deliberately: after an edit, the
     // person answerable for the words on screen is the one who wrote THOSE words,
     // not whoever opened the thread.
-    await repo.upsertReply('review-1', 'second-staffer', 'Уточнення.');
+    replyFind.mockResolvedValue({ body: 'Дякуємо!' });
+    await repo.upsertReply(
+      'review-1',
+      'second-staffer',
+      'Уточнення.',
+      reviewReplyVersionOf({ body: 'Дякуємо!' }),
+    );
 
     expect(replyUpsert.mock.calls[0][0].update).toEqual({
       authorUserId: 'second-staffer',
       body: 'Уточнення.',
     });
+  });
+
+  it('locks the reply and refuses one that moved on with 409 STALE_WRITE (TASK-2537)', async () => {
+    // A colleague answered after this operator loaded the row ("no reply yet").
+    replyFind.mockResolvedValue({ body: 'Відповідь колеги' });
+
+    await expect(repo.upsertReply('review-1', 'staff-1', 'Моя', NO_REPLY)).rejects.toMatchObject({
+      response: { error: 'STALE_WRITE' },
+    });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(replyUpsert).not.toHaveBeenCalled();
   });
 });
 

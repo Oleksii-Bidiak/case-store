@@ -23,6 +23,7 @@ import { server } from "@/shared/test/msw-server";
 import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { PERM } from "@/entities/permission";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import {
   makeMediaAsset,
   stubMediaLibrary,
@@ -110,7 +111,21 @@ function stubMedia(initial: Asset[] = []) {
   };
   const listRequests: URL[] = [];
   const uploadedNames: string[] = [];
+  /** PATCH bodies without their lock token — that one goes to `tokens`. */
   const patches: { id: string; body: unknown }[] = [];
+  const tokens: string[] = [];
+  /** Every write moves `updatedAt`, like the API (TASK-2537). */
+  let clock = 0;
+  const nextUpdatedAt = () =>
+    new Date(Date.UTC(2026, 9, 1, 10, 0, ++clock)).toISOString();
+  /** A colleague's save in another tab: the server moves on, the cache does not. */
+  const colleague = (id: string, change: Partial<Asset>) => {
+    state.assets = state.assets.map((asset) =>
+      asset.id === id
+        ? { ...asset, ...change, updatedAt: nextUpdatedAt() }
+        : asset,
+    );
+  };
 
   const detailOf = (id: string) => {
     const asset = state.assets.find((one) => one.id === id);
@@ -147,8 +162,21 @@ function stubMedia(initial: Asset[] = []) {
     }),
     http.patch("*/api/admin/media/:id", async ({ params, request }) => {
       const id = String(params.id);
-      const body = (await request.json()) as { alt?: string; tags?: string[] };
+      const { expectedUpdatedAt, ...body } = (await request.json()) as {
+        alt?: string;
+        tags?: string[];
+        expectedUpdatedAt?: string;
+      };
       patches.push({ id, body });
+      tokens.push(expectedUpdatedAt ?? "");
+      // TASK-2537: the token must name the version the server holds.
+      const current = state.assets.find((asset) => asset.id === id);
+      if (current && expectedUpdatedAt !== current.updatedAt) {
+        return HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        );
+      }
       state.assets = state.assets.map((asset) =>
         asset.id === id
           ? {
@@ -157,6 +185,7 @@ function stubMedia(initial: Asset[] = []) {
               alt:
                 body.alt === undefined ? asset.alt : (body.alt ?? "") || null,
               tags: body.tags ?? asset.tags,
+              updatedAt: nextUpdatedAt(),
             }
           : asset,
       );
@@ -168,6 +197,8 @@ function stubMedia(initial: Asset[] = []) {
         return HttpResponse.json(
           {
             statusCode: state.deleteStatus,
+            // TASK-2517: the stable code the dialog keys on.
+            ...(state.deleteStatus === 409 ? { error: "MEDIA_IN_USE" } : {}),
             message: "This image is still used in 1 place(s)",
           },
           { status: state.deleteStatus },
@@ -178,7 +209,7 @@ function stubMedia(initial: Asset[] = []) {
     }),
   );
 
-  return { state, listRequests, uploadedNames, patches };
+  return { state, listRequests, uploadedNames, patches, tokens, colleague };
 }
 
 /** Render the library for a manager holding exactly `permissions`. */
@@ -437,6 +468,141 @@ describe("MediaLibraryView — editing tags", () => {
     expect(await within(dialog).findByText(t.tagsInvalid)).toBeInTheDocument();
     // Nothing was sent: a rejected list is caught before it costs a request.
     expect(patches).toHaveLength(0);
+  });
+
+  it("asks before closing over a value that was not saved, and closes a saved one at once (TASK-2538)", async () => {
+    stubMedia([makeAsset("a1")]);
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <WithAuth
+          isOwner={false}
+          permissions={[PERM.mediaRead, PERM.mediaWrite]}
+        >
+          <MediaLibraryView />
+        </WithAuth>
+      </UnsavedChangesProvider>,
+    );
+
+    // Nothing typed: Esc closes straight away.
+    await openCard("a1.webp");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    // A tag list the API would refuse stays on screen, unsaved.
+    const dialog = await openCard("a1.webp");
+    fireEvent.change(await within(dialog).findByLabelText(t.tagsLabel), {
+      target: {
+        value: Array.from({ length: 21 }, (_, i) => `тег${i}`).join(", ") + ",",
+      },
+    });
+    await within(dialog).findByText(t.tagsInvalid);
+    await userEvent.keyboard("{Escape}");
+
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
+    expect(screen.getByText(t.tagsInvalid)).toBeInTheDocument();
+  });
+});
+
+describe("MediaLibraryView — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const c = dict.canon;
+
+  it("consecutive autosaves each carry the token the previous answer gave", async () => {
+    const { patches, tokens } = stubMedia([makeAsset("a1")]);
+
+    renderLibrary();
+    const dialog = await openCard("a1.webp");
+
+    // Two chips in one go and then the alt: three saves back to back.
+    await userEvent.type(
+      await within(dialog).findByLabelText(t.tagsLabel),
+      "Банер, iphone{Enter}",
+    );
+    await userEvent.type(within(dialog).getByLabelText(t.altLabel), "Чохол");
+    await userEvent.tab();
+
+    await waitFor(() => expect(patches).toHaveLength(3));
+    expect(new Set(tokens).size).toBe(3);
+    expect(tokens[0]).toBe("2026-09-01T10:00:00.000Z");
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  async function typeAltOverColleague() {
+    const stub = stubMedia([makeAsset("a1", { tags: ["старий"] })]);
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <WithAuth
+          isOwner={false}
+          permissions={[PERM.mediaRead, PERM.mediaWrite]}
+        >
+          <MediaLibraryView />
+        </WithAuth>
+      </UnsavedChangesProvider>,
+    );
+    const dialog = await openCard("a1.webp");
+    const alt = await within(dialog).findByLabelText(t.altLabel);
+    // The colleague retagged the picture after this dialog read it.
+    stub.colleague("a1", { tags: ["новий"] });
+    await userEvent.type(alt, "Мій опис");
+    await userEvent.tab();
+    expect(
+      await within(dialog).findByText(c.staleWriteTitle),
+    ).toBeInTheDocument();
+    return { ...stub, dialog, alt };
+  }
+
+  it("a stale save opens the panel and keeps what was typed; closing asks", async () => {
+    const { alt, patches } = await typeAltOverColleague();
+
+    expect(patches).toHaveLength(1);
+    expect(alt).toHaveValue("Мій опис");
+    expect(screen.queryByText(t.saved)).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+  });
+
+  it("«Перечитати» shows the asset as it is now and drops the draft", async () => {
+    const { dialog, alt, patches } = await typeAltOverColleague();
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: c.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(alt).toHaveValue(""));
+    expect(
+      within(dialog).getByRole("button", { name: t.tagRemoveAria("новий") }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+    expect(patches).toHaveLength(1);
+  });
+
+  it("«Залишити мої зміни» sends the draft again against the fresh version", async () => {
+    const { dialog, alt, patches, tokens, state } =
+      await typeAltOverColleague();
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: c.staleWriteKeepMine }),
+    );
+
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1].body).toEqual({ alt: "Мій опис" });
+    expect(tokens[1]).not.toBe(tokens[0]);
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(alt).toHaveValue("Мій опис");
+    // The colleague's tags survive: only the alt was sent.
+    expect(state.assets[0]).toMatchObject({
+      alt: "Мій опис",
+      tags: ["новий"],
+    });
+    expect(
+      within(dialog).getByRole("button", { name: t.tagRemoveAria("новий") }),
+    ).toBeInTheDocument();
   });
 });
 

@@ -9,6 +9,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { IsExpectedVersion } from '../../common/concurrency';
 
 /** Most groups one list may hold. The built-in dictionary has ~50. */
 export const SYNONYM_GROUPS_MAX = 300;
@@ -102,4 +103,12 @@ export class UpdateSearchSynonymsDto {
   @ValidateNested({ each: true })
   @Type(() => SearchSynonymGroupDto)
   groups!: SearchSynonymGroupDto[];
+
+  /**
+   * TASK-2537: REQUIRED — the `version` of the list the screen loaded. Of two tabs
+   * saving the list, the later save is refused (409 STALE_WRITE) instead of silently
+   * replacing the first one's groups.
+   */
+  @IsExpectedVersion()
+  expectedVersion!: string;
 }

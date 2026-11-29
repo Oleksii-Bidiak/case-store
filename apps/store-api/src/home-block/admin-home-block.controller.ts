@@ -129,15 +129,25 @@ export class AdminHomeBlockController {
   @ApiResponse({ status: 200, type: AdminHomeBlockResponse })
   @ApiResponse({
     status: 400,
-    description: 'Invalid input, or HOME_BLOCK_FIELD_NOT_ALLOWED for a field of another type',
+    description:
+      'Invalid input, HOME_BLOCK_FIELD_NOT_ALLOWED for a field of another type, or a missing ' +
+      'or malformed expectedUpdatedAt (TASK-2537)',
   })
   @ApiResponse({ status: 404, description: 'Block (or a named carousel) not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the block’s `updatedAt`: a ' +
+      'colleague edited, scheduled or published it since the dialog loaded; nothing was ' +
+      'written (tabs included), reload and retry (TASK-2537, TASK-1906)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — needs home:write' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateHomeBlockDto,
   ): Promise<AdminHomeBlockResponse> {
-    return { data: await this.homeBlockService.update(id, dto) };
+    const { expectedUpdatedAt, ...input } = dto;
+    return { data: await this.homeBlockService.update(id, input, expectedUpdatedAt) };
   }
 
   @Patch(':id/publish')

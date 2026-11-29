@@ -37,3 +37,5 @@ export {
   type DiscountStateFields,
 } from "./lib/display-state";
 export { DiscountStatusBadge } from "./ui/discount-status-badge";
+// TASK-2537: the record past the cache, for a save refused as stale.
+export { fetchFreshDiscount } from "./lib/fetch-fresh-discount";

@@ -14,6 +14,9 @@ import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { createGlobalValidationPipe } from '../src/common/pipes';
 
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-07-01T00:00:00.000Z'; // = bannerRow().updatedAt
+
 /**
  * E2E tests for the banner PUBLICATION WINDOW (TASK-429):
  *
@@ -76,6 +79,11 @@ describe('Banner publication window (e2e)', () => {
 
   /** Does a row satisfy the (small) subset of `where` this suite exercises? */
   function matches(row: Banner, where: Prisma.BannerWhereInput = {}): boolean {
+    // TASK-2537: the guarded edit targets ONE row, at the version its form loaded.
+    if (typeof where.id === 'string' && row.id !== where.id) return false;
+    if (where.updatedAt instanceof Date && row.updatedAt.getTime() !== where.updatedAt.getTime()) {
+      return false;
+    }
     if (where.status !== undefined && row.status !== where.status) return false;
     if (where.placement !== undefined && row.placement !== where.placement) return false;
     for (const field of ['scheduledAt', 'scheduledUntil'] as const) {
@@ -93,6 +101,12 @@ describe('Banner publication window (e2e)', () => {
       Promise.resolve(table.filter((row) => matches(row, where))),
     findUnique: ({ where }: { where: { id: string } }) =>
       Promise.resolve(table.find((row) => row.id === where.id) ?? null),
+    findUniqueOrThrow: ({ where }: { where: { id: string } }) => {
+      const row = table.find((candidate) => candidate.id === where.id);
+      return row ? Promise.resolve(row) : Promise.reject(new Error(`no banner ${where.id}`));
+    },
+    findFirst: ({ where }: { where?: Prisma.BannerWhereInput } = {}) =>
+      Promise.resolve(table.find((row) => matches(row, where)) ?? null),
     count: ({ where }: { where?: Prisma.BannerWhereInput } = {}) =>
       Promise.resolve(table.filter((row) => matches(row, where)).length),
     aggregate: () => Promise.resolve({ _max: { sortOrder: null } }),
@@ -347,6 +361,7 @@ describe('Banner publication window (e2e)', () => {
         .put(`/api/admin/banners/${liveId}`)
         .set('Authorization', `Bearer ${adminToken()}`)
         .send({
+          expectedUpdatedAt: LOADED_AT,
           status: PublishStatus.SCHEDULED,
           scheduledAt: '2099-08-10T09:00:00.000Z',
           scheduledUntil: '2099-08-01T09:00:00.000Z',
@@ -367,12 +382,43 @@ describe('Banner publication window (e2e)', () => {
       await request(app.getHttpServer())
         .put(`/api/admin/banners/${liveId}`)
         .set('Authorization', `Bearer ${adminToken()}`)
-        .send({ status: PublishStatus.PUBLISHED, scheduledUntil: '2099-09-01T00:00:00.000Z' })
+        .send({
+          expectedUpdatedAt: LOADED_AT,
+          status: PublishStatus.PUBLISHED,
+          scheduledUntil: '2099-09-01T00:00:00.000Z',
+        })
         .expect(200);
 
       expect(table.find((row) => row.id === liveId)!.scheduledUntil).toEqual(
         new Date('2099-09-01T00:00:00.000Z'),
       );
+    });
+
+    // TASK-2537: the token is required, and a stale one is a 409 the panel keys off.
+    it('answers 400 naming expectedUpdatedAt when the form sends no token', async () => {
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/banners/${liveId}`)
+        .set('Authorization', `Bearer ${adminToken()}`)
+        .send({ status: PublishStatus.PUBLISHED, scheduledUntil: '2099-09-01T00:00:00.000Z' })
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(table.find((row) => row.id === liveId)!.scheduledUntil).toBeNull();
+    });
+
+    it('answers 409 STALE_WRITE for a version the banner no longer carries — nothing written', async () => {
+      const response = await request(app.getHttpServer())
+        .put(`/api/admin/banners/${liveId}`)
+        .set('Authorization', `Bearer ${adminToken()}`)
+        .send({
+          expectedUpdatedAt: '2026-06-01T00:00:00.000Z',
+          status: PublishStatus.PUBLISHED,
+          scheduledUntil: '2099-09-01T00:00:00.000Z',
+        })
+        .expect(409);
+
+      expect(response.body.error).toBe('STALE_WRITE');
+      expect(table.find((row) => row.id === liveId)!.scheduledUntil).toBeNull();
     });
   });
 });

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { assertFlatReorder, reorderBucket } from './flat-reorder.util';
+import { buildSortOrderUpdate } from './sort-order-sql.util';
 import {
   ReorderDuplicateIdError,
   ReorderErrorCode,
@@ -113,6 +114,8 @@ describe('reorderBucket', () => {
     $executeRaw: jest.fn(),
     banner: delegate,
   };
+  /** The raw sort-order statements (TASK-2667) — every `$executeRaw` call but the lock. */
+  const sortWrites = () => tx.$executeRaw.mock.calls.slice(1).map(([query]) => query);
   const prisma = {
     $transaction: jest.fn(),
   };
@@ -130,9 +133,11 @@ describe('reorderBucket', () => {
     resource: 'banners',
     bucket: 'HERO_SLIDE',
     orderedIds,
+    // The tab loaded exactly the snapshot, unless a test says otherwise (TASK-2606).
+    expectedIds: snapshotIds,
     scope: { placement: 'HERO_SLIDE' },
     snapshot: jest.fn().mockResolvedValue(snapshotIds.map((id) => ({ id }))),
-    delegate: () => delegate,
+    table: 'banner' as const,
     result: jest.fn().mockResolvedValue(['refreshed']),
   });
 
@@ -143,21 +148,25 @@ describe('reorderBucket', () => {
 
     expect(result).toEqual(['refreshed']);
     // The advisory lock is taken BEFORE the snapshot is read.
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      p.snapshot.mock.invocationCallOrder[0],
+    );
     expect(p.snapshot).toHaveBeenCalledTimes(1);
 
-    expect(delegate.updateMany).toHaveBeenNthCalledWith(1, {
-      where: { id: C, placement: 'HERO_SLIDE' },
-      data: { sortOrder: 0 },
-    });
-    expect(delegate.updateMany).toHaveBeenNthCalledWith(2, {
-      where: { id: A, placement: 'HERO_SLIDE' },
-      data: { sortOrder: 1 },
-    });
-    expect(delegate.updateMany).toHaveBeenNthCalledWith(3, {
-      where: { id: B, placement: 'HERO_SLIDE' },
-      data: { sortOrder: 2 },
-    });
+    // ONE raw statement, scoped to the placement, that never touches `updatedAt`
+    // (TASK-2667) — and nothing through the Prisma delegate, which would.
+    expect(sortWrites()).toEqual([
+      buildSortOrderUpdate(
+        'banner',
+        [
+          { id: C, sortOrder: 0 },
+          { id: A, sortOrder: 1 },
+          { id: B, sortOrder: 2 },
+        ],
+        { placement: 'HERO_SLIDE' },
+      ),
+    ]);
+    expect(delegate.updateMany).not.toHaveBeenCalled();
 
     // The lock wait is charged to `timeout`, not `maxWait` — the raised values are part of
     // the contract, not an accident.
@@ -186,16 +195,17 @@ describe('reorderBucket', () => {
 
     await reorderBucket(prisma as any, p);
 
-    // A never moved off slot 0 — no statement touches it at all.
-    expect(delegate.updateMany).toHaveBeenCalledTimes(2);
-    expect(delegate.updateMany).toHaveBeenNthCalledWith(1, {
-      where: { id: C, placement: 'HERO_SLIDE' },
-      data: { sortOrder: 1 },
-    });
-    expect(delegate.updateMany).toHaveBeenNthCalledWith(2, {
-      where: { id: B, placement: 'HERO_SLIDE' },
-      data: { sortOrder: 2 },
-    });
+    // A never moved off slot 0 — the statement does not name it at all.
+    expect(sortWrites()).toEqual([
+      buildSortOrderUpdate(
+        'banner',
+        [
+          { id: C, sortOrder: 1 },
+          { id: B, sortOrder: 2 },
+        ],
+        { placement: 'HERO_SLIDE' },
+      ),
+    ]);
   });
 
   // Trimming the WRITES must never trim the VALIDATION: the snapshot is still compared
@@ -209,13 +219,13 @@ describe('reorderBucket', () => {
     ]);
 
     await expect(reorderBucket(prisma as any, p)).rejects.toBeInstanceOf(ReorderStaleError);
-    expect(delegate.updateMany).not.toHaveBeenCalled();
+    expect(sortWrites()).toEqual([]);
   });
 
   it('accepts an empty payload for an empty bucket and writes nothing', async () => {
     await reorderBucket(prisma as any, params([], []));
 
-    expect(delegate.updateMany).not.toHaveBeenCalled();
+    expect(sortWrites()).toEqual([]);
   });
 
   it('throws the domain error and writes NOTHING when the payload is stale', async () => {
@@ -223,7 +233,7 @@ describe('reorderBucket', () => {
       ReorderStaleError,
     );
 
-    expect(delegate.updateMany).not.toHaveBeenCalled();
+    expect(sortWrites()).toEqual([]);
   });
 
   it('throws NOT_FOUND when the payload names a foreign id', async () => {
@@ -231,6 +241,16 @@ describe('reorderBucket', () => {
       ReorderNotFoundError,
     );
 
-    expect(delegate.updateMany).not.toHaveBeenCalled();
+    expect(sortWrites()).toEqual([]);
+  });
+
+  // TASK-2606: the loaded order reaches the check — a second tab that only permuted the
+  // same rows is STALE, and nothing is written.
+  it('throws STALE and writes NOTHING when the bucket is no longer in the order the tab loaded', async () => {
+    const p = { ...params([C, A, B], [B, A, C]), expectedIds: [A, B, C] };
+
+    await expect(reorderBucket(prisma as any, p)).rejects.toBeInstanceOf(ReorderStaleError);
+
+    expect(sortWrites()).toEqual([]);
   });
 });

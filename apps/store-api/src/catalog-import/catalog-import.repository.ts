@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { AttributeType, CatalogImportRun, CatalogImportStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma';
 import { COLOR_SPEC_KEY, COLOR_SPEC_LABEL } from '../common/color-axis';
+import { acquireAdvisoryLocks } from '../common/reorder';
+import { compatLockKey, specsLockKey } from '../product';
 import type { CurrentProductSnapshot, ImportedFingerprint, LedgerEntry } from './catalog-plan';
 
 /**
@@ -451,29 +453,33 @@ export class CatalogImportRepository {
     } else if (scope?.except) {
       where.definitionId = { notIn: scope.except };
     }
-    await this.prisma.$transaction([
-      this.prisma.productAttributeValue.deleteMany({ where }),
-      ...(values.length > 0
-        ? [
-            this.prisma.productAttributeValue.createMany({
-              data: values.map((value) => ({ productId, ...value })),
-            }),
-          ]
-        : []),
-    ]);
+    // TASK-2537: no version to compare (the import is not a loaded page), but the
+    // same `product-specs` lock every writer of these rows takes — or the admin
+    // specs save's version check would serialise nothing against it.
+    await this.prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLocks(tx, [specsLockKey(productId)]);
+      await tx.productAttributeValue.deleteMany({ where });
+      if (values.length > 0) {
+        await tx.productAttributeValue.createMany({
+          data: values.map((value) => ({ productId, ...value })),
+        });
+      }
+    });
   }
 
-  /** Replace a product's device-compatibility set in one transaction. */
+  /**
+   * Replace a product's device-compatibility set in one transaction — under the
+   * `product-compat` lock every writer of these rows takes (TASK-2537).
+   */
   async setDeviceCompat(productId: string, deviceModelIds: string[]): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.productDeviceCompat.deleteMany({ where: { productId } }),
-      ...(deviceModelIds.length > 0
-        ? [
-            this.prisma.productDeviceCompat.createMany({
-              data: deviceModelIds.map((deviceModelId) => ({ productId, deviceModelId })),
-            }),
-          ]
-        : []),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      await acquireAdvisoryLocks(tx, [compatLockKey(productId)]);
+      await tx.productDeviceCompat.deleteMany({ where: { productId } });
+      if (deviceModelIds.length > 0) {
+        await tx.productDeviceCompat.createMany({
+          data: deviceModelIds.map((deviceModelId) => ({ productId, deviceModelId })),
+        });
+      }
+    });
   }
 }

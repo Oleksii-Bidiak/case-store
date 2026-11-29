@@ -8,6 +8,7 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { PERM } from "@/entities/permission";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { CreateDiscountView } from "./create-discount-view";
 
 const f = dict.discountForm;
@@ -18,6 +19,7 @@ const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: jest.fn(), push: mockPush }),
   useSearchParams: () => mockSearchParams,
+  usePathname: () => "/discounts/new",
 }));
 
 const toastSuccess = jest.fn();
@@ -213,5 +215,32 @@ describe("CreateDiscountView — a plain «Новий промокод»", () =>
       await screen.findByRole("button", { name: d.createSubmit }),
     ).toBeInTheDocument();
     expect(detailHits).toEqual([]);
+  });
+});
+
+describe("CreateDiscountView — leaving a half-made code (TASK-2538)", () => {
+  it("asks before a menu link drops what was typed", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <CreateDiscountView />
+      </UnsavedChangesProvider>,
+      { auth: WRITER },
+    );
+
+    await user.type(
+      await screen.findByRole("textbox", { name: f.code }),
+      "half",
+    );
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+
+    expect(
+      await screen.findByText(dict.canon.unsavedLeaveTitle),
+    ).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

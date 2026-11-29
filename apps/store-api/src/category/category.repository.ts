@@ -25,6 +25,7 @@ import {
   CategoryTreeStaleError,
 } from './category.errors';
 import { acquireAdvisoryLocks, applySortOrderWrites, lockKey } from '../common/reorder';
+import { guardedUpdate } from '../common/concurrency';
 import { CATEGORY_LOCK_RESOURCE, CATEGORY_TREE_LOCK_KEY } from './category-locks';
 
 /**
@@ -296,13 +297,22 @@ export interface CategoryDeletionImpact {
 
 /**
  * The branch a delete preview showed, as one opaque string (TASK-2551): sha256 over the
- * sorted live subtree ids and the sorted ids of its non-deleted products — the same sets
- * `subcategoryCount` and `productCount` count. Order-independent, so two reads of an
- * unchanged branch always agree.
+ * sorted live subtree ids, the sorted ids of its non-deleted products and the sorted ids
+ * of the carousels pointing into it — the same sets `subcategoryCount`, `productCount`
+ * and `carousels` describe. The carousels joined in TASK-2612: the dialog names them
+ * (TASK-1776) and the delete switches them, so one pointed at the branch (or away from
+ * it) while the dialog was open must refuse the delete like a new product does.
+ * Order-independent, so two reads of an unchanged branch always agree.
  */
-export const branchFingerprint = (categoryIds: string[], productIds: string[]): string =>
+export const branchFingerprint = (
+  categoryIds: string[],
+  productIds: string[],
+  carouselIds: string[],
+): string =>
   createHash('sha256')
-    .update(JSON.stringify([[...categoryIds].sort(), [...productIds].sort()]))
+    .update(
+      JSON.stringify([[...categoryIds].sort(), [...productIds].sort(), [...carouselIds].sort()]),
+    )
     .digest('hex');
 
 @Injectable()
@@ -841,17 +851,17 @@ export class CategoryRepository {
   }
 
   /**
-   * Apply resolved writes through the SHARED writer (`common/reorder`): `updateMany`
-   * (not `update`) so a row that vanished concurrently is a silent no-op rather than a
-   * P2025 aborting an otherwise legal batch. Rows already at their target are never in
-   * `writes` (the rules module omits them), so `@updatedAt` churn — which the storefront
-   * sitemap's `lastModified` reads — is avoided.
+   * Apply resolved writes through the SHARED writer (`common/reorder`): one raw statement
+   * that writes `sort_order` / `parent_id` and leaves `updated_at` — the edit form's version
+   * token — alone, except on the rows whose parent actually changes (TASK-2667). A row that
+   * vanished concurrently is a silent no-op. Rows already at their target are never in
+   * `writes` (the rules module omits them).
    *
-   * The flat resources call the util's `writeSiblingOrder(delegate, orderedIds, scope)`
+   * The flat resources call the util's `writeSiblingOrder(tx, table, orderedIds, scope)`
    * instead: same primitive, minus the `parentId` the tree also has to assign.
    */
   private writeRows(tx: Prisma.TransactionClient, writes: ResolvedWrite[]): Promise<void> {
-    return applySortOrderWrites(tx.category, writes);
+    return applySortOrderWrites(tx, 'category', writes);
   }
 
   /**
@@ -1131,9 +1141,15 @@ export class CategoryRepository {
    * When `slugRename` is present (a publicly-visible category's slug is
    * changing — gated by the service on the PRE-write `isActive`, plan 147
    * §Design Decision 3), the update and the slug-redirect chain-collapse
-   * write commit in ONE transaction. When absent, the behavior is the
-   * pre-TASK-285 single-statement update (no transaction on the hot,
-   * no-rename path).
+   * write commit in ONE transaction.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the admin edit form loaded: the
+   * row write goes through {@link guardedUpdate}, so of two tabs saving one category the
+   * later one is refused with 409 STALE_WRITE — and a category deleted meanwhile with
+   * 404 — and nothing (not the reparent, the redirect or the visibility recompute) is
+   * written. It is the first ROW write of the transaction; only the advisory locks come
+   * before it (the tree lock, and on a reparent the bucket locks), keeping the order
+   * every tree writer takes: tree key first, then category rows.
    *
    * Returns {@link CategoryUpdateResult} — the `reparented` flag is the AUTHORITATIVE
    * (in-transaction, tree-locked) answer to "did this write actually move the node?", and
@@ -1142,7 +1158,8 @@ export class CategoryRepository {
   async update(
     id: string,
     data: UpdateCategoryInput,
-    slugRename?: SlugRenameInput,
+    slugRename: SlugRenameInput | undefined,
+    expectedUpdatedAt: string,
   ): Promise<CategoryUpdateResult> {
     // PRESENCE of `parentId` is not a parent CHANGE: a full-object PUT re-sends the
     // unchanged current parent on every rename, and taking the whole-tree lock for that
@@ -1169,11 +1186,6 @@ export class CategoryRepository {
     // with the toggle, under the tree lock every visibility writer holds.
     const touchesStatus = data.isActive !== undefined;
 
-    if (!slugRename && !mayChangeParent && !touchesStatus) {
-      const category = await this.prisma.category.update({ where: { id }, data: writeData });
-      return { category, reparented: false };
-    }
-
     return this.prisma.$transaction(async (tx) => {
       if (touchesStatus) {
         // Tree lock FIRST — the global order; `prepareReparent` re-taking it below is a
@@ -1187,10 +1199,16 @@ export class CategoryRepository {
       // relies on (plan 158 §3.10.4).
       const reparent = mayChangeParent ? await this.prepareReparent(tx, id, data.parentId!) : null;
 
-      const category = await tx.category.update({
-        where: { id },
-        data: reparent ? { ...writeData, sortOrder: reparent.sortOrder } : writeData,
-      });
+      // TASK-2537: the version check lives in the UPDATE's own WHERE, so a stale form
+      // matches no row and throws before the reparent's sibling rewrites, the visibility
+      // recompute or the redirect — the transaction rolls back with nothing written.
+      await guardedUpdate(
+        tx.category,
+        { where: { id, deletedAt: null }, expectedUpdatedAt },
+        reparent ? { ...writeData, sortOrder: reparent.sortOrder } : writeData,
+        { notFound: () => new CategoryNotFoundError(`Category "${id}" not found`) },
+      );
+      const category = await tx.category.findUniqueOrThrow({ where: { id } });
 
       if (reparent) {
         await this.writeRows(tx, reparent.sourceRewrites);
@@ -1639,13 +1657,29 @@ export class CategoryRepository {
       carouselCount: carouselRows.length,
       carousels: carouselRows.map((row) => ({ id: row.id, name: row.title })),
       deletedProductCount,
-      branchVersion: branchFingerprint(subtreeIds, liveProducts),
+      branchVersion: branchFingerprint(
+        subtreeIds,
+        liveProducts,
+        carouselRows.map((row) => row.id),
+      ),
     };
   }
 
-  /** {@link branchFingerprint} of `subtreeIds` as `client` sees it now (TASK-2551). */
+  /** {@link branchFingerprint} of `subtreeIds` as `client` sees it now (TASK-2551, TASK-2612). */
   private async branchVersion(subtreeIds: string[], client: CategoryDbClient): Promise<string> {
-    return branchFingerprint(subtreeIds, await this.findLiveProductIds(subtreeIds, client));
+    const [productIds, carousels] = await Promise.all([
+      this.findLiveProductIds(subtreeIds, client),
+      // The same `where` as the switch in deleteSubtreeWithMove and the preview.
+      client.carousel.findMany({
+        where: { categoryId: { in: subtreeIds } },
+        select: { id: true },
+      }),
+    ]);
+    return branchFingerprint(
+      subtreeIds,
+      productIds,
+      carousels.map((row) => row.id),
+    );
   }
 
   /** Ids of the non-deleted products filed in `categoryIds` — any `isActive`. */

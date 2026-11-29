@@ -268,8 +268,15 @@ export class CategoryService {
    * Throws NotFoundException if the category is not found.
    * Throws ConflictException if the new slug is already taken.
    * Throws BadRequestException if setting parent to a descendant (cycle).
+   * Throws 409 STALE_WRITE when `expectedUpdatedAt` — the `updatedAt` the admin form
+   * loaded — is no longer the row's (TASK-2537); nothing is written then.
    */
-  async update(id: string, input: UpdateCategoryInput, actorId?: string): Promise<CategoryEntity> {
+  async update(
+    id: string,
+    input: UpdateCategoryInput,
+    expectedUpdatedAt: string,
+    actorId?: string,
+  ): Promise<CategoryEntity> {
     // Verify the category exists
     const category = await this.categoryRepository.findById(id);
 
@@ -338,7 +345,7 @@ export class CategoryService {
 
     let result: CategoryUpdateResult;
     try {
-      result = await this.categoryRepository.update(id, input, slugRename);
+      result = await this.categoryRepository.update(id, input, slugRename, expectedUpdatedAt);
     } catch (error) {
       throw this.toHttp(error);
     }

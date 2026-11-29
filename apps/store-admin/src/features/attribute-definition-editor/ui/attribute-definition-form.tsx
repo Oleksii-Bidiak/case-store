@@ -14,8 +14,13 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  StaleWritePanel,
   Textarea,
 } from "@/shared/ui";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import { dict } from "@/shared/config";
 import { AttributeDefinitionEntityType } from "@/entities/attribute-definition";
 import {
@@ -34,9 +39,46 @@ const TYPE_LABELS: Record<AttributeDefinitionEntityType, string> = {
   [AttributeDefinitionEntityType.SELECT]: d.typeSelect,
 };
 
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface AttributeDefinitionFormLock {
+  /** The definition's `updatedAt` as loaded. */
+  current: string;
+  /** The definition past the cache, mapped to form values. */
+  fetchFresh: () => Promise<
+    StaleWriteFresh<Partial<AttributeDefinitionFormValues>>
+  >;
+}
+
+/** What the editor's save needs from the lock (TASK-2537). */
+export interface AttributeDefinitionSaveLock {
+  /** Send as `expectedUpdatedAt`. Empty in create mode. */
+  expectedUpdatedAt: string;
+  /** Call FIRST in `onError`: `true` — a stale 409, the panel handles it. */
+  onSaveError: (error: unknown) => boolean;
+}
+
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new characteristic has no saved version"));
+
 interface AttributeDefinitionFormProps {
+  /**
+   * Edit mode follows `defaultValues` (forms.md Rule 2a, `values` +
+   * `keepDirtyValues`): untouched fields refresh, edited ones stay. The
+   * editor keys the form by the definition's id.
+   */
   defaultValues?: Partial<AttributeDefinitionFormValues>;
-  onSubmit: (values: AttributeDefinitionFormValues) => void;
+  /**
+   * Edit mode (TASK-2537): a colleague's save of this definition in between
+   * is a 409 and the panel above the buttons.
+   */
+  lock?: AttributeDefinitionFormLock;
+  onSubmit: (
+    values: AttributeDefinitionFormValues,
+    save: AttributeDefinitionSaveLock,
+  ) => void;
+  /** The form holds unsaved edits — the dialog asks before closing then. */
+  onDirtyChange?: (dirty: boolean) => void;
   onCancel: () => void;
   isPending: boolean;
   submitLabel: string;
@@ -49,20 +91,48 @@ interface AttributeDefinitionFormProps {
  */
 export function AttributeDefinitionForm({
   defaultValues,
+  lock,
   onSubmit,
+  onDirtyChange,
   onCancel,
   isPending,
   submitLabel,
 }: AttributeDefinitionFormProps) {
+  const seed: AttributeDefinitionFormValues = {
+    ...EMPTY_ATTRIBUTE_DEFINITION,
+    ...defaultValues,
+  };
   const {
     register,
     control,
     handleSubmit,
+    reset,
     setValue,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = useForm<AttributeDefinitionFormValues>({
     resolver: zodResolver(attributeDefinitionSchema),
-    defaultValues: { ...EMPTY_ATTRIBUTE_DEFINITION, ...defaultValues },
+    // forms.md Rule 2a in edit mode: follow the definition, keep the edits —
+    // so «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. Create mode seeds once.
+    ...(lock ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
+  });
+
+  const isDirty = Object.values(dirtyFields).some(Boolean);
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  // TASK-2537: the token is the version the operator started editing.
+  const stale = useStaleWriteGuard<Partial<AttributeDefinitionFormValues>>({
+    isDirty,
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset(
+        { ...EMPTY_ATTRIBUTE_DEFINITION, ...fresh.values },
+        { keepDirtyValues: false },
+      ),
   });
 
   const type = useWatch({ control, name: "type" });
@@ -79,7 +149,12 @@ export function AttributeDefinitionForm({
 
   return (
     <form
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={handleSubmit((values) =>
+        onSubmit(values, {
+          expectedUpdatedAt: stale.token,
+          onSaveError: stale.onSaveError,
+        }),
+      )}
       className="flex flex-col gap-4"
       noValidate
     >
@@ -198,6 +273,8 @@ export function AttributeDefinitionForm({
         )}
       </div>
 
+      {stale.panel ? <StaleWritePanel {...stale.panel} /> : null}
+
       <FormActionsBar className="flex justify-end gap-2">
         <Button
           type="button"
@@ -207,7 +284,7 @@ export function AttributeDefinitionForm({
         >
           {d.cancel}
         </Button>
-        <Button type="submit" disabled={isPending}>
+        <Button type="submit" disabled={isPending || stale.conflict}>
           {isPending ? d.saving : submitLabel}
         </Button>
       </FormActionsBar>

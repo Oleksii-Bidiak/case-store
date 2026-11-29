@@ -215,14 +215,25 @@ export class AdminContactController {
   })
   @ApiParam({ name: 'id', description: 'Contact message UUID' })
   @ApiResponse({ status: 200, description: 'Message updated', type: ContactMessageResponse })
-  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({
+    status: 400,
+    description: 'Validation error, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Message not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the message’s `updatedAt`: a ' +
+      'colleague changed its note or status since it loaded; nothing was written, reload ' +
+      'and retry (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateContactMessageDto,
   ): Promise<ContactMessageResponse> {
-    const message = await this.contactService.update(id, dto);
+    const { expectedUpdatedAt, ...input } = dto;
+    const message = await this.contactService.update(id, input, expectedUpdatedAt);
     return { data: message };
   }
 }

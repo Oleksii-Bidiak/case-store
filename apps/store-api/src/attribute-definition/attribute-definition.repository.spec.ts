@@ -7,6 +7,7 @@ import {
   ReorderDuplicateIdError,
   ReorderNotFoundError,
   ReorderStaleError,
+  buildSortOrderUpdate,
 } from '../common/reorder';
 
 /**
@@ -190,25 +191,30 @@ describe('AttributeDefinitionRepository', () => {
           makeDef({ id: a, key: 'color', sortOrder: 1 }),
         ]);
 
-      const result = await repo.reorder('cat', [b, a]);
+      const result = await repo.reorder('cat', [b, a], [a, b]);
 
-      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
+      // The lock, then ONE raw sort-order write that leaves `updatedAt` alone (TASK-2667).
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
       // Every write carries the categoryId guard — a foreign id can never be stolen in.
-      expect(attributeDefinitionDelegate.updateMany).toHaveBeenNthCalledWith(1, {
-        where: { id: b, categoryId: 'cat' },
-        data: { sortOrder: 0 },
-      });
-      expect(attributeDefinitionDelegate.updateMany).toHaveBeenNthCalledWith(2, {
-        where: { id: a, categoryId: 'cat' },
-        data: { sortOrder: 1 },
-      });
+      expect(txMock.$executeRaw).toHaveBeenLastCalledWith(
+        buildSortOrderUpdate(
+          'attributeDefinition',
+          [
+            { id: b, sortOrder: 0 },
+            { id: a, sortOrder: 1 },
+          ],
+          { categoryId: 'cat' },
+        ),
+      );
       expect(result.map((d) => d.id)).toEqual([b, a]);
     });
 
     it('rejects a duplicate id (DUPLICATE_ID) and writes nothing', async () => {
       defFindMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
-      await expect(repo.reorder('cat', [a, a])).rejects.toBeInstanceOf(ReorderDuplicateIdError);
+      await expect(repo.reorder('cat', [a, a], [a, b])).rejects.toBeInstanceOf(
+        ReorderDuplicateIdError,
+      );
 
       expect(attributeDefinitionDelegate.updateMany).not.toHaveBeenCalled();
     });
@@ -216,7 +222,7 @@ describe('AttributeDefinitionRepository', () => {
     it('rejects an id that belongs to another category (NOT_FOUND) and writes nothing', async () => {
       defFindMany.mockResolvedValueOnce([{ id: a }]);
 
-      await expect(repo.reorder('cat', [a, b])).rejects.toBeInstanceOf(ReorderNotFoundError);
+      await expect(repo.reorder('cat', [a, b], [a])).rejects.toBeInstanceOf(ReorderNotFoundError);
 
       expect(attributeDefinitionDelegate.updateMany).not.toHaveBeenCalled();
     });
@@ -227,7 +233,7 @@ describe('AttributeDefinitionRepository', () => {
     it('rejects a PARTIAL payload (STALE) when the category gained a template underneath', async () => {
       defFindMany.mockResolvedValueOnce([{ id: a }, { id: b }]);
 
-      await expect(repo.reorder('cat', [a])).rejects.toBeInstanceOf(ReorderStaleError);
+      await expect(repo.reorder('cat', [a], [a, b])).rejects.toBeInstanceOf(ReorderStaleError);
 
       expect(attributeDefinitionDelegate.updateMany).not.toHaveBeenCalled();
     });

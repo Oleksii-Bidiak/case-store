@@ -78,6 +78,15 @@ export const deviceBrandSchema = z.object({
 export type DeviceBrandFormInput = z.input<typeof deviceBrandSchema>;
 export type DeviceBrandFormValues = z.output<typeof deviceBrandSchema>;
 
+/**
+ * The update payload without its lock token: the dialog adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type DeviceBrandUpdateFields = Omit<
+  UpdateDeviceBrandDto,
+  "expectedUpdatedAt"
+>;
+
 /** Map parsed form values to a create/update payload (blank slug → auto-slug). */
 export function deviceBrandValuesToDto(
   values: DeviceBrandFormValues,
@@ -85,10 +94,10 @@ export function deviceBrandValuesToDto(
 export function deviceBrandValuesToDto(
   values: DeviceBrandFormValues,
   options: { isUpdate: true },
-): UpdateDeviceBrandDto;
+): DeviceBrandUpdateFields;
 export function deviceBrandValuesToDto(
   values: DeviceBrandFormValues,
-): CreateDeviceBrandDto | UpdateDeviceBrandDto {
+): CreateDeviceBrandDto | DeviceBrandUpdateFields {
   const slug = values.slug?.trim();
   return {
     name: values.name,

@@ -188,6 +188,27 @@ describe('DiscountService.redeem (integration — real Postgres concurrency)', (
     expect(row.redeemedCount).toBe(2);
   });
 
+  // ── TASK-2656: a customer's redemption is not an edit of the code ─────────
+  // The counter shares the row with the fields the admin form edits. If claiming a
+  // slot moved `updated_at`, an operator who opened the code a second before a
+  // checkout would be refused with 409 STALE_WRITE for a change nobody made to the
+  // form's fields.
+
+  it('a redemption between the admin’s read and save does not make the save stale', async () => {
+    const discountId = await makeDiscount({ maxRedemptions: 5 });
+    const loaded = (
+      await prisma.discount.findUniqueOrThrow({ where: { id: discountId } })
+    ).updatedAt.toISOString();
+    // A distinct millisecond, so a moved `updated_at` cannot coincide with the loaded one.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    await redeemInTx(discountId, userAId, randomUUID());
+    const updated = await service.update(discountId, { value: 15, expectedUpdatedAt: loaded });
+
+    expect(Number(updated.value)).toBe(15);
+    expect(updated.redeemedCount).toBe(1);
+  });
+
   // ── TASK-2010 (B-12 тема 2 (г)): per customer = account OR phone ──────────
   // A checkout sign-up mints a brand-new account, so the account alone can no
   // longer say "this person already used the code" — the phone has to.
@@ -413,6 +434,40 @@ describe('OrderRepository cancel/revive — promo redemption lifecycle (integrat
     const redemption = await prisma.discountRedemption.findUniqueOrThrow({ where: { orderId } });
     expect(redemption).toMatchObject({ discountId: discount.id, userId: userAId });
     expect(await stockNow()).toBe(INITIAL_STOCK - ORDERED_QTY);
+  });
+
+  // TASK-2656 — releasing and re-claiming the slot are counter writes, not edits.
+  const loadedVersion = async (discountId: string) => {
+    const loaded = (
+      await prisma.discount.findUniqueOrThrow({ where: { id: discountId } })
+    ).updatedAt.toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return loaded;
+  };
+
+  it('a cancel between the admin’s read and save does not make the save stale', async () => {
+    const discount = await makeDiscount({ maxRedemptions: 5 });
+    const orderId = await placeOrderWithCode(discount, userAId);
+    const loaded = await loadedVersion(discount.id);
+
+    await repo.cancelAndRestock(orderId, null);
+    const updated = await service.update(discount.id, { value: 15, expectedUpdatedAt: loaded });
+
+    expect(Number(updated.value)).toBe(15);
+    expect(updated.redeemedCount).toBe(0);
+  });
+
+  it('a revive between the admin’s read and save does not make the save stale', async () => {
+    const discount = await makeDiscount({ maxRedemptions: 5 });
+    const orderId = await placeOrderWithCode(discount, userAId);
+    await repo.cancelAndRestock(orderId, null);
+    const loaded = await loadedVersion(discount.id);
+
+    await repo.reviveAndReserve(orderId, OrderStatus.PENDING, PaymentStatus.PAID, null);
+    const updated = await service.update(discount.id, { value: 15, expectedUpdatedAt: loaded });
+
+    expect(Number(updated.value)).toBe(15);
+    expect(updated.redeemedCount).toBe(1);
   });
 
   it('revive fails with MAX_REDEMPTIONS_REACHED when the freed slot was taken, and rolls back', async () => {

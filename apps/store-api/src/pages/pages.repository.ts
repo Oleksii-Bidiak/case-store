@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Page, PageKind, Prisma, PublishStatus, SlugRedirectEntity } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { SlugRedirectRepository } from '../slug-redirect';
 import type { PublishablePort, RevalidateTarget } from '../publishing';
@@ -25,6 +26,16 @@ const LOCK_RESOURCE = 'pages';
 
 /** Static pages are ONE global list — a single bucket, hence the `null` bucket key. */
 const PAGES_LOCK_KEY = lockKey(LOCK_RESOURCE, null);
+
+/**
+ * The admin list's order — and the reorder snapshot's (TASK-2606: `expectedIds` is compared
+ * against the snapshot IN ORDER, so the two must agree exactly). `id` breaks a full tie.
+ */
+const ADMIN_LIST_ORDER: Prisma.PageOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { createdAt: 'asc' },
+  { id: 'asc' },
+];
 
 /** Any client the reads accept: the injected singleton or an interactive-transaction client. */
 type PageDbClient = PrismaService | ReorderTx;
@@ -272,10 +283,7 @@ export class PageRepository implements PublishablePort {
         ],
       }),
     };
-    const orderBy: Prisma.PageOrderByWithRelationInput[] = [
-      { sortOrder: 'asc' },
-      { createdAt: 'asc' },
-    ];
+    const orderBy = ADMIN_LIST_ORDER;
 
     if (page === undefined && limit === undefined) {
       const pages = await client.page.findMany({ where, orderBy });
@@ -305,15 +313,23 @@ export class PageRepository implements PublishablePort {
    * ONE row made the privacy policy, the terms and the returns policy all announce they had
    * been rewritten today, and there is no history column to recover the real dates from.
    *
+   * `expectedIds` (TASK-2606) is the order the tab loaded; the snapshot is read in the admin
+   * list's order so the two compare.
+   *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorderAll(orderedIds: readonly string[]): Promise<PaginatedPagesResult> {
+  reorderAll(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<PaginatedPagesResult> {
     return reorderBucket<PaginatedPagesResult>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.page.findMany({ select: { id: true, sortOrder: true } }),
-      delegate: (tx) => tx.page,
+      expectedIds,
+      snapshot: (tx) =>
+        tx.page.findMany({ select: { id: true, sortOrder: true }, orderBy: ADMIN_LIST_ORDER }),
+      table: 'page',
       result: (tx) => this.findAllAdmin({}, tx),
     });
   }
@@ -370,13 +386,22 @@ export class PageRepository implements PublishablePort {
    * When `slugRename` is present (a publicly-visible page's address — slug or kind — is changing —
    * gated by the service, plan 147 §Design Decision 3), the update and the
    * slug-redirect chain-collapse write commit in ONE transaction so the ledger
-   * can never drift from the page's actual slug. When absent, the behavior is
-   * byte-for-byte the pre-TASK-285 single-statement update (no transaction on
-   * the hot, no-rename path).
+   * can never drift from the page's actual slug.
+   *
+   * `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the page form loaded: the row
+   * write goes through {@link guardedUpdate} — the first write of the transaction, so a
+   * stale save is refused with 409 STALE_WRITE before any redirect is recorded (404 for
+   * a page gone meanwhile). The re-read shares the transaction, so the echo carries the
+   * version THIS write produced.
    */
-  update(id: string, data: UpdatePageInput, slugRename?: SlugRenameInput): Promise<Page> {
+  update(
+    id: string,
+    data: UpdatePageInput,
+    expectedUpdatedAt: string,
+    slugRename?: SlugRenameInput,
+  ): Promise<Page> {
     const { status, ...rest } = data;
-    const updateData: Prisma.PageUpdateInput = {
+    const updateData: Prisma.PageUpdateManyMutationInput = {
       ...rest,
       ...(status !== undefined && {
         status,
@@ -384,19 +409,19 @@ export class PageRepository implements PublishablePort {
       }),
     };
 
-    if (!slugRename) {
-      return this.prisma.page.update({ where: { id }, data: updateData });
-    }
-
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.page.update({ where: { id }, data: updateData });
-      await this.slugRedirectRepository.recordRename(
-        tx,
-        SlugRedirectEntity.PAGE,
-        { scope: slugRename.from.kind, slug: slugRename.from.slug },
-        { scope: slugRename.to.kind, slug: slugRename.to.slug },
-      );
-      return updated;
+      await guardedUpdate(tx.page, { id, expectedUpdatedAt }, updateData, {
+        notFound: () => new NotFoundException('Page not found'),
+      });
+      if (slugRename) {
+        await this.slugRedirectRepository.recordRename(
+          tx,
+          SlugRedirectEntity.PAGE,
+          { scope: slugRename.from.kind, slug: slugRename.from.slug },
+          { scope: slugRename.to.kind, slug: slugRename.to.slug },
+        );
+      }
+      return tx.page.findUniqueOrThrow({ where: { id } });
     });
   }
 

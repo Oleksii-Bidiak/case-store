@@ -23,3 +23,6 @@ export type {
   ProductGroupListResponse,
   ProductGroupResponseEnvelope,
 } from "@/shared/api";
+
+// TASK-2537: the group past the cache, for a save refused as stale.
+export { fetchFreshProductGroup } from "./lib/fetch-fresh-product-group";

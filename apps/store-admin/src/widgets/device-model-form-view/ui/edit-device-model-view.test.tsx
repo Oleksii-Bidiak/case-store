@@ -23,6 +23,7 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { PERM } from "@/entities/permission";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { CreateDeviceModelView } from "./create-device-model-view";
 import { EditDeviceModelView } from "./edit-device-model-view";
 
@@ -32,6 +33,7 @@ const mockPush = jest.fn();
 // next/navigation is unavailable under jsdom — mock the router.
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: jest.fn(), push: mockPush }),
+  usePathname: () => "/devices/models/m1/edit",
 }));
 
 const MODEL_ID = "7b0e3c2a-1f4d-4c8e-9a6b-2d5f8e1c4a90";
@@ -52,6 +54,7 @@ function makeModel(overrides: Record<string, unknown> = {}) {
     metaDescription: "Власний опис для пошуку",
     description: "Власний абзац",
     brandName: "Apple",
+    updatedAt: "2026-06-01T09:00:00.000Z",
     ...overrides,
   };
 }
@@ -256,6 +259,136 @@ describe("EditDeviceModelView — a refused save (TASK-1984)", () => {
       "aria-invalid",
       "true",
     );
+  });
+});
+
+describe("EditDeviceModelView — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const c = dict.canon;
+  const FRESH_AT = "2026-06-02T12:00:00.000Z";
+
+  /** GET serves `served.current`; a PUT with an old token is a 409. */
+  function enforcingServer() {
+    stubModel();
+    const served = { current: makeModel() };
+    const puts: Record<string, unknown>[] = [];
+    server.use(
+      http.get(`*/api/admin/devices/models/${MODEL_ID}`, () =>
+        HttpResponse.json({ data: served.current }),
+      ),
+      http.put(
+        `*/api/admin/devices/models/${MODEL_ID}`,
+        async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          puts.push(body);
+          if (body.expectedUpdatedAt !== served.current.updatedAt) {
+            return HttpResponse.json(
+              { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          return HttpResponse.json({ data: served.current });
+        },
+      ),
+    );
+    return {
+      puts,
+      // The colleague changed the series in another tab.
+      colleague: () => {
+        served.current = makeModel({
+          series: "iPhone 15 Pro серія",
+          updatedAt: FRESH_AT,
+        });
+      },
+    };
+  }
+
+  function renderGuarded() {
+    return renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* A menu link; its own preventDefault keeps jsdom from navigating
+            once the guard lets a clean form go. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <EditDeviceModelView modelId={MODEL_ID} />
+      </UnsavedChangesProvider>,
+      { auth: WRITER },
+    );
+  }
+
+  const nameInput = () => screen.getByRole("textbox", { name: t.name });
+  const seriesInput = () => screen.getByRole("textbox", { name: t.series });
+
+  async function typeAndSave(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(nameInput(), " Max");
+    await user.click(screen.getByRole("button", { name: dict.common.save }));
+  }
+
+  it("shows the panel instead of a toast, keeps the typed name; «Перечитати» shows the colleague's version", async () => {
+    const user = userEvent.setup();
+    const { puts, colleague } = enforcingServer();
+    renderGuarded();
+    await waitFor(() => expect(nameInput()).toHaveValue("iPhone 15 Pro"));
+    colleague();
+    await typeAndSave(user);
+
+    expect(await screen.findByText(c.staleWriteTitle)).toBeInTheDocument();
+    expect(puts[0]).toMatchObject({
+      expectedUpdatedAt: "2026-06-01T09:00:00.000Z",
+    });
+    expect(nameInput()).toHaveValue("iPhone 15 Pro Max");
+    expect(mockPush).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: c.staleWriteReload }));
+    await waitFor(() => expect(nameInput()).toHaveValue("iPhone 15 Pro"));
+    expect(seriesInput()).toHaveValue("iPhone 15 Pro серія");
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the draft against the fresh version, with the colleague's untouched series", async () => {
+    const user = userEvent.setup();
+    const { puts, colleague } = enforcingServer();
+    renderGuarded();
+    await waitFor(() => expect(nameInput()).toHaveValue("iPhone 15 Pro"));
+    colleague();
+    await typeAndSave(user);
+    await user.click(
+      await screen.findByRole("button", { name: c.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(nameInput()).toHaveValue("iPhone 15 Pro Max");
+    await waitFor(() =>
+      expect(seriesInput()).toHaveValue("iPhone 15 Pro серія"),
+    );
+
+    await user.click(screen.getByRole("button", { name: dict.common.save }));
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith("/devices/models"),
+    );
+    expect(puts[1]).toMatchObject({
+      expectedUpdatedAt: FRESH_AT,
+      name: "iPhone 15 Pro Max",
+      series: "iPhone 15 Pro серія",
+    });
+  });
+
+  it("asks before the menu drops a draft, and lets a clean form go", async () => {
+    const user = userEvent.setup();
+    enforcingServer();
+    renderGuarded();
+    await waitFor(() => expect(nameInput()).toHaveValue("iPhone 15 Pro"));
+
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument();
+
+    await user.type(nameInput(), " Max");
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });
 

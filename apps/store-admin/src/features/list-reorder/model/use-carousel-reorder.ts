@@ -25,9 +25,10 @@ import {
   type ReorderCarouselsDto,
 } from "@/shared/api";
 import {
+  flatReorderPayload,
   flatReorderStrings,
+  freshListRead,
   isFlatReorderConflict,
-  orderedIdsIfChanged,
   type ReorderLifecycleApi,
 } from "@/shared/lib/list-reorder";
 import type { TreeItem } from "@/shared/lib/sortable-tree";
@@ -63,11 +64,10 @@ export function useCarouselReorder({
   const reorder = useAdminCarouselControllerReorder();
   const { mutate: rawMutate } = reorder;
 
+  // TASK-2606: the full new order plus the order it was made from.
   const toPayload = useCallback(
-    (from: TreeItem[], to: TreeItem[]): ReorderCarouselsDto | null => {
-      const orderedIds = orderedIdsIfChanged(from, to);
-      return orderedIds === null ? null : { orderedIds };
-    },
+    (from: TreeItem[], to: TreeItem[]): ReorderCarouselsDto | null =>
+      flatReorderPayload(from, to),
     [],
   );
 
@@ -89,7 +89,9 @@ export function useCarouselReorder({
   const refetch = useCallback(
     () =>
       queryClient
-        .fetchQuery(getAdminCarouselControllerFindAllQueryOptions())
+        .fetchQuery(
+          freshListRead(getAdminCarouselControllerFindAllQueryOptions()),
+        )
         .then((fresh: AdminCarouselListResponse) =>
           carouselsToItems(fresh?.data ?? []),
         ),

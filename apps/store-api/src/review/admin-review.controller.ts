@@ -22,7 +22,12 @@ import {
 } from '@nestjs/swagger';
 import { ReviewHiddenReason } from '@prisma/client';
 import { ReviewService } from './review.service';
-import { ReviewEntity, AdminReviewEntity, ReviewReplyEntity } from './entities';
+import {
+  ReviewEntity,
+  AdminReviewEntity,
+  AdminReviewReplyEntity,
+  ReviewReplyEntity,
+} from './entities';
 import { AdminReviewQueryDto, BulkReviewModerationDto, CreateReviewReplyDto } from './dto';
 import { PermissionGuard, RequirePermission } from '../auth/permissions';
 import { CurrentUser } from '../auth';
@@ -115,8 +120,8 @@ class AuthorModerationResponse {
  * so an operator can never be shown an author name the storefront does not have.
  */
 class ReviewReplyResponseEnvelope {
-  @ApiProperty({ type: ReviewReplyEntity })
-  data!: ReviewReplyEntity;
+  @ApiProperty({ type: AdminReviewReplyEntity })
+  data!: AdminReviewReplyEntity;
 }
 
 @ApiTags('Reviews')
@@ -131,6 +136,7 @@ class ReviewReplyResponseEnvelope {
   AuthorModerationResult,
   AuthorModerationResponse,
   ReviewReplyEntity,
+  AdminReviewReplyEntity,
   ReviewReplyResponseEnvelope,
 )
 @Controller('admin/reviews')
@@ -394,18 +400,38 @@ export class AdminReviewController {
   @ApiParam({ name: 'id', description: 'Review UUID' })
   @ApiResponse({
     status: 200,
-    description: 'Reply saved — replacing the previous one if there was any',
+    description:
+      'Reply saved — replacing the previous one if there was any. `version` is the reply ' +
+      'version this save produced (TASK-2537)',
     type: ReviewReplyResponseEnvelope,
   })
-  @ApiResponse({ status: 400, description: 'Validation error — empty or oversized reply' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Validation error — empty or oversized reply, or a missing or malformed ' +
+      'expectedReplyVersion (TASK-2537)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — reviews:write required' })
   @ApiResponse({ status: 404, description: 'Review not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedReplyVersion is no longer the reply’s `replyVersion`: ' +
+      'a colleague answered (or corrected the answer) since the row loaded; nothing was ' +
+      'written, reload and retry (TASK-2537)',
+  })
   async reply(
     @Param('id') id: string,
     @CurrentUser('id') adminUserId: string,
     @Body() dto: CreateReviewReplyDto,
   ): Promise<ReviewReplyResponseEnvelope> {
-    const saved = await this.reviewService.replyToReview(id, adminUserId, dto);
+    const { expectedReplyVersion, ...input } = dto;
+    const saved = await this.reviewService.replyToReview(
+      id,
+      adminUserId,
+      input,
+      expectedReplyVersion,
+    );
     return { data: saved };
   }
 }

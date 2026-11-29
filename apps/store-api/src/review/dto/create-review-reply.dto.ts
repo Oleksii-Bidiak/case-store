@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
 
 /** Longest reply we store — the same cap the review it answers is held to. */
 export const REVIEW_REPLY_MAX_LENGTH = 1000;
@@ -29,4 +29,24 @@ export class CreateReviewReplyDto {
   @IsNotEmpty({ message: 'body must not be empty' })
   @MaxLength(REVIEW_REPLY_MAX_LENGTH)
   body!: string;
+
+  /**
+   * TASK-2537: REQUIRED — the `replyVersion` of the moderation row the operator answered
+   * from ("no reply yet" has a version of its own). The save is an upsert, so without it
+   * a colleague's answer — or correction — would be silently replaced; with it the later
+   * save is refused (409 STALE_WRITE). See `review-reply-version.ts` for why this is a
+   * fingerprint of the reply rather than a nullable timestamp.
+   */
+  @ApiProperty({
+    description:
+      'The `replyVersion` of the review as loaded (sha256; "no reply yet" has its own ' +
+      'value). If the reply changed since, the save is refused with 409 STALE_WRITE.',
+    example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    pattern: '^[a-f0-9]{64}$',
+    type: String,
+  })
+  @IsNotEmpty()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  expectedReplyVersion!: string;
 }

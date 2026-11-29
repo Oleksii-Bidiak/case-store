@@ -34,6 +34,7 @@ import {
   Textarea,
 } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { useDirtyDialogGuard } from "@/shared/lib/unsaved-changes";
 import { formatKop, kopToInput, parseKop } from "@/shared/lib";
 
 const m = dict.orderMoney;
@@ -105,16 +106,16 @@ export function RecordPayoutAction({
         <BanknoteArrowUpIcon aria-hidden="true" />
         {forReturn ? m.payoutForReturnAction : m.payoutAction}
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        {open ? (
-          <PayoutDialogBody
-            money={money}
-            forReturn={forReturn}
-            onClose={() => setOpen(false)}
-            onWritten={onWritten}
-          />
-        ) : null}
-      </Dialog>
+      {/* The dialog lives inside the body: only the body knows whether it
+          holds a draft, and so whether closing it has to ask (TASK-2538). */}
+      {open ? (
+        <PayoutDialogBody
+          money={money}
+          forReturn={forReturn}
+          onClose={() => setOpen(false)}
+          onWritten={onWritten}
+        />
+      ) : null}
     </>
   );
 }
@@ -157,6 +158,16 @@ function PayoutDialogBody({
   // A return is its own «why»; without one the reason is the only record of it
   // (R2 pre-merge review — the server refuses a blank one too).
   const reasonRequired = !forReturn;
+
+  const dirty =
+    kind !== MoneyOutKind.CASH_REFUND ||
+    paymentId !== (opened.attempts[0]?.paymentId ?? "") ||
+    rawAmount !== kopToInput(opened.maxKop) ||
+    reason.trim() !== "";
+  // Esc, the overlay, ✕ and «Скасувати» ask before dropping a draft.
+  const guardedOpenChange = useDirtyDialogGuard(dirty, (next) => {
+    if (!next) onClose();
+  });
 
   const attempt: OrderMoneyRefundablePaymentEntity | undefined =
     kind === MoneyOutKind.LIQPAY_REFUND
@@ -224,155 +235,164 @@ function PayoutDialogBody({
   };
 
   return (
-    <DialogContent>
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        <DialogHeader>
-          <DialogTitle>
-            {forReturn ? m.payoutForReturnTitle : m.payoutTitle}
-          </DialogTitle>
-          <DialogDescription>
-            {forReturn
-              ? m.payoutForReturnDescription(formatKop(opened.maxKop))
-              : m.payoutDescription(formatKop(opened.maxKop))}
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open onOpenChange={guardedOpenChange}>
+      <DialogContent>
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex flex-col gap-4"
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {forReturn ? m.payoutForReturnTitle : m.payoutTitle}
+            </DialogTitle>
+            <DialogDescription>
+              {forReturn
+                ? m.payoutForReturnDescription(formatKop(opened.maxKop))
+                : m.payoutDescription(formatKop(opened.maxKop))}
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="flex flex-col gap-2">
-          <span id={`${ids}-method`} className="text-sm font-medium">
-            {m.payoutMethodLegend}
-          </span>
-          <RadioCardGroup
-            aria-labelledby={`${ids}-method`}
-            value={kind}
-            onValueChange={(value) => {
-              setKind(value as MoneyOutKind);
-              setAmountError(null);
-            }}
-          >
-            {methods.map((method) => (
-              <RadioCard
-                key={method}
-                value={method}
-                title={payoutKindLabel(method)}
-                description={
-                  method === MoneyOutKind.LIQPAY_REFUND
-                    ? m.payoutLiqpayHint
-                    : undefined
-                }
-              />
-            ))}
-          </RadioCardGroup>
-        </div>
-
-        {kind === MoneyOutKind.LIQPAY_REFUND ? (
           <div className="flex flex-col gap-2">
-            <span id={`${ids}-attempt`} className="text-sm font-medium">
-              {m.payoutAttemptLabel}
+            <span id={`${ids}-method`} className="text-sm font-medium">
+              {m.payoutMethodLegend}
             </span>
             <RadioCardGroup
-              aria-labelledby={`${ids}-attempt`}
-              value={paymentId}
+              aria-labelledby={`${ids}-method`}
+              value={kind}
               onValueChange={(value) => {
-                setPaymentId(value);
+                setKind(value as MoneyOutKind);
                 setAmountError(null);
               }}
             >
-              {opened.attempts.map((row) => (
+              {methods.map((method) => (
                 <RadioCard
-                  key={row.paymentId}
-                  value={row.paymentId}
-                  title={m.payoutAttemptOption(
-                    `#${row.paymentId.slice(0, 8).toUpperCase()}`,
-                    formatKop(row.remainingKop),
-                  )}
+                  key={method}
+                  value={method}
+                  title={payoutKindLabel(method)}
+                  description={
+                    method === MoneyOutKind.LIQPAY_REFUND
+                      ? m.payoutLiqpayHint
+                      : undefined
+                  }
                 />
               ))}
             </RadioCardGroup>
           </div>
-        ) : null}
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={amountId}>{m.amountLabel}</Label>
-          <Input
-            id={amountId}
-            inputMode="decimal"
-            autoComplete="off"
-            value={rawAmount}
-            aria-invalid={amountError ? true : undefined}
-            aria-describedby={
-              amountError ? `${amountId}-error` : `${amountId}-hint`
-            }
-            onChange={(event) => {
-              setRawAmount(event.target.value);
-              setAmountError(null);
-            }}
-          />
-          <p id={`${amountId}-hint`} className="text-xs text-muted-foreground">
-            {m.amountHint}
-          </p>
-          <FieldError id={`${amountId}-error`}>{amountError}</FieldError>
-        </div>
+          {kind === MoneyOutKind.LIQPAY_REFUND ? (
+            <div className="flex flex-col gap-2">
+              <span id={`${ids}-attempt`} className="text-sm font-medium">
+                {m.payoutAttemptLabel}
+              </span>
+              <RadioCardGroup
+                aria-labelledby={`${ids}-attempt`}
+                value={paymentId}
+                onValueChange={(value) => {
+                  setPaymentId(value);
+                  setAmountError(null);
+                }}
+              >
+                {opened.attempts.map((row) => (
+                  <RadioCard
+                    key={row.paymentId}
+                    value={row.paymentId}
+                    title={m.payoutAttemptOption(
+                      `#${row.paymentId.slice(0, 8).toUpperCase()}`,
+                      formatKop(row.remainingKop),
+                    )}
+                  />
+                ))}
+              </RadioCardGroup>
+            </div>
+          ) : null}
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={reasonId}>
-            {reasonRequired ? m.reasonLabel : m.payoutCommentLabel}
-          </Label>
-          <Textarea
-            id={reasonId}
-            value={reason}
-            maxLength={500}
-            required={reasonRequired}
-            aria-required={reasonRequired || undefined}
-            aria-invalid={reasonError ? true : undefined}
-            aria-describedby={
-              reasonError
-                ? `${reasonId}-error`
-                : reasonRequired
-                  ? `${reasonId}-hint`
-                  : undefined
-            }
-            onChange={(event) => {
-              setReason(event.target.value);
-              setReasonError(null);
-            }}
-          />
-          {reasonRequired ? (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={amountId}>{m.amountLabel}</Label>
+            <Input
+              id={amountId}
+              inputMode="decimal"
+              autoComplete="off"
+              value={rawAmount}
+              aria-invalid={amountError ? true : undefined}
+              aria-describedby={
+                amountError ? `${amountId}-error` : `${amountId}-hint`
+              }
+              onChange={(event) => {
+                setRawAmount(event.target.value);
+                setAmountError(null);
+              }}
+            />
             <p
-              id={`${reasonId}-hint`}
+              id={`${amountId}-hint`}
               className="text-xs text-muted-foreground"
             >
-              {m.payoutReasonHint}
+              {m.amountHint}
             </p>
-          ) : null}
-          <FieldError id={`${reasonId}-error`}>{reasonError}</FieldError>
-        </div>
+            <FieldError id={`${amountId}-error`}>{amountError}</FieldError>
+          </div>
 
-        <FormAlert>{formError}</FormAlert>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={reasonId}>
+              {reasonRequired ? m.reasonLabel : m.payoutCommentLabel}
+            </Label>
+            <Textarea
+              id={reasonId}
+              value={reason}
+              maxLength={500}
+              required={reasonRequired}
+              aria-required={reasonRequired || undefined}
+              aria-invalid={reasonError ? true : undefined}
+              aria-describedby={
+                reasonError
+                  ? `${reasonId}-error`
+                  : reasonRequired
+                    ? `${reasonId}-hint`
+                    : undefined
+              }
+              onChange={(event) => {
+                setReason(event.target.value);
+                setReasonError(null);
+              }}
+            />
+            {reasonRequired ? (
+              <p
+                id={`${reasonId}-hint`}
+                className="text-xs text-muted-foreground"
+              >
+                {m.payoutReasonHint}
+              </p>
+            ) : null}
+            <FieldError id={`${reasonId}-error`}>{reasonError}</FieldError>
+          </div>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={payout.isPending}
-            onClick={onClose}
-          >
-            {m.cancel}
-          </Button>
-          <Button
-            type="submit"
-            variant="destructive"
-            disabled={payout.isPending}
-          >
-            {typedKop !== null && typedKop > 0
-              ? forReturn
-                ? m.payoutForReturnSubmit(formatKop(typedKop))
-                : m.payoutSubmit(formatKop(typedKop))
-              : forReturn
-                ? m.payoutForReturnAction
-                : m.payoutSubmitBare}
-          </Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
+          <FormAlert>{formError}</FormAlert>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={payout.isPending}
+              onClick={() => guardedOpenChange(false)}
+            >
+              {m.cancel}
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={payout.isPending}
+            >
+              {typedKop !== null && typedKop > 0
+                ? forReturn
+                  ? m.payoutForReturnSubmit(formatKop(typedKop))
+                  : m.payoutSubmit(formatKop(typedKop))
+                : forReturn
+                  ? m.payoutForReturnAction
+                  : m.payoutSubmitBare}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

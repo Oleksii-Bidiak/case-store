@@ -3196,10 +3196,11 @@ describe('OrderService', () => {
         // record disagree with reality, and the record is what support reads.
         // The waybill in the same request is refused with it: no half-applied edit.
         await expect(
-          service.adminUpdateDetails('order-uuid-1', {
-            shippingAddress: newAddress,
-            trackingNumber: '20450000000001',
-          }),
+          service.adminUpdateDetails(
+            'order-uuid-1',
+            { shippingAddress: newAddress, trackingNumber: '20450000000001' },
+            { expectedUpdatedAt: now },
+          ),
         ).rejects.toThrow(ConflictException);
         expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
       },
@@ -3254,7 +3255,11 @@ describe('OrderService', () => {
       orderRepositoryMock.updateDetails.mockRejectedValue(new ConflictException('stale'));
 
       await expect(
-        service.adminUpdateDetails('order-uuid-1', { trackingNumber: '20450000000001' }),
+        service.adminUpdateDetails(
+          'order-uuid-1',
+          { trackingNumber: '20450000000001' },
+          { expectedUpdatedAt: now },
+        ),
       ).rejects.toThrow(ConflictException);
       expect(mailOutboxServiceMock.enqueueOrderShipped).not.toHaveBeenCalled();
     });
@@ -3297,8 +3302,7 @@ describe('OrderService', () => {
       shippingCostPending: true,
     };
 
-    // Verifier: a delivery edit is always guarded by the version it was
-    // decided on (ORDER_VERSION_REQUIRED otherwise).
+    // Every edit is guarded by the version it was decided on (TASK-2537).
     const edit = (
       fields: Parameters<OrderService['adminUpdateDetails']>[1],
       options: { changedBy?: string } = {},
@@ -3501,29 +3505,6 @@ describe('OrderService', () => {
         await refusedWith(edit({ shippingCost: 50 }), 'DELIVERY_SHIPPING_COST_NOT_ALLOWED');
       },
     );
-
-    it('refuses a delivery edit without the version it was decided on (400 ORDER_VERSION_REQUIRED)', async () => {
-      seed({ deliveryMethod: 'OTHER', shippingAddress: otherSnapshot as never });
-
-      for (const fields of [
-        { shippingCost: 180 },
-        { deliveryMethod: 'PICKUP' as const, pickupPointId: POINT_ID },
-        { shippingAddress: address },
-      ]) {
-        await expect(service.adminUpdateDetails('order-uuid-1', fields)).rejects.toMatchObject({
-          response: { error: 'ORDER_VERSION_REQUIRED' },
-        });
-      }
-      expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
-    });
-
-    it('still takes a waybill or a note without a version', async () => {
-      seed({ deliveryMethod: 'OTHER', shippingAddress: otherSnapshot as never });
-
-      await service.adminUpdateDetails('order-uuid-1', { internalNotes: 'x' });
-
-      expect(orderRepositoryMock.updateDetails).toHaveBeenCalled();
-    });
 
     it.each([OrderStatus.SHIPPED, OrderStatus.DELIVERED])(
       'refuses a delivery change once the order is %s',
@@ -3806,11 +3787,17 @@ describe('OrderService', () => {
       orderRepositoryMock.updateDetails.mockResolvedValue(makeOrder({ ...current, ...updated }));
       orderRepositoryMock.findRecipient.mockResolvedValue({ email: 'buyer@example.com' });
     };
+    /** The version the seeded order carries (TASK-2537: every edit sends one). */
+    const fresh = { expectedUpdatedAt: now };
 
     it('forwards only the fields the caller supplied', async () => {
       seed({ status: OrderStatus.PROCESSING });
 
-      await service.adminUpdateDetails('order-uuid-1', { internalNotes: 'Call before dispatch' });
+      await service.adminUpdateDetails(
+        'order-uuid-1',
+        { internalNotes: 'Call before dispatch' },
+        fresh,
+      );
 
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-uuid-1',
@@ -3822,9 +3809,11 @@ describe('OrderService', () => {
     it('exposes internalNotes on the response (this is the admin card)', async () => {
       seed({ status: OrderStatus.PROCESSING }, { internalNotes: 'Suspected fraud' });
 
-      const result = await service.adminUpdateDetails('order-uuid-1', {
-        internalNotes: 'Suspected fraud',
-      });
+      const result = await service.adminUpdateDetails(
+        'order-uuid-1',
+        { internalNotes: 'Suspected fraud' },
+        fresh,
+      );
 
       expect(result.internalNotes).toBe('Suspected fraud');
     });
@@ -3835,7 +3824,7 @@ describe('OrderService', () => {
         { trackingNumber: '20450000000001' },
       );
 
-      await service.adminUpdateDetails('order-uuid-1', { trackingNumber: '20450000000001' });
+      await service.adminUpdateDetails('order-uuid-1', { trackingNumber: '20450000000001' }, fresh);
 
       expect(mailOutboxServiceMock.enqueueOrderShipped).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -3850,7 +3839,7 @@ describe('OrderService', () => {
         { trackingNumber: '20450000000001' },
       );
 
-      await service.adminUpdateDetails('order-uuid-1', { trackingNumber: '20450000000001' });
+      await service.adminUpdateDetails('order-uuid-1', { trackingNumber: '20450000000001' }, fresh);
 
       // Fixing a typo is not news.
       expect(mailOutboxServiceMock.enqueueOrderShipped).not.toHaveBeenCalled();
@@ -3862,7 +3851,7 @@ describe('OrderService', () => {
         { trackingNumber: '20450000000001' },
       );
 
-      await service.adminUpdateDetails('order-uuid-1', { trackingNumber: '20450000000001' });
+      await service.adminUpdateDetails('order-uuid-1', { trackingNumber: '20450000000001' }, fresh);
 
       // The SHIPPED transition carries the number when it happens.
       expect(mailOutboxServiceMock.enqueueOrderShipped).not.toHaveBeenCalled();
@@ -3871,7 +3860,7 @@ describe('OrderService', () => {
     it('does NOT notify when a waybill is cleared', async () => {
       seed({ status: OrderStatus.SHIPPED, trackingNumber: '20450000000001' });
 
-      await service.adminUpdateDetails('order-uuid-1', { trackingNumber: null });
+      await service.adminUpdateDetails('order-uuid-1', { trackingNumber: null }, fresh);
 
       expect(mailOutboxServiceMock.enqueueOrderShipped).not.toHaveBeenCalled();
     });
@@ -3893,9 +3882,9 @@ describe('OrderService', () => {
     it('throws NotFoundException when the order does not exist', async () => {
       orderRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.adminUpdateDetails('missing', { trackingNumber: '1' })).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.adminUpdateDetails('missing', { trackingNumber: '1' }, fresh),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 

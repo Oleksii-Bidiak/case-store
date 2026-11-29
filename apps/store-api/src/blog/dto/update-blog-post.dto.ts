@@ -16,6 +16,7 @@ import { MAX_RICH_TEXT_CONTENT_LENGTH } from '../../common/sanitize';
 import { IsKeywordsField, IsOgImageField } from '../../common/validators';
 import { PublishFieldsDto } from '../../publishing';
 import { BLOG_COVER_URL_OPTIONS } from './create-blog-post.dto';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * DTO for updating a blog post (admin-only). All fields optional — only provided
@@ -161,4 +162,12 @@ export class UpdateBlogPostDto extends PublishFieldsDto {
 
   @IsOgImageField()
   ogImage?: string | null;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the post form loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

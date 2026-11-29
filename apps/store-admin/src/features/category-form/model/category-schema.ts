@@ -170,6 +170,12 @@ export type CategoryFormInput = z.input<typeof categorySchema>;
 export type CategoryFormValues = z.output<typeof categorySchema>;
 
 /**
+ * The update payload without its lock token: the page adds
+ * `expectedUpdatedAt` from the form's stale-write guard (TASK-2537).
+ */
+export type CategoryUpdateFields = Omit<UpdateCategoryDto, "expectedUpdatedAt">;
+
+/**
  * Map parsed form values to a create/update payload, dropping blank optional
  * strings so the backend treats them as "not provided" (blank slug → auto-slug).
  *
@@ -186,11 +192,11 @@ export function categoryFormValuesToDto(
 export function categoryFormValuesToDto(
   values: CategoryFormValues,
   options: { isUpdate: true },
-): UpdateCategoryDto;
+): CategoryUpdateFields;
 export function categoryFormValuesToDto(
   values: CategoryFormValues,
   options: { isUpdate?: boolean } = {},
-): CreateCategoryDto | UpdateCategoryDto {
+): CreateCategoryDto | CategoryUpdateFields {
   const slug = values.slug?.trim();
   const description = values.description?.trim();
   const image = values.image?.trim();

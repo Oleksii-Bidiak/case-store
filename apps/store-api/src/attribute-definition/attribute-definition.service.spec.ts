@@ -14,6 +14,9 @@ import {
   ReorderStaleError,
 } from '../common/reorder';
 
+/** TASK-2537: every admin edit save echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
 describe('AttributeDefinitionService', () => {
   let service: AttributeDefinitionService;
   const repo = {
@@ -188,9 +191,9 @@ describe('AttributeDefinitionService', () => {
       // the state B-10 forbids.
       repo.findById.mockResolvedValue(selectFacet);
 
-      await expect(service.update('d1', { type: AttributeType.TEXT })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      await expect(
+        service.update('d1', { type: AttributeType.TEXT }, LOADED_AT),
+      ).rejects.toBeInstanceOf(BadRequestException);
       expect(repo.update).not.toHaveBeenCalled();
     });
 
@@ -204,7 +207,7 @@ describe('AttributeDefinitionService', () => {
       });
 
       await expect(
-        service.update('d1', { type: AttributeType.TEXT, isFilterable: false }),
+        service.update('d1', { type: AttributeType.TEXT, isFilterable: false }, LOADED_AT),
       ).resolves.toMatchObject({ isFilterable: false });
     });
 
@@ -216,7 +219,7 @@ describe('AttributeDefinitionService', () => {
         isFilterable: false,
       });
 
-      await expect(service.update('d1', { isFilterable: true })).rejects.toBeInstanceOf(
+      await expect(service.update('d1', { isFilterable: true }, LOADED_AT)).rejects.toBeInstanceOf(
         BadRequestException,
       );
       expect(repo.update).not.toHaveBeenCalled();
@@ -482,9 +485,9 @@ describe('AttributeDefinitionService', () => {
     it('returns the refreshed list read INSIDE the reorder transaction (no second read)', async () => {
       repo.reorder.mockResolvedValue([makeDef(b, 0), makeDef(a, 1)]);
 
-      const result = await service.reorder('cat', { orderedIds: [b, a] });
+      const result = await service.reorder('cat', { orderedIds: [b, a], expectedIds: [b, a] });
 
-      expect(repo.reorder).toHaveBeenCalledWith('cat', [b, a]);
+      expect(repo.reorder).toHaveBeenCalledWith('cat', [b, a], [b, a]);
       expect(result.map((d) => d.id)).toEqual([b, a]);
       // The refreshed list comes back from the reorder transaction itself.
       expect(repo.findByCategoryId).not.toHaveBeenCalled();
@@ -493,36 +496,38 @@ describe('AttributeDefinitionService', () => {
     it('404s when the category does not exist, without touching the repository', async () => {
       categoryRepository.findById.mockResolvedValue(null);
 
-      await expect(service.reorder('ghost', { orderedIds: [a] })).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
+      await expect(
+        service.reorder('ghost', { orderedIds: [a], expectedIds: [a] }),
+      ).rejects.toBeInstanceOf(NotFoundException);
       expect(repo.reorder).not.toHaveBeenCalled();
     });
 
     it('maps a STALE (partial) payload onto a 409 carrying the stable code', async () => {
       repo.reorder.mockRejectedValue(new ReorderStaleError());
 
-      await expect(service.reorder('cat', { orderedIds: [a] })).rejects.toBeInstanceOf(
-        ConflictException,
-      );
+      await expect(
+        service.reorder('cat', { orderedIds: [a], expectedIds: [a] }),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('maps a duplicate id onto a 400 and an unknown id onto a 404', async () => {
       repo.reorder.mockRejectedValueOnce(new ReorderDuplicateIdError());
-      await expect(service.reorder('cat', { orderedIds: [a, a] })).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      await expect(
+        service.reorder('cat', { orderedIds: [a, a], expectedIds: [a, a] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
 
       repo.reorder.mockRejectedValueOnce(new ReorderNotFoundError());
-      await expect(service.reorder('cat', { orderedIds: [a, b] })).rejects.toBeInstanceOf(
-        NotFoundException,
-      );
+      await expect(
+        service.reorder('cat', { orderedIds: [a, b], expectedIds: [a, b] }),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('lets a non-domain failure through untouched (a 500, never a misleading 4xx)', async () => {
       repo.reorder.mockRejectedValue(new Error('connection reset'));
 
-      await expect(service.reorder('cat', { orderedIds: [a] })).rejects.toThrow('connection reset');
+      await expect(service.reorder('cat', { orderedIds: [a], expectedIds: [a] })).rejects.toThrow(
+        'connection reset',
+      );
     });
   });
 
@@ -629,7 +634,7 @@ describe('AttributeDefinitionService', () => {
         async () => {
           repo.findById.mockResolvedValue({ ...materialDef });
           repo.update.mockResolvedValue({ ...materialDef, label: 'Матеріал корпусу' });
-          await service.update('d-material', { label: 'Матеріал корпусу' });
+          await service.update('d-material', { label: 'Матеріал корпусу' }, LOADED_AT);
         },
       ],
       [
@@ -644,7 +649,7 @@ describe('AttributeDefinitionService', () => {
         'reorder',
         async () => {
           repo.reorder.mockResolvedValue([{ ...materialDef }]);
-          await service.reorder('cat', { orderedIds: ['d-material'] });
+          await service.reorder('cat', { orderedIds: ['d-material'], expectedIds: ['d-material'] });
         },
       ],
     ])('purges the facet cache after %s', async (_name, run) => {

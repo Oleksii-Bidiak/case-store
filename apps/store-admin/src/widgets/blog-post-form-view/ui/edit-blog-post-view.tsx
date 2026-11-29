@@ -11,11 +11,14 @@ import {
   blogPostFormValuesToUpdateDto,
   type BlogPostFormInput,
   placeBlogPostSaveError,
+  type BlogPostFormLock,
   type BlogPostFormSetError,
   type BlogPostFormValues,
+  type BlogPostSaveLock,
 } from "@/features/blog-post-form";
 import { SitePreviewButton } from "@/features/site-preview";
 import {
+  fetchFreshBlogPost,
   getAdminBlogControllerFindAllQueryKey,
   getAdminBlogControllerFindByIdQueryKey,
   useAdminBlogControllerFindById,
@@ -48,6 +51,10 @@ interface EditBlogPostViewProps {
  * (TASK-670). Body: the sectioned form with one sticky «Зберегти».
  *
  * A missing post (404) redirects back to the list.
+ *
+ * TASK-2537 / TASK-2538: the save carries the `updatedAt` the draft started
+ * from; a colleague's save in between is a 409 and the panel in the bar.
+ * Leaving with an unsaved edit asks first.
  */
 export function EditBlogPostView({ postId }: EditBlogPostViewProps) {
   const router = useRouter();
@@ -75,9 +82,25 @@ export function EditBlogPostView({ postId }: EditBlogPostViewProps) {
 
   const post = data?.data;
 
+  // TASK-2537: the version the draft is judged against, and the way back to
+  // the server's one when a colleague saved first.
+  const lock: BlogPostFormLock | undefined = post
+    ? {
+        current: post.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshBlogPost(queryClient, postId);
+          return {
+            version: fresh.updatedAt,
+            values: mapPostToFormValues(fresh),
+          };
+        },
+      }
+    : undefined;
+
   const handleSubmit = async (
     values: BlogPostFormValues,
     setError: BlogPostFormSetError,
+    save: BlogPostSaveLock,
   ): Promise<boolean> => {
     // TASK-285: renaming a PUBLISHED post's slug kills its indexed URL — warn
     // first (an AlertDialog since TASK-812). A blank slug means "auto-generate"
@@ -92,12 +115,19 @@ export function EditBlogPostView({ postId }: EditBlogPostViewProps) {
       });
       if (!confirmed) return false;
     }
+    let response;
     try {
-      await update.mutateAsync({
+      response = await update.mutateAsync({
         id: postId,
-        data: blogPostFormValuesToUpdateDto(values),
+        data: {
+          ...blogPostFormValuesToUpdateDto(values),
+          expectedUpdatedAt: save.expectedUpdatedAt,
+        },
       });
     } catch (error) {
+      // A colleague saved first: the panel in the bar — checked before the
+      // slug-taken 409, which shares the status.
+      if (save.onSaveError(error)) return false;
       // TASK-1984 Rule 6b: a taken slug or a refused field lands under that
       // field; anything else is a toast in the server's words.
       if (!placeBlogPostSaveError(error, setError)) {
@@ -108,9 +138,12 @@ export function EditBlogPostView({ postId }: EditBlogPostViewProps) {
     void queryClient.invalidateQueries({
       queryKey: getAdminBlogControllerFindAllQueryKey(),
     });
-    void queryClient.invalidateQueries({
-      queryKey: getAdminBlogControllerFindByIdQueryKey(postId),
-    });
+    // The version just written, into the cache the token is read from — the
+    // next edit (after «Зберегти й подивитись») must not refuse itself.
+    queryClient.setQueryData(
+      getAdminBlogControllerFindByIdQueryKey(postId),
+      response,
+    );
     toast.success(d.toastUpdated);
     if (!stayAfterSaveRef.current) router.push("/blog");
     return true;
@@ -173,6 +206,7 @@ export function EditBlogPostView({ postId }: EditBlogPostViewProps) {
           id={postId}
           controllerRef={formRef}
           defaultValues={mapPostToFormValues(post)}
+          lock={lock}
           onSubmit={handleSubmit}
           isPending={update.isPending}
           submitLabel={dict.common.saveChanges}

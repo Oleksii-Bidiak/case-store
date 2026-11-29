@@ -14,6 +14,7 @@ import {
 import { PrismaService } from '../src/prisma';
 import { SlugRedirectRepository } from '../src/slug-redirect';
 import { treeLockKey } from '../src/common/reorder';
+import { StaleWriteException } from '../src/common/concurrency';
 
 /** The very key `CategoryRepository` locks on for any parent change (plan 158 §3.8). */
 const TREE_LOCK_KEY = treeLockKey('categories');
@@ -59,6 +60,10 @@ describe('CategoryRepository batch reorder (integration)', () => {
   let createdProducts: string[] = [];
 
   const MISSING_ID = '00000000-0000-0000-0000-000000000000';
+
+  /** The `updatedAt` an edit form would have loaded (TASK-2537 guard on `update`). */
+  const loadedAt = async (id: string): Promise<string> =>
+    (await prisma.category.findUniqueOrThrow({ where: { id } })).updatedAt.toISOString();
 
   const mk = async (name: string, parentId: string | null, sortOrder = 0): Promise<string> => {
     const cat = await prisma.category.create({
@@ -637,13 +642,20 @@ describe('CategoryRepository batch reorder (integration)', () => {
       const a2 = await mk('up-a2', a, 1);
       const b1 = await mk('up-b1', b, 0);
 
+      const loaded = await loadedAt(a1);
       const results = await Promise.allSettled([
-        repo.update(a1, { parentId: b }),
+        repo.update(a1, { parentId: b }, undefined, loaded),
         repo.applyTreeMoves([{ parentId: a, orderedIds: [a2, a1] }]),
       ]);
 
+      // A reorder that commits first moves a1's sortOrder and with it the `updatedAt` the
+      // edit form loaded, so the update may also be refused as STALE_WRITE (TASK-2537).
       for (const r of results) {
-        if (r.status === 'rejected') expect(r.reason).toBeInstanceOf(CategoryTreeStaleError);
+        if (r.status === 'rejected') {
+          expect(
+            r.reason instanceof CategoryTreeStaleError || r.reason instanceof StaleWriteException,
+          ).toBe(true);
+        }
       }
 
       expectContiguous(await bucket(a));
@@ -709,7 +721,12 @@ describe('CategoryRepository batch reorder (integration)', () => {
       const a3 = await mk('ud-a3', a, 2);
       const b1 = await mk('ud-b1', b, 0);
 
-      const { category: moved, reparented } = await repo.update(a2, { parentId: b });
+      const { category: moved, reparented } = await repo.update(
+        a2,
+        { parentId: b },
+        undefined,
+        await loadedAt(a2),
+      );
 
       expect(reparented).toBe(true);
       expect(moved.parentId).toBe(b);
@@ -731,6 +748,7 @@ describe('CategoryRepository batch reorder (integration)', () => {
       const root = await mk('nl-root', null);
       const a = await mk('nl-a', root, 0);
       const b = await mk('nl-b', root, 1);
+      const loadedA = await loadedAt(a);
 
       // Hold the tree lock in another transaction for the duration of the call.
       let release!: () => void;
@@ -745,7 +763,7 @@ describe('CategoryRepository batch reorder (integration)', () => {
 
       try {
         const result = await withTimeout(
-          repo.update(a, { name: 'nl-a-renamed', parentId: root }),
+          repo.update(a, { name: 'nl-a-renamed', parentId: root }, undefined, loadedA),
           3_000,
           'update(parentId unchanged) blocked on the tree lock',
         );
@@ -764,7 +782,9 @@ describe('CategoryRepository batch reorder (integration)', () => {
     it('rejects a self-parent (parentId === id) — the hole PUT /:id has today', async () => {
       const a = await mk('us-a', null);
 
-      await expect(repo.update(a, { parentId: a })).rejects.toBeInstanceOf(CategorySelfParentError);
+      await expect(
+        repo.update(a, { parentId: a }, undefined, await loadedAt(a)),
+      ).rejects.toBeInstanceOf(CategorySelfParentError);
     });
 
     it('rejects a parent change that would exceed the depth cap', async () => {
@@ -775,16 +795,18 @@ describe('CategoryRepository batch reorder (integration)', () => {
       const sub = await mk('ux-sub', l1, 1);
       await mk('ux-sub-child', sub);
 
-      await expect(repo.update(sub, { parentId: l4 })).rejects.toBeInstanceOf(
-        CategoryMaxDepthError,
-      );
+      await expect(
+        repo.update(sub, { parentId: l4 }, undefined, await loadedAt(sub)),
+      ).rejects.toBeInstanceOf(CategoryMaxDepthError);
     });
 
     it('rejects a parent change into its own descendant (cycle)', async () => {
       const a = await mk('uc-a', null);
       const a1 = await mk('uc-a1', a);
 
-      await expect(repo.update(a, { parentId: a1 })).rejects.toBeInstanceOf(CategoryCycleError);
+      await expect(
+        repo.update(a, { parentId: a1 }, undefined, await loadedAt(a)),
+      ).rejects.toBeInstanceOf(CategoryCycleError);
     });
 
     it('still records the slug redirect when a rename and a parent change land together', async () => {
@@ -798,6 +820,7 @@ describe('CategoryRepository batch reorder (integration)', () => {
         child,
         { parentId: b, slug: newSlug },
         { oldSlug: before!.slug, newSlug },
+        await loadedAt(child),
       );
 
       expect(reparented).toBe(true);

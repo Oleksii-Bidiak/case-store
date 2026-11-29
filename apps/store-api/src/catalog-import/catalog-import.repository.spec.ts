@@ -115,10 +115,15 @@ describe('CatalogImportRepository — scoped spec writes (TASK-2608)', () => {
     deleteMany: jest.fn((args: unknown) => ({ op: 'deleteMany', args })),
     createMany: jest.fn((args: unknown) => ({ op: 'createMany', args })),
   };
-  const prismaMock = {
+  // The write is an interactive transaction since TASK-2537 (it takes the specs lock
+  // first): the callback runs with this mock as its client.
+  const prismaMock: Record<string, unknown> = {
     productAttributeValue: value,
-    $transaction: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn().mockResolvedValue(1),
   };
+  prismaMock.$transaction = jest.fn((cb: (tx: typeof prismaMock) => Promise<unknown>) =>
+    cb(prismaMock),
+  );
 
   beforeEach(async () => {
     jest.clearAllMocks();

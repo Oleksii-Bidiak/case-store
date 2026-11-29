@@ -5,9 +5,15 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders, screen, waitFor } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { useProductBulkCompat } from "../model/use-product-bulk-compat";
 import type { CompatRow } from "../model/preview";
 import { BulkCompatDialog } from "./bulk-compat-dialog";
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  usePathname: () => "/products",
+}));
 
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
@@ -210,5 +216,43 @@ describe("BulkCompatDialog (TASK-1955)", () => {
       screen.getByRole("button", { name: dict.common.cancel }),
     );
     expect(bodies).toEqual([]);
+  });
+
+  it("closing with picked models asks first; a clean dialog closes at once (TASK-2538)", async () => {
+    stubModels();
+    const c = dict.canon;
+    const onOpenChange = jest.fn();
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        <BulkCompatDialog
+          open
+          onOpenChange={onOpenChange}
+          rows={ROWS}
+          onConfirm={jest.fn()}
+        />
+      </UnsavedChangesProvider>,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: dict.common.cancel }),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    onOpenChange.mockClear();
+
+    await userEvent.click(
+      await screen.findByRole("checkbox", { name: p.seriesAria("iPhone 15") }),
+    );
+    await userEvent.keyboard("{Escape}");
+    expect(await screen.findByText(c.unsavedLeaveTitle)).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: c.unsavedLeaveStay }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(c.unsavedLeaveTitle)).not.toBeInTheDocument(),
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("checkbox", { name: p.seriesAria("iPhone 15") }),
+    ).toBeChecked();
   });
 });

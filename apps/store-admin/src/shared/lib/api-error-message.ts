@@ -106,3 +106,23 @@ export function apiErrorBlockers(error: unknown): PublishBlocker[] | undefined {
 export function apiErrorStatus(error: unknown): number | undefined {
   return (error as { response?: { status?: number } })?.response?.status;
 }
+
+/**
+ * The codes the API answers a stale optimistic-lock write with (TASK-2537):
+ * `STALE_WRITE` for every admin entity, `ORDER_STALE` kept for orders.
+ */
+const STALE_WRITE_CODES: ReadonlySet<string> = new Set([
+  "STALE_WRITE",
+  "ORDER_STALE",
+]);
+
+/**
+ * The save was refused because someone else saved the record first — a 409
+ * with a stale-write code. A 409 with any other code (a taken slug, a
+ * conflicting state) is NOT one: the operator's draft is not behind there.
+ */
+export function isStaleWriteError(error: unknown): boolean {
+  if (apiErrorStatus(error) !== 409) return false;
+  const code = apiErrorCode(error);
+  return code !== undefined && STALE_WRITE_CODES.has(code);
+}

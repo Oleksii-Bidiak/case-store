@@ -29,8 +29,10 @@ import {
 import { dict } from "@/shared/config";
 import { apiErrorMessage, apiErrorStatus } from "@/shared/lib";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
+import { useStaleWriteGuard } from "@/shared/lib/use-stale-write-guard";
 import {
   getGetDeliverySettingsQueryKey,
+  getGetDeliverySettingsQueryOptions,
   useUpdateDeliverySettings,
   type DeliverySettingDto,
 } from "@/entities/delivery";
@@ -176,6 +178,30 @@ export function DeliverySettingsForm({
       ? [t.dirtyAll(allSections)]
       : dirtyKeys.map((section) => SECTION_TITLES[section]);
 
+  // TASK-2537: the save carries the version the operator started editing; a
+  // colleague's save in between is a 409 and the panel in the bar. The form
+  // follows the live row (Rule 2a above), so «Залишити мої зміни» also brings
+  // in the colleague's values for the fields this operator never touched.
+  const stale = useStaleWriteGuard<DeliverySettingsFormValues>({
+    isDirty: dirtyKeys.length > 0,
+    current: settings.updatedAt,
+    fetchFresh: async () => {
+      const response = await queryClient.fetchQuery({
+        ...getGetDeliverySettingsQueryOptions(),
+        staleTime: 0,
+      });
+      const fresh = response.data;
+      return {
+        version: fresh.updatedAt,
+        values: mapSettingsToForm(
+          fresh,
+          warehouseLabels[fresh.senderWarehouseRef ?? ""] ?? "",
+        ),
+      };
+    },
+    resetTo: (fresh) => reset(fresh.values, { keepDirtyValues: false }),
+  });
+
   const focusFirstError = (
     fieldErrors: FieldErrors<DeliverySettingsFormValues>,
   ) => {
@@ -186,7 +212,12 @@ export function DeliverySettingsForm({
   const onSubmit = (submitted: DeliverySettingsFormValues) => {
     if (allOff) return;
     update.mutate(
-      { data: deliverySettingsFormToDto(submitted) },
+      {
+        data: {
+          ...deliverySettingsFormToDto(submitted),
+          expectedUpdatedAt: stale.token,
+        },
+      },
       {
         onSuccess: (response) => {
           const saved = response.data;
@@ -197,12 +228,16 @@ export function DeliverySettingsForm({
           // The new baseline is what the server stored: the bar empties and
           // «Скасувати зміни» returns here, not to the pre-save values.
           reset(mapSettingsToForm(saved, label), { keepDirtyValues: false });
-          void queryClient.invalidateQueries({
-            queryKey: getGetDeliverySettingsQueryKey(),
-          });
+          // The saved row straight into the cache: the lock token must move
+          // before any refetch, or an edit begun in between would be judged
+          // against the version this very save replaced.
+          queryClient.setQueryData(getGetDeliverySettingsQueryKey(), response);
+          stale.rebaseAfterSave(saved.updatedAt);
           toast.success(dict.deliverySettings.toastUpdated);
         },
         onError: (error) => {
+          // A colleague saved first: the panel in the bar, not a toast.
+          if (stale.onSaveError(error)) return;
           // TASK-1984 Rule 6b: a 400 lands under the field it is about — of a
           // card that is on screen; only the remainder becomes the toast.
           if (apiErrorStatus(error) === 400) {
@@ -440,6 +475,8 @@ export function DeliverySettingsForm({
         saveLabel={update.isPending ? dict.common.saving : t.submit}
         isSaving={update.isPending}
         saveDisabled={allOff}
+        guardUnsaved
+        conflict={stale.panel}
       />
     </form>
   );

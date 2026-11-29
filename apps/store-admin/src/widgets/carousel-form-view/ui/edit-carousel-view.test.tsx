@@ -9,11 +9,13 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { PERM } from "@/entities/permission";
+import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
 import { EditCarouselView } from "./edit-carousel-view";
 
 const push = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace: jest.fn() }),
+  usePathname: () => "/carousels/c1/edit",
 }));
 
 beforeEach(() => push.mockReset());
@@ -65,6 +67,9 @@ const ITEMS = [
   },
 ];
 
+const ITEMS_V1 = "1".repeat(64);
+const ITEMS_V2 = "2".repeat(64);
+
 /** Stub the carousel and its items; capture every write. */
 function stubCarousel(source: string, status = "PUBLISHED") {
   const writes: { kind: string; body: unknown }[] = [];
@@ -73,7 +78,10 @@ function stubCarousel(source: string, status = "PUBLISHED") {
       HttpResponse.json({ data: carousel(source, status) }),
     ),
     http.get(`*/api/admin/carousels/${carouselId}/items`, () =>
-      HttpResponse.json({ data: source === "MANUAL" ? ITEMS : [] }),
+      HttpResponse.json({
+        data: source === "MANUAL" ? ITEMS : [],
+        meta: { version: ITEMS_V1 },
+      }),
     ),
     http.put(`*/api/admin/carousels/${carouselId}`, async ({ request }) => {
       writes.push({ kind: "carousel", body: await request.json() });
@@ -83,7 +91,7 @@ function stubCarousel(source: string, status = "PUBLISHED") {
       `*/api/admin/carousels/${carouselId}/items`,
       async ({ request }) => {
         writes.push({ kind: "items", body: await request.json() });
-        return HttpResponse.json({ data: ITEMS });
+        return HttpResponse.json({ data: ITEMS, meta: { version: ITEMS_V2 } });
       },
     ),
   );
@@ -207,10 +215,16 @@ describe("EditCarouselView — the list saves with the one «Зберегти» 
     );
 
     await waitFor(() => expect(writes).toHaveLength(2));
-    expect(writes[0].kind).toBe("carousel");
+    expect(writes[0]).toMatchObject({
+      kind: "carousel",
+      body: { expectedUpdatedAt: "2026-07-01T00:00:00.000Z" },
+    });
     expect(writes[1]).toEqual({
       kind: "items",
-      body: { items: [{ productId: "p2", sortOrder: 0 }] },
+      body: {
+        items: [{ productId: "p2", sortOrder: 0 }],
+        expectedVersion: ITEMS_V1,
+      },
     });
     await waitFor(() => expect(push).toHaveBeenCalledWith("/carousels"));
   });
@@ -284,6 +298,302 @@ describe("EditCarouselView — the list saves with the one «Зберегти» 
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/carousels"));
     expect(writes.map((w) => w.kind)).toEqual(["carousel"]);
+  });
+});
+
+describe("EditCarouselView — a colleague saved first (TASK-2537, TASK-2538)", () => {
+  const k = dict.canon;
+  const LOADED_AT = "2026-07-01T00:00:00.000Z";
+
+  /**
+   * Token-enforcing: a carousel PUT with an old `expectedUpdatedAt`, or an
+   * items PUT with an old `expectedVersion`, is a 409 STALE_WRITE. Each write
+   * moves only its own token.
+   */
+  function enforcingServer(source: string) {
+    let stamp = 1;
+    let listStamp = 1;
+    const state = {
+      carousel: carousel(source),
+      items: source === "MANUAL" ? ITEMS : [],
+      version: String(listStamp).repeat(64),
+    };
+    const puts: {
+      kind: string;
+      body: Record<string, unknown>;
+      status: number;
+    }[] = [];
+    const nextAt = () => `2026-07-0${++stamp}T00:00:00.000Z`;
+    server.use(
+      http.get(`*/api/admin/carousels/${carouselId}`, () =>
+        HttpResponse.json({ data: state.carousel }),
+      ),
+      http.get(`*/api/admin/carousels/${carouselId}/items`, () =>
+        HttpResponse.json({
+          data: state.items,
+          meta: { version: state.version },
+        }),
+      ),
+      http.put(`*/api/admin/carousels/${carouselId}`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        if (body.expectedUpdatedAt !== state.carousel.updatedAt) {
+          puts.push({ kind: "carousel", body, status: 409 });
+          return HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          );
+        }
+        puts.push({ kind: "carousel", body, status: 200 });
+        const { expectedUpdatedAt: _token, ...fields } = body;
+        void _token;
+        state.carousel = {
+          ...state.carousel,
+          ...(fields as object),
+          updatedAt: nextAt(),
+        };
+        return HttpResponse.json({ data: state.carousel });
+      }),
+      http.put(
+        `*/api/admin/carousels/${carouselId}/items`,
+        async ({ request }) => {
+          const body = (await request.json()) as {
+            items: { productId: string }[];
+            expectedVersion: string;
+          };
+          if (body.expectedVersion !== state.version) {
+            puts.push({ kind: "items", body, status: 409 });
+            return HttpResponse.json(
+              { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          puts.push({ kind: "items", body, status: 200 });
+          state.items = body.items.map((item) =>
+            ITEMS.find((row) => row.productId === item.productId)!,
+          );
+          state.version = String(++listStamp).repeat(64);
+          return HttpResponse.json({
+            data: state.items,
+            meta: { version: state.version },
+          });
+        },
+      ),
+    );
+    return {
+      puts,
+      colleagueSavesCarousel: (fields: Partial<typeof state.carousel>) => {
+        state.carousel = { ...state.carousel, ...fields, updatedAt: nextAt() };
+      },
+      colleagueSavesItems: (items: typeof ITEMS) => {
+        state.items = items;
+        state.version = String(++listStamp).repeat(64);
+      },
+    };
+  }
+
+  async function renderGuarded() {
+    renderWithProviders(
+      <UnsavedChangesProvider>
+        {/* A menu link; its own preventDefault keeps jsdom from navigating
+            once the guard lets a clean form go. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/orders" onClick={(event) => event.preventDefault()}>
+          Замовлення
+        </a>
+        <EditCarouselView carouselId={carouselId} />
+      </UnsavedChangesProvider>,
+      { auth: { permissions: [PERM.carouselsWrite] } },
+    );
+    await waitFor(() => expect(titleInput()).toHaveValue("Популярне"));
+  }
+
+  const titleInput = () => screen.getByRole("textbox", { name: f.title });
+  const limitInput = () =>
+    screen.getByRole("spinbutton", { name: f.itemLimit });
+  const saveButton = () =>
+    screen.getByRole("button", { name: dict.common.save });
+  const itemsSection = () => screen.getByRole("region", { name: c.heading });
+  const removeFirst = () =>
+    userEvent.click(
+      screen.getByRole("button", { name: c.removeAria("iPhone 16 Pro 128") }),
+    );
+
+  it("a stale carousel save: the panel in the bar, the typed title kept, «Зберегти» held", async () => {
+    const user = userEvent.setup();
+    const { puts, colleagueSavesCarousel } = enforcingServer("BESTSELLING");
+    await renderGuarded();
+
+    colleagueSavesCarousel({ itemLimit: 8 });
+    await user.type(titleInput(), " 2026");
+    await user.click(saveButton());
+
+    expect(await screen.findByText(k.staleWriteTitle)).toBeInTheDocument();
+    expect(puts).toEqual([
+      expect.objectContaining({
+        status: 409,
+        body: expect.objectContaining({ expectedUpdatedAt: LOADED_AT }),
+      }),
+    ]);
+    expect(titleInput()).toHaveValue("Популярне 2026");
+    expect(saveButton()).toBeDisabled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("«Перечитати» drops the draft and shows the colleague's version", async () => {
+    const user = userEvent.setup();
+    const { colleagueSavesCarousel } = enforcingServer("BESTSELLING");
+    await renderGuarded();
+
+    colleagueSavesCarousel({ itemLimit: 8 });
+    await user.type(titleInput(), " 2026");
+    await user.click(saveButton());
+    await user.click(
+      await screen.findByRole("button", { name: k.staleWriteReload }),
+    );
+
+    await waitFor(() => expect(titleInput()).toHaveValue("Популярне"));
+    expect(limitInput()).toHaveValue(8);
+    expect(screen.queryByText(k.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("«Залишити мої зміни» saves the draft against the fresh version, with the colleague's untouched count", async () => {
+    const user = userEvent.setup();
+    const { puts, colleagueSavesCarousel } = enforcingServer("BESTSELLING");
+    await renderGuarded();
+
+    colleagueSavesCarousel({ itemLimit: 8 });
+    await user.type(titleInput(), " 2026");
+    await user.click(saveButton());
+    await user.click(
+      await screen.findByRole("button", { name: k.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(k.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    expect(titleInput()).toHaveValue("Популярне 2026");
+    await waitFor(() => expect(limitInput()).toHaveValue(8));
+
+    await user.click(saveButton());
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/carousels"));
+    expect(puts[1]).toMatchObject({
+      status: 200,
+      body: { title: "Популярне 2026", itemLimit: 8 },
+    });
+    expect(puts[1].body.expectedUpdatedAt).not.toBe(LOADED_AT);
+  });
+
+  it("a stale list: the panel only in the list's section, the carousel saved, the page stays", async () => {
+    const user = userEvent.setup();
+    const { puts, colleagueSavesItems } = enforcingServer("MANUAL");
+    await renderGuarded();
+    await screen.findByText("iPhone 16 Pro 128");
+
+    colleagueSavesItems([ITEMS[1], ITEMS[0]]);
+    await user.type(titleInput(), " 2026");
+    await removeFirst();
+    await user.click(saveButton());
+
+    const title = await screen.findByText(k.staleWriteTitle);
+    expect(itemsSection()).toContainElement(title);
+    expect(screen.getAllByText(k.staleWriteTitle)).toHaveLength(1);
+    expect(puts.map((put) => [put.kind, put.status])).toEqual([
+      ["carousel", 200],
+      ["items", 409],
+    ]);
+    expect(push).not.toHaveBeenCalled();
+    // The carousel's own fields saved: the bar's «Зберегти» is not held.
+    expect(saveButton()).not.toBeDisabled();
+
+    // «Залишити мої зміни» keeps the operator's whole list; the next save
+    // overwrites with the fresh version and passes.
+    await user.click(
+      screen.getByRole("button", { name: k.staleWriteKeepMine }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(k.staleWriteTitle)).not.toBeInTheDocument(),
+    );
+    await user.click(saveButton());
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/carousels"));
+    expect(puts.slice(2).map((put) => [put.kind, put.status])).toEqual([
+      ["carousel", 200],
+      ["items", 200],
+    ]);
+    expect(puts[3].body.items).toEqual([{ productId: "p2", sortOrder: 0 }]);
+  });
+
+  it("saves the fields AND the list from one load — both pass, and so does the next save (no self-409)", async () => {
+    const user = userEvent.setup();
+    const { puts } = enforcingServer("MANUAL");
+    await renderGuarded();
+    await screen.findByText("iPhone 16 Pro 128");
+
+    await user.type(titleInput(), " 2026");
+    await removeFirst();
+    await user.click(saveButton());
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+    expect(puts.map((put) => [put.kind, put.status])).toEqual([
+      ["carousel", 200],
+      ["items", 200],
+    ]);
+
+    // The page stays mounted here (the router is a mock): a second edit of
+    // both must carry the tokens the first save produced.
+    await waitFor(() => expect(titleInput()).toHaveValue("Популярне 2026"));
+    await user.type(titleInput(), "!");
+    await user.click(
+      screen.getByRole("button", { name: c.removeAria("iPhone 16 Pro 256") }),
+    );
+    await user.click(saveButton());
+
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
+    expect(puts.map((put) => [put.kind, put.status])).toEqual([
+      ["carousel", 200],
+      ["items", 200],
+      ["carousel", 200],
+      ["items", 200],
+    ]);
+    expect(screen.queryByText(k.staleWriteTitle)).not.toBeInTheDocument();
+  });
+
+  it("asks before the menu drops a draft — the fields or the list — and lets a clean or just-saved page go", async () => {
+    const user = userEvent.setup();
+    enforcingServer("MANUAL");
+    await renderGuarded();
+    await screen.findByText("iPhone 16 Pro 128");
+
+    // Clean: the link goes through unasked.
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(screen.queryByText(k.unsavedLeaveTitle)).not.toBeInTheDocument();
+
+    // A field edit asks.
+    await user.type(titleInput(), " 2026");
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(await screen.findByText(k.unsavedLeaveTitle)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: k.unsavedLeaveStay }));
+    await waitFor(() =>
+      expect(screen.queryByText(k.unsavedLeaveTitle)).not.toBeInTheDocument(),
+    );
+
+    // Discarded, then a list-only edit asks too.
+    await user.click(
+      screen.getByRole("button", { name: dict.canon.discardChanges }),
+    );
+    await waitFor(() => expect(titleInput()).toHaveValue("Популярне"));
+    await removeFirst();
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(await screen.findByText(k.unsavedLeaveTitle)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: k.unsavedLeaveStay }));
+    await waitFor(() =>
+      expect(screen.queryByText(k.unsavedLeaveTitle)).not.toBeInTheDocument(),
+    );
+
+    // Saved: clean again, the link goes unasked.
+    await user.click(saveButton());
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/carousels"));
+    await user.click(screen.getByRole("link", { name: "Замовлення" }));
+    expect(screen.queryByText(k.unsavedLeaveTitle)).not.toBeInTheDocument();
   });
 });
 

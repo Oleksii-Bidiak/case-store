@@ -14,6 +14,7 @@ import {
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 import { trimString } from '../../common/utils';
 import { IsKeywordsField, IsOgImageField } from '../../common/validators';
 import { MAX_DESCRIPTION_LENGTH } from '../product.constants';
@@ -245,4 +246,13 @@ export class UpdateProductDto {
 
   @IsOgImageField()
   ogImage?: string | null;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the form loaded.
+   * Of two tabs saving one product, the later save is refused (409 STALE_WRITE)
+   * instead of silently undoing the first. A sale moves it too (`stock` is on this
+   * form). The specs and compat sections carry their own tokens and do not move it.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

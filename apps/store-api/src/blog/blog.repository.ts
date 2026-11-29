@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   Author,
   BlogCategory,
@@ -7,6 +7,7 @@ import {
   PublishStatus,
   SlugRedirectEntity,
 } from '@prisma/client';
+import { guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { SlugRedirectRepository } from '../slug-redirect';
 import { ReorderTx, acquireAdvisoryLocks, lockKey, reorderBucket } from '../common/reorder';
@@ -21,6 +22,17 @@ const LOCK_RESOURCE = 'blog-categories';
 
 /** Blog categories are ONE global list — a single, null-keyed bucket. */
 const BUCKET_LOCK_KEY = lockKey(LOCK_RESOURCE, null);
+
+/**
+ * The category list's order everywhere — public, admin and the reorder snapshot (TASK-2606:
+ * `expectedIds` is compared against the snapshot IN ORDER, so they must agree exactly).
+ * `id` breaks a full tie.
+ */
+const CATEGORY_ORDER: Prisma.BlogCategoryOrderByWithRelationInput[] = [
+  { sortOrder: 'asc' },
+  { name: 'asc' },
+  { id: 'asc' },
+];
 
 /**
  * Listing clause for the PUBLIC post list (TASK-436) — the mirror of
@@ -454,39 +466,48 @@ export class BlogRepository {
   }
 
   /**
-   * Update a post's provided fields.
-   *
-   * A transaction is opened only when the write has more than one statement:
-   *  - `slugRename` present (a publicly-visible post's slug is changing — gated
-   *    by the service, plan 147 §Design Decision 3): the slug-redirect
-   *    chain-collapse write commits with the update;
-   *  - `authorName` present: the post is re-linked to that name's Author row
-   *    (TASK-554), so the byline and the bio card never name different people.
-   * Otherwise it is the pre-TASK-285 single-statement update (no transaction on
-   * the hot path).
+   * Write a post's publish state — `publish` / `unpublish`, which carry no form and so
+   * no version. One statement. The admin EDIT (slug renames, author re-links, every
+   * form field) goes through the guarded {@link edit} instead (TASK-2537).
    */
-  update(
+  setPublishState(
+    id: string,
+    data: Pick<UpdateBlogPostInput, 'status' | 'publishedAt' | 'scheduledAt'>,
+  ): Promise<BlogPostWithCategory> {
+    return this.prisma.blogPost.update({
+      where: { id },
+      data,
+      include: POST_INCLUDE,
+    });
+  }
+
+  /**
+   * The admin edit of a post (TASK-2537): {@link update}'s write, only if the post still
+   * carries `expectedUpdatedAt` — the `updatedAt` the post form loaded. The row write
+   * goes through {@link guardedUpdate}; the author re-link and the slug-redirect write
+   * share its transaction, so a stale save is refused with 409 STALE_WRITE and NOTHING
+   * is kept — no redirect, no new Author row (404 for a post gone meanwhile). The echo is
+   * re-read in the same transaction: it carries the version THIS write produced.
+   *
+   * `slugRename` is present when a publicly-visible post's slug is changing (gated by
+   * the service, plan 147 §Design Decision 3): the slug-redirect chain-collapse write
+   * commits with the update. `authorName` re-links the post to that name's Author row
+   * (TASK-554), so the byline and the bio card never name different people.
+   * `publish` / `unpublish` use {@link setPublishState}: they carry no form.
+   */
+  edit(
     id: string,
     data: UpdateBlogPostInput,
+    expectedUpdatedAt: string,
     slugRename?: SlugRenameInput,
   ): Promise<BlogPostWithCategory> {
-    if (!slugRename && data.authorName === undefined) {
-      return this.prisma.blogPost.update({
-        where: { id },
-        data,
-        include: POST_INCLUDE,
-      });
-    }
-
     return this.prisma.$transaction(async (tx) => {
-      const write: Prisma.BlogPostUncheckedUpdateInput =
+      const write: Prisma.BlogPostUncheckedUpdateManyInput =
         data.authorName === undefined
           ? data
           : { ...data, authorId: await this.linkAuthor(tx, data.authorName) };
-      const updated = await tx.blogPost.update({
-        where: { id },
-        data: write,
-        include: POST_INCLUDE,
+      await guardedUpdate(tx.blogPost, { id, expectedUpdatedAt }, write, {
+        notFound: () => new NotFoundException('Blog post not found'),
       });
       if (slugRename) {
         await this.slugRedirectRepository.recordRename(
@@ -496,7 +517,7 @@ export class BlogRepository {
           slugRename.newSlug,
         );
       }
-      return updated;
+      return tx.blogPost.findUniqueOrThrow({ where: { id }, include: POST_INCLUDE });
     });
   }
 
@@ -517,9 +538,7 @@ export class BlogRepository {
    * un-searchable; the admin list has its own method below.
    */
   findAllCategories(client: PrismaService | ReorderTx = this.prisma): Promise<BlogCategory[]> {
-    return client.blogCategory.findMany({
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    });
+    return client.blogCategory.findMany({ orderBy: CATEGORY_ORDER });
   }
 
   /**
@@ -536,10 +555,7 @@ export class BlogRepository {
     const where: Prisma.BlogCategoryWhereInput = {
       ...(params.search && { name: { contains: params.search, mode: 'insensitive' } }),
     };
-    const orderBy: Prisma.BlogCategoryOrderByWithRelationInput[] = [
-      { sortOrder: 'asc' },
-      { name: 'asc' },
-    ];
+    const orderBy = CATEGORY_ORDER;
 
     if (params.page === undefined && params.limit === undefined) {
       const categories = await this.prisma.blogCategory.findMany({ where, orderBy });
@@ -564,13 +580,22 @@ export class BlogRepository {
    *
    * Throws the domain errors of `common/reorder/reorder.errors.ts`; the service maps them.
    */
-  reorderCategories(orderedIds: readonly string[]): Promise<BlogCategory[]> {
+  reorderCategories(
+    orderedIds: readonly string[],
+    expectedIds: readonly string[],
+  ): Promise<BlogCategory[]> {
     return reorderBucket<BlogCategory[]>(this.prisma, {
       resource: LOCK_RESOURCE,
       bucket: null,
       orderedIds,
-      snapshot: (tx) => tx.blogCategory.findMany({ select: { id: true } }),
-      delegate: (tx) => tx.blogCategory,
+      // TASK-2606: the order the tab loaded, compared against the snapshot read in it.
+      expectedIds,
+      snapshot: (tx) =>
+        tx.blogCategory.findMany({
+          select: { id: true, sortOrder: true },
+          orderBy: CATEGORY_ORDER,
+        }),
+      table: 'blogCategory',
       result: (tx) => this.findAllCategories(tx),
     });
   }
@@ -610,8 +635,22 @@ export class BlogRepository {
     });
   }
 
-  updateCategory(id: string, data: UpdateBlogCategoryInput): Promise<BlogCategory> {
-    return this.prisma.blogCategory.update({ where: { id }, data });
+  /**
+   * TASK-2537: only if the category still carries `expectedUpdatedAt`, the `updatedAt`
+   * its row loaded — {@link guardedUpdate}, 409 STALE_WRITE otherwise (404 for one gone
+   * meanwhile). The echo is re-read in the same transaction.
+   */
+  updateCategory(
+    id: string,
+    data: UpdateBlogCategoryInput,
+    expectedUpdatedAt: string,
+  ): Promise<BlogCategory> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.blogCategory, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Blog category not found'),
+      });
+      return tx.blogCategory.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   deleteCategory(id: string): Promise<BlogCategory> {

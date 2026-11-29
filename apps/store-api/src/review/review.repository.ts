@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, Review, ReviewHiddenReason, ReviewReply, ReviewTextStatus } from '@prisma/client';
+import { assertCollectionVersion } from '../common/concurrency';
 import { PrismaService } from '../prisma';
+import { REVIEW_REPLY_LOCK_RESOURCE, reviewReplyItems } from './review-reply-version';
 import {
   AUTHOR_NOT_HIDDEN,
   COUNTS_TOWARD_RATING,
@@ -658,12 +660,38 @@ export class ReviewRepository {
    * The `update` arm carries `authorUserId` deliberately: after an edit, the
    * person answerable for the words on screen is whoever wrote THOSE words, not
    * whoever answered first.
+   *
+   * TASK-2537: only if the reply is still the one the operator saw — `expectedVersion`
+   * (`reviewReplyVersionOf`, `[]` for "no reply yet") is compared under the
+   * `review-reply` advisory lock; a reply that moved on (a colleague answered or
+   * corrected it) is refused with 409 STALE_WRITE and nothing is written. The upsert
+   * runs under the same lock, so two first answers cannot both pass. Returns the reply
+   * as stored, from the same transaction.
    */
-  upsertReply(reviewId: string, authorUserId: string, body: string): Promise<ReviewReply> {
-    return this.prisma.reviewReply.upsert({
-      where: { reviewId },
-      create: { reviewId, authorUserId, body },
-      update: { authorUserId, body },
+  upsertReply(
+    reviewId: string,
+    authorUserId: string,
+    body: string,
+    expectedVersion: string,
+  ): Promise<ReviewReply> {
+    return this.prisma.$transaction(async (tx) => {
+      await assertCollectionVersion(
+        tx,
+        [REVIEW_REPLY_LOCK_RESOURCE, reviewId],
+        async (client) =>
+          reviewReplyItems(
+            await client.reviewReply.findUnique({
+              where: { reviewId },
+              select: { body: true },
+            }),
+          ),
+        expectedVersion,
+      );
+      return tx.reviewReply.upsert({
+        where: { reviewId },
+        create: { reviewId, authorUserId, body },
+        update: { authorUserId, body },
+      });
     });
   }
 

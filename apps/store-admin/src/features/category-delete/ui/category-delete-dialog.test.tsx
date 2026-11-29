@@ -1585,6 +1585,78 @@ describe("CategoryDeleteDialog — the branch the operator saw (TASK-2551)", () 
       { moveToId: AUDIO, expectedBranchVersion: V2 },
     ]);
   });
+
+  it("a carousel pointed into the branch meanwhile: refused as stale, the re-read names it (TASK-2612)", async () => {
+    const user = userEvent.setup();
+    let refusals = 0;
+    stub({
+      respond: () => {
+        if (refusals > 0)
+          return deleted({ targetId: AUDIO, movedProducts: 15 });
+        refusals += 1;
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            error: "CATEGORY_TREE_STALE",
+            message: "stale",
+          },
+          { status: 409 },
+        );
+      },
+    });
+    // In another tab a colleague pointed a second carousel at the branch:
+    // the products did not change, only the carousels — and the fingerprint.
+    server.use(
+      http.get("*/api/admin/categories/:id", () => {
+        detailGets += 1;
+        return HttpResponse.json(
+          detail(
+            HEAD,
+            detailGets === 1
+              ? { ...HEAD_IMPACT, branchVersion: V1 }
+              : {
+                  ...HEAD_IMPACT,
+                  carouselCount: 2,
+                  carousels: [
+                    { id: "c-1", name: "Навушники тижня" },
+                    { id: "c-2", name: "Хіти" },
+                  ],
+                  branchVersion: V2,
+                },
+          ),
+        );
+      }),
+    );
+    const { onDeleted } = renderDialog();
+    await ready();
+    await pickTarget(user, "Аудіоаксесуари");
+    expect(screen.getByText("1 карусель головної")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Видалити й перенести 15 товарів" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      d.errorTreeStale,
+    );
+    // The re-read landed: both carousels are named before the next confirm.
+    expect(await screen.findByText("2 каруселі головної")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "«Навушники тижня» і «Хіти» перемкнуться на «Аудіоаксесуари»",
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(onDeleted).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole("button", { name: "Видалити й перенести 15 товарів" }),
+    );
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(bodies).toEqual([
+      { moveToId: AUDIO, expectedBranchVersion: V1 },
+      { moveToId: AUDIO, expectedBranchVersion: V2 },
+    ]);
+  });
 });
 
 describe("CategoryDeleteDialog — refusals keep the choice (ДН-2.8)", () => {

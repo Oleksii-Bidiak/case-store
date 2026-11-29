@@ -167,7 +167,10 @@ export class AttributeDefinitionController {
   })
   @ApiParam({ name: 'categoryId', description: 'Category UUID' })
   @ApiResponse({ status: 200, type: AttributeDefinitionListResponse })
-  @ApiResponse({ status: 400, description: 'Validation error or REORDER_DUPLICATE_ID' })
+  @ApiResponse({
+    status: 400,
+    description: 'Validation error (e.g. no `expectedIds`) or REORDER_DUPLICATE_ID',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   @ApiResponse({
     status: 404,
@@ -175,7 +178,8 @@ export class AttributeDefinitionController {
   })
   @ApiResponse({
     status: 409,
-    description: 'REORDER_STALE — another admin added a template to this category first',
+    description:
+      'REORDER_STALE — the list changed since this tab loaded it (`expectedIds` no longer matches: another tab reordered, added or removed an item); nothing is written — reload and retry',
   })
   async reorder(
     @Param('categoryId') categoryId: string,
@@ -192,15 +196,26 @@ export class AttributeDefinitionController {
   })
   @ApiParam({ name: 'id', description: 'Definition UUID' })
   @ApiResponse({ status: 200, type: AttributeDefinitionResponse })
-  @ApiResponse({ status: 400, description: 'Invalid input' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid input, including a missing or malformed expectedUpdatedAt (TASK-2537)',
+  })
   @ApiResponse({ status: 404, description: 'Characteristic not found' })
-  @ApiResponse({ status: 409, description: 'Duplicate key for this category' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the template’s `updatedAt`: a ' +
+      'colleague saved or reordered it, or a product spec save or an import added an option, ' +
+      'since the row loaded; nothing was written, reload and retry (TASK-2537). Also a plain ' +
+      '409 for a duplicate key in this category',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateAttributeDefinitionDto,
   ): Promise<AttributeDefinitionResponse> {
-    return { data: await this.service.update(id, dto) };
+    const { expectedUpdatedAt, ...input } = dto;
+    return { data: await this.service.update(id, input, expectedUpdatedAt) };
   }
 
   /** DELETE /api/attribute-definitions/:id — delete a template. */

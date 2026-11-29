@@ -4,13 +4,16 @@ import { imageUploadErrorMessage } from "@/shared/lib/image-upload-error";
 
 /**
  * Map a failed «choose from the media library» (TASK-2041) onto copy. 400 is
- * the API's "this asset cannot be the logo" (a GIF); anything else — a 404 for
- * an asset deleted meanwhile included — is a generic retry.
+ * the API's "this asset cannot be the logo" (a GIF); 404 is an asset deleted
+ * meanwhile — in another tab, while the picker was open (TASK-2517: the delete
+ * and the pick are serialised, so the logo never points at a gone file);
+ * anything else is a generic retry.
  */
 export function logoPickErrorMessage(error: unknown): string {
-  return apiErrorStatus(error) === 400
-    ? dict.storeLogo.errorLibraryRejected
-    : dict.storeLogo.errorPickFailed;
+  const status = apiErrorStatus(error);
+  if (status === 400) return dict.storeLogo.errorLibraryRejected;
+  if (status === 404) return dict.storeLogo.errorPickGone;
+  return dict.storeLogo.errorPickFailed;
 }
 
 /**

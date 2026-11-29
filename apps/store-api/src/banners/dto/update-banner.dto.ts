@@ -4,6 +4,7 @@ import { Transform } from 'class-transformer';
 import { BannerPlacement } from '@prisma/client';
 import { PublishFieldsDto } from '../../publishing';
 import { PublicationWindowConstraint } from './publication-window.constraint';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /** Trim leading/trailing whitespace from string inputs (leave non-strings as-is). */
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -105,4 +106,12 @@ export class UpdateBannerDto extends PublishFieldsDto {
 
   // TASK-295: no `sortOrder` — a new row is appended by the repository (max + 1) and the
   // order is edited only through the reorder endpoint, never through this form.
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the banner form loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

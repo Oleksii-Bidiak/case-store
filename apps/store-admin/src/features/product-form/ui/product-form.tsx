@@ -24,6 +24,10 @@ import { useAuth } from "@/entities/session";
 import { slugify } from "@/shared/lib";
 import type { FormSubmitController } from "@/shared/lib/form-submit-controller";
 import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
+import {
   resolveSeoPreviewTitle,
   resolveSeoPreviewDescription,
   resolveEffectiveTitleTemplate,
@@ -176,6 +180,25 @@ export interface ProductFormSubmitContext {
    * set. Pass it to `placeProductSaveError`.
    */
   setError: UseFormSetError<ProductFormInput>;
+  /**
+   * TASK-2537 — the product's `updatedAt` this form started editing from:
+   * send it as `expectedUpdatedAt` with the product's own write. The specs
+   * and compatibility sections carry tokens of their own.
+   */
+  expectedUpdatedAt: string;
+  /**
+   * Call FIRST when the product's own write fails: `true` — it was a stale
+   * 409 and the panel in the bar now handles it (no toast, no field error).
+   */
+  onSaveError: (error: unknown) => boolean;
+}
+
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface ProductFormLock {
+  /** The product's `updatedAt` as loaded. */
+  current: string;
+  /** The product past the cache, mapped to form values. */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<ProductFormInput>>>;
 }
 
 export interface ProductFormSubmitResult {
@@ -196,6 +219,11 @@ interface ProductFormProps {
    */
   id?: string;
   defaultValues?: Partial<ProductFormInput>;
+  /**
+   * Edit mode (TASK-2537): a colleague's save of the product's fields in
+   * between is a 409 and the panel in the bar. Create mode has none.
+   */
+  lock?: ProductFormLock;
   /**
    * The page's save. May be async and report whether the product fields were
    * written, so the form can mark itself pristine (wave 198: the one
@@ -266,6 +294,10 @@ const EMPTY_VALUES: ProductFormInput = {
 
 const SEO_FIELDS = ["metaTitle", "metaDescription", "keywords", "ogImage"];
 
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new product has no saved version"));
+
 function discountPercent(price: string, compare: string): number | null {
   const p = Number(price);
   const c = Number(compare);
@@ -294,6 +326,7 @@ function discountPercent(price: string, compare: string): number | null {
 export function ProductForm({
   id,
   defaultValues,
+  lock,
   onSubmit,
   isPending,
   submitLabel,
@@ -462,6 +495,20 @@ export function ProductForm({
     .filter((section) => dirtyIds.has(section))
     .map((section) => SECTION_LABEL[section]);
 
+  // TASK-2537: the token is the `updatedAt` the operator started editing the
+  // product's FIELDS from — judged by the fields alone (`mainDirty`), so an
+  // edit in the specs or compatibility (their own tokens) never holds it.
+  const stale = useStaleWriteGuard<Partial<ProductFormInput>>({
+    isDirty: mainDirty,
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset(
+        { ...EMPTY_VALUES, ...fresh.values },
+        { keepDirtyValues: false, keepFieldsRef: true },
+      ),
+  });
+
   /* ── SEO block: folded in edit mode, opened by its own errors ─────────── */
 
   const [seoOpen, setSeoOpen] = React.useState(!defaultValues);
@@ -501,6 +548,8 @@ export function ProductForm({
       mainDirty,
       mainSections,
       setError: setServerError,
+      expectedUpdatedAt: stale.token,
+      onSaveError: stale.onSaveError,
     });
     if (result?.mainSaved) {
       // Pristine at what was just written; the refetch then lands on equal
@@ -1053,6 +1102,10 @@ export function ProductForm({
         }}
         saveLabel={isPending ? dict.common.saving : submitLabel}
         isSaving={isPending}
+        // TASK-2538: the bar's list already names the specs / compatibility
+        // edits (`externalDirty`), so leaving with any of them unsaved asks.
+        guardUnsaved
+        conflict={stale.panel}
       />
 
       <AlertDialog open={slugDialogOpen} onOpenChange={setSlugDialogOpen}>

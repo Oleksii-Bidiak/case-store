@@ -127,8 +127,15 @@ export class PermissionTemplateService {
    * Changes nobody's access — see the class docblock. That is what makes this
    * operation ordinary enough to need no level check of its own beyond the
    * `staff:write` the route already requires.
+   *
+   * @param expectedUpdatedAt the template's `updatedAt` as the editor loaded it
+   * @throws StaleWriteException (409 STALE_WRITE) when a colleague saved it first (TASK-2537)
    */
-  async update(id: string, input: UpdateTemplateInput): Promise<PermissionTemplateRecord> {
+  async update(
+    id: string,
+    input: UpdateTemplateInput,
+    expectedUpdatedAt: string,
+  ): Promise<PermissionTemplateRecord> {
     await this.requireTemplate(id);
 
     const permissions =
@@ -138,11 +145,15 @@ export class PermissionTemplateService {
       await this.assertNameFree(input.name, id);
     }
 
-    return this.repository.update(id, {
-      ...(input.name === undefined ? {} : { name: input.name }),
-      ...(input.description === undefined ? {} : { description: input.description }),
-      ...(permissions === undefined ? {} : { permissions }),
-    });
+    return this.repository.update(
+      id,
+      {
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.description === undefined ? {} : { description: input.description }),
+        ...(permissions === undefined ? {} : { permissions }),
+      },
+      new Date(expectedUpdatedAt),
+    );
   }
 
   /** Delete a template. Nobody's access depends on it. @throws NotFoundException */
@@ -168,15 +179,23 @@ export class PermissionTemplateService {
    *
    * @throws NotFoundException when the template or the target does not exist
    * @throws ForbiddenException when the target is at or above the caller's level
+   * @throws StaleWriteException (409 STALE_WRITE) when the target's grants are no longer
+   *   at `expectedVersion` — the person-level write's version and lock (TASK-2537)
    */
   async apply(
     templateId: string,
     userId: string,
     actor: PermissionActor,
+    expectedVersion: string,
   ): Promise<AppliedTemplate> {
     const template = await this.requireTemplate(templateId);
 
-    const change = await this.staffService.setPermissions(userId, template.permissions, actor);
+    const change = await this.staffService.setPermissions(
+      userId,
+      template.permissions,
+      actor,
+      expectedVersion,
+    );
 
     return {
       template,

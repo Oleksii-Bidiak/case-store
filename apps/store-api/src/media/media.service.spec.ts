@@ -8,6 +8,12 @@ import { MediaRepository } from './media.repository';
 import { MediaUsageRepository } from './media-usage.repository';
 import { MEDIA_USAGE_KINDS, MediaUsage, MediaUsageKind } from './media-usage.types';
 
+/** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
+/** The transaction the asset lock hands its body (TASK-2517). */
+const TX = { tx: 'asset-lock' };
+
 const ASSET_ID = 'asset-1';
 const ASSET_URL = 'http://localhost:3001/uploads/media/asset-1.webp';
 
@@ -69,6 +75,7 @@ describe('MediaService', () => {
     create: jest.Mock;
     update: jest.Mock;
     delete: jest.Mock;
+    withAssetLock: jest.Mock;
   };
   let usage: { findUsage: jest.Mock; findUsageForUrl: jest.Mock };
   let uploads: { store: jest.Mock; removeByUrl: jest.Mock };
@@ -83,6 +90,8 @@ describe('MediaService', () => {
       create: jest.fn().mockResolvedValue(makeAsset()),
       update: jest.fn().mockResolvedValue(makeAsset()),
       delete: jest.fn().mockResolvedValue(undefined),
+      // TASK-2517: runs the body in "the transaction" under the asset's lock.
+      withAssetLock: jest.fn((_id: string, body: (tx: unknown) => unknown) => body(TX)),
     };
     usage = {
       findUsage: jest.fn().mockResolvedValue(new Map()),
@@ -386,30 +395,31 @@ describe('MediaService', () => {
 
   describe('update', () => {
     it('writes alt and tags', async () => {
-      await service.update(ASSET_ID, { alt: 'Новий опис', tags: ['банер'] });
+      await service.update(ASSET_ID, { alt: 'Новий опис', tags: ['банер'] }, LOADED_AT);
 
-      expect(repository.update).toHaveBeenCalledWith(ASSET_ID, {
-        alt: 'Новий опис',
-        tags: ['банер'],
-      });
+      expect(repository.update).toHaveBeenCalledWith(
+        ASSET_ID,
+        { alt: 'Новий опис', tags: ['банер'] },
+        LOADED_AT,
+      );
     });
 
     it('turns a cleared alt field into null, not into the empty string', async () => {
       // `alt=""` is a real, DIFFERENT statement in HTML — "decorative, skip me" —
       // and the admin input sends it whenever the operator clears the box.
-      await service.update(ASSET_ID, { alt: '   ' });
+      await service.update(ASSET_ID, { alt: '   ' }, LOADED_AT);
 
-      expect(repository.update).toHaveBeenCalledWith(ASSET_ID, { alt: null });
+      expect(repository.update).toHaveBeenCalledWith(ASSET_ID, { alt: null }, LOADED_AT);
     });
 
     it('leaves a field alone when the patch does not mention it', async () => {
-      await service.update(ASSET_ID, { tags: ['банер'] });
+      await service.update(ASSET_ID, { tags: ['банер'] }, LOADED_AT);
 
-      expect(repository.update).toHaveBeenCalledWith(ASSET_ID, { tags: ['банер'] });
+      expect(repository.update).toHaveBeenCalledWith(ASSET_ID, { tags: ['банер'] }, LOADED_AT);
     });
 
     it('does not write at all for an empty patch', async () => {
-      await service.update(ASSET_ID, {});
+      await service.update(ASSET_ID, {}, LOADED_AT);
 
       expect(repository.update).not.toHaveBeenCalled();
     });
@@ -417,7 +427,9 @@ describe('MediaService', () => {
     it('404s for an id that is not in the library', async () => {
       repository.findById.mockResolvedValue(null);
 
-      await expect(service.update('nope', { alt: 'x' })).rejects.toThrow(NotFoundException);
+      await expect(service.update('nope', { alt: 'x' }, LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 
@@ -447,6 +459,45 @@ describe('MediaService', () => {
 
       await expect(service.delete('nope')).rejects.toThrow(NotFoundException);
       expect(uploads.removeByUrl).not.toHaveBeenCalled();
+    });
+
+    // TASK-2517: the logo pick takes the same lock — see media-logo-race.int-spec.
+    it('reads, checks usage and deletes the row inside the asset lock; the file goes after it', async () => {
+      const order: string[] = [];
+      repository.withAssetLock.mockImplementation(
+        async (_id: string, body: (tx: unknown) => Promise<unknown>) => {
+          order.push('lock');
+          const result = await body(TX);
+          order.push('commit');
+          return result;
+        },
+      );
+      uploads.removeByUrl.mockImplementation(() => {
+        order.push('file');
+        return Promise.resolve();
+      });
+
+      await service.delete(ASSET_ID);
+
+      expect(repository.withAssetLock).toHaveBeenCalledWith(ASSET_ID, expect.any(Function));
+      expect(repository.findById).toHaveBeenCalledWith(ASSET_ID, TX);
+      expect(usage.findUsageForUrl).toHaveBeenCalledWith(ASSET_URL, TX);
+      expect(repository.delete).toHaveBeenCalledWith(ASSET_ID, TX);
+      expect(order).toEqual(['lock', 'commit', 'file']);
+    });
+
+    it('refuses an asset in use with the stable code MEDIA_IN_USE', async () => {
+      usage.findUsageForUrl.mockResolvedValue([
+        { kind: MEDIA_USAGE_KINDS.SEO_STORE_LOGO, entityId: 'seo', label: 'Логотип' },
+      ]);
+
+      const caught = await service.delete(ASSET_ID).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(ConflictException);
+      expect((caught as ConflictException).getResponse()).toMatchObject({
+        error: 'MEDIA_IN_USE',
+        message: expect.stringContaining('still used in 1 place(s)'),
+      });
     });
 
     /**

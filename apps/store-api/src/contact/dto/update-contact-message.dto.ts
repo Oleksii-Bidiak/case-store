@@ -2,6 +2,7 @@ import { IsString, IsOptional, IsEnum, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 import { ContactMessageStatus } from '@prisma/client';
+import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
  * Trim a string value; leave non-strings untouched. `null` clears the note.
@@ -39,4 +40,12 @@ export class UpdateContactMessageDto {
   @IsString()
   @MaxLength(2000, { message: 'Admin note must be at most 2000 characters' })
   adminNote?: string | null;
+
+  /**
+   * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the message panel (or the inbox row's status menu) loaded.
+   * Of two tabs saving one record, the later save is refused (409 STALE_WRITE) instead
+   * of silently undoing the first.
+   */
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
 }

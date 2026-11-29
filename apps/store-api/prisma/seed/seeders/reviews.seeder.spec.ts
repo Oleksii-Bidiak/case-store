@@ -85,7 +85,9 @@ describe('seedReviews — the seeded reviewers are confirmed accounts (TASK-588)
       update: reviewUpdate,
       updateMany: reviewUpdateMany,
     },
-    reviewReply: { upsert: replyUpsert },
+    // TASK-2537: the guarded reply reads the current one under an advisory lock first.
+    reviewReply: { upsert: replyUpsert, findUnique: jest.fn().mockResolvedValue(null) },
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: (fn: (tx: unknown) => unknown) => fn(prisma),
   };
 
@@ -214,7 +216,9 @@ describe('seedReviews — moderation and abuse states (TASK-2569)', () => {
       update: jest.fn().mockResolvedValue({}),
       updateMany: reviewUpdateMany,
     },
-    reviewReply: { upsert: replyUpsert },
+    // TASK-2537: the guarded reply reads the current one under an advisory lock first.
+    reviewReply: { upsert: replyUpsert, findUnique: jest.fn().mockResolvedValue(null) },
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: (fn: (tx: unknown) => unknown) => fn(prisma),
   };
   const started = Date.now();

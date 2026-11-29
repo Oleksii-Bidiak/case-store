@@ -6,6 +6,10 @@ import { AdminCarouselController } from './admin-carousels.controller';
 import { CarouselService } from './carousels.service';
 import { CarouselEntity, CarouselItemEntity, PublicCarouselEntity } from './entities';
 
+/** TASK-2537: the form echoes the `updatedAt` it loaded; the items echo the list version. */
+const LOADED_AT = '2026-01-01T00:00:00.000Z';
+const VERSION = 'a'.repeat(64);
+
 const entity = Object.assign(new CarouselEntity(), {
   id: 'carousel-uuid-1',
   title: 'Хіти продажів',
@@ -118,10 +122,17 @@ describe('Carousel controllers', () => {
     it('update delegates to the service and wraps the result', async () => {
       serviceMock.update.mockResolvedValue(entity);
 
-      const result = await adminController.update('carousel-uuid-1', { title: 'Renamed' });
+      const result = await adminController.update('carousel-uuid-1', {
+        title: 'Renamed',
+        expectedUpdatedAt: LOADED_AT,
+      });
 
       expect(result).toEqual({ data: entity });
-      expect(serviceMock.update).toHaveBeenCalledWith('carousel-uuid-1', { title: 'Renamed' });
+      expect(serviceMock.update).toHaveBeenCalledWith(
+        'carousel-uuid-1',
+        { title: 'Renamed' },
+        LOADED_AT,
+      );
     });
 
     it('publish delegates to the service', async () => {
@@ -150,23 +161,26 @@ describe('Carousel controllers', () => {
       expect(serviceMock.delete).toHaveBeenCalledWith('carousel-uuid-1');
     });
 
-    it('getItems wraps the item list in a data envelope', async () => {
-      serviceMock.getItems.mockResolvedValue([itemEntity]);
+    it('getItems wraps the item list in a data envelope, with its version in meta', async () => {
+      serviceMock.getItems.mockResolvedValue({ items: [itemEntity], version: VERSION });
 
       const result = await adminController.getItems('carousel-uuid-1');
 
-      expect(result).toEqual({ data: [itemEntity] });
+      expect(result).toEqual({ data: [itemEntity], meta: { version: VERSION } });
       expect(serviceMock.getItems).toHaveBeenCalledWith('carousel-uuid-1');
     });
 
     it('setItems forwards the payload and wraps the fresh list', async () => {
-      serviceMock.setItems.mockResolvedValue([itemEntity]);
+      serviceMock.setItems.mockResolvedValue({ items: [itemEntity], version: VERSION });
 
-      const dto = { items: [{ productId: 'product-1', sortOrder: 0 }] };
-      const result = await adminController.setItems('carousel-uuid-1', dto);
+      const items = [{ productId: 'product-1', sortOrder: 0 }];
+      const result = await adminController.setItems('carousel-uuid-1', {
+        items,
+        expectedVersion: VERSION,
+      });
 
-      expect(result).toEqual({ data: [itemEntity] });
-      expect(serviceMock.setItems).toHaveBeenCalledWith('carousel-uuid-1', dto);
+      expect(result).toEqual({ data: [itemEntity], meta: { version: VERSION } });
+      expect(serviceMock.setItems).toHaveBeenCalledWith('carousel-uuid-1', { items }, VERSION);
     });
   });
 });

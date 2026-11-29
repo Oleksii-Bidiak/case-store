@@ -4,6 +4,7 @@ import {
   apiErrorFieldErrors,
   apiErrorMessage,
   apiErrorStatus,
+  isStaleWriteError,
 } from "./api-error-message";
 
 /**
@@ -126,5 +127,34 @@ describe("apiErrorBlockers", () => {
     expect(apiErrorBlockers(notReady("photo"))).toBeUndefined();
     expect(apiErrorBlockers(notReady(["photo", "stock"]))).toBeUndefined();
     expect(apiErrorBlockers(new Error("Network Error"))).toBeUndefined();
+  });
+});
+
+describe("isStaleWriteError (TASK-2537)", () => {
+  it("is true for a 409 carrying STALE_WRITE or ORDER_STALE", () => {
+    expect(isStaleWriteError(axiosError(409, { error: "STALE_WRITE" }))).toBe(
+      true,
+    );
+    expect(isStaleWriteError(axiosError(409, { error: "ORDER_STALE" }))).toBe(
+      true,
+    );
+  });
+
+  it("is false for another 409 code, the code on another status, or no response", () => {
+    expect(isStaleWriteError(axiosError(409, { error: "Conflict" }))).toBe(
+      false,
+    );
+    expect(isStaleWriteError(axiosError(409, { error: "SLUG_TAKEN" }))).toBe(
+      false,
+    );
+    // The status decides, the code only refines (TASK-622).
+    expect(isStaleWriteError(axiosError(400, { error: "STALE_WRITE" }))).toBe(
+      false,
+    );
+    expect(isStaleWriteError(axiosError(500, { error: "ORDER_STALE" }))).toBe(
+      false,
+    );
+    expect(isStaleWriteError(new Error("Network Error"))).toBe(false);
+    expect(isStaleWriteError(undefined)).toBe(false);
   });
 });

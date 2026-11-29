@@ -88,12 +88,14 @@ export class DeliverySettingDto {
   courierFreeFrom!: string | null;
 
   @ApiProperty({
-    description: 'When the settings were last changed. Null when never written.',
+    description:
+      'When the settings were last changed — the version the admin form sends back as ' +
+      '`expectedUpdatedAt` (TASK-2537). Always a real write time: an unwritten row is ' +
+      'created on read with the schema defaults.',
     type: String,
     format: 'date-time',
-    nullable: true,
   })
-  updatedAt!: Date | null;
+  updatedAt!: Date;
 
   /** Map the Prisma row onto the DTO (the `id` never leaves the backend). */
   static fromPrisma(row: DeliverySetting): DeliverySettingDto {
@@ -111,31 +113,6 @@ export class DeliverySettingDto {
       courierPrice: toTwoDecimals(row.courierPrice),
       courierFreeFrom: row.courierFreeFrom === null ? null : toTwoDecimals(row.courierFreeFrom),
       updatedAt: row.updatedAt,
-    };
-  }
-
-  /**
-   * The shape returned when the singleton row has never been written: the admin
-   * GET must render a usable form rather than 404. `defaultWeightKg` mirrors the
-   * schema default so the form shows the value actually in force.
-   */
-  static empty(defaultWeightKg: number): DeliverySettingDto {
-    return {
-      senderCityRef: null,
-      senderCityName: null,
-      senderWarehouseRef: null,
-      defaultWeightKg,
-      // TASK-643: the schema defaults (TASK-642) — Nova Poshta and the free-text
-      // path on, pickup and courier off until the owner configures them. Kept in
-      // step with `schema.prisma` by the "defaults when unwritten" tests.
-      npEnabled: true,
-      pickupEnabled: false,
-      courierEnabled: false,
-      otherEnabled: true,
-      courierCityName: null,
-      courierPrice: '0.00',
-      courierFreeFrom: null,
-      updatedAt: null,
     };
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -30,6 +30,10 @@ import {
 import { MediaPicker } from "@/features/media-picker";
 import { LinkPicker } from "@/features/link-picker";
 import { cn } from "@/shared/lib/utils";
+import {
+  useStaleWriteGuard,
+  type StaleWriteFresh,
+} from "@/shared/lib/use-stale-write-guard";
 import { dict } from "@/shared/config";
 import {
   BANNER_LIMITS,
@@ -48,19 +52,53 @@ import {
 const f = dict.bannerForm;
 const FORM_ID = "banner-form";
 
+/** Edit mode: the version the form is judged against (TASK-2537). */
+export interface BannerFormLock {
+  /** The banner's `updatedAt` as loaded. */
+  current: string;
+  /** The banner past the cache, mapped to form values. */
+  fetchFresh: () => Promise<StaleWriteFresh<Partial<BannerFormInput>>>;
+}
+
+/** What the page's save needs from the lock (TASK-2537). */
+export interface BannerSaveLock {
+  /** Send as `expectedUpdatedAt`. Empty in create mode. */
+  expectedUpdatedAt: string;
+  /**
+   * Call FIRST when the write fails: `true` — a stale 409, the panel in the
+   * bar handles it (no toast, no field error).
+   */
+  onSaveError: (error: unknown) => boolean;
+}
+
+/** Create mode has no lock: nothing to refetch, never a stale 409. */
+const NO_FRESH = () =>
+  Promise.reject(new Error("A new banner has no saved version"));
+
 interface BannerFormProps {
-  /** Entity id (edit mode). Drives the forms.md Rule 2b reset: the form
-   *  re-seeds from `defaultValues` only when navigating to a different banner,
-   *  never on a background refetch. Omitted in create mode, where
-   *  `defaultValues` (synchronous — e.g. the `?placement=` of «Додати сюди»)
-   *  seed the first render instead. */
+  /**
+   * Entity id (edit mode). forms.md Rule 2a: the form follows the banner
+   * through `values` + `keepDirtyValues` — a refetch refreshes the fields the
+   * operator has not touched and keeps the ones they have. A DIFFERENT id
+   * re-seeds it whole. Omitted in create mode, where `defaultValues`
+   * (synchronous — e.g. the `?placement=` of «Додати сюди») seed once.
+   */
   id?: string;
   defaultValues?: Partial<BannerFormInput>;
+  /**
+   * Edit mode (TASK-2537): a colleague's save in between is a 409 and the
+   * panel in the bar.
+   */
+  lock?: BannerFormLock;
   /**
    * The page's save. `setError` is how a server refusal lands under its field
    * (TASK-1984, Rule 6b) — hand it to `placeBannerSaveError`.
    */
-  onSubmit: (values: BannerFormValues, setError: BannerFormSetError) => void;
+  onSubmit: (
+    values: BannerFormValues,
+    setError: BannerFormSetError,
+    save: BannerSaveLock,
+  ) => void;
   isPending: boolean;
   /** The sticky bar's primary button: «Зберегти» / «Створити банер». */
   submitLabel?: string;
@@ -168,10 +206,12 @@ const errorId = (field: FieldName) => `banner-${field}-error`;
 export function BannerForm({
   id,
   defaultValues,
+  lock,
   onSubmit,
   isPending,
   submitLabel = f.submit,
 }: BannerFormProps) {
+  const seed: BannerFormInput = { ...EMPTY_VALUES, ...defaultValues };
   const {
     register,
     control,
@@ -182,19 +222,32 @@ export function BannerForm({
     formState: { errors, dirtyFields, submitCount },
   } = useForm<BannerFormInput, unknown, BannerFormValues>({
     resolver: zodResolver(bannerSchema),
-    // Create mode only: a synchronous seed (the «Додати сюди» placement). Edit
-    // mode starts empty and is re-seeded by the effect below.
-    defaultValues: id ? EMPTY_VALUES : { ...EMPTY_VALUES, ...defaultValues },
+    // forms.md Rule 2a in edit mode: follow the banner, keep the edits — so
+    // «Залишити мої зміни» (TASK-2537) saves the colleague's values in the
+    // fields this operator never touched. Create mode seeds once (the
+    // «Додати сюди» placement).
+    ...(id ? { values: seed } : { defaultValues: seed }),
+    resetOptions: { keepDirtyValues: true },
   });
 
-  // forms.md Rule 2b: re-seed only when navigating to a different entity (`id`
-  // changes), NOT on every render or background refetch.
+  // A DIFFERENT banner (the route moved on) starts from its own values —
+  // `keepDirtyValues` must not carry the previous one's draft over.
+  const seededId = useRef(id);
   useEffect(() => {
-    if (id && defaultValues) {
-      reset({ ...EMPTY_VALUES, ...defaultValues });
-    }
+    if (seededId.current === id) return;
+    seededId.current = id;
+    reset(seed, { keepDirtyValues: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // TASK-2537: the token is the version the operator started editing.
+  const stale = useStaleWriteGuard<Partial<BannerFormInput>>({
+    isDirty: Object.values(dirtyFields).some(Boolean),
+    current: lock?.current ?? "",
+    fetchFresh: lock?.fetchFresh ?? NO_FRESH,
+    resetTo: (fresh) =>
+      reset({ ...EMPTY_VALUES, ...fresh.values }, { keepDirtyValues: false }),
+  });
 
   const statusValue = useWatch({ control, name: "status" });
 
@@ -285,7 +338,11 @@ export function BannerForm({
     // A submit bubbling through a portal (a dialog's own form) is not ours.
     if (event.target !== event.currentTarget) return;
     void handleSubmit(
-      (values) => onSubmit(values, setError),
+      (values) =>
+        onSubmit(values, setError, {
+          expectedUpdatedAt: stale.token,
+          onSaveError: stale.onSaveError,
+        }),
       () => setActivePanel("form"),
     )(event);
   };
@@ -610,12 +667,15 @@ export function BannerForm({
         dirtySections={dirtySections}
         summary={summary}
         onDiscard={() => {
-          reset();
+          reset(undefined, { keepDirtyValues: false });
           setCustomTheme(false);
         }}
         saveLabel={isPending ? dict.common.saving : submitLabel}
         formId={FORM_ID}
         isSaving={isPending}
+        // TASK-2538: leaving with an unsaved edit asks first.
+        guardUnsaved
+        conflict={stale.panel}
       />
     </form>
   );

@@ -238,7 +238,11 @@ describe("SeoSettingsForm — store name (TASK-433)", () => {
     await userEvent.click(screen.getByRole("button", { name: f.submit }));
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ siteName: "Аксесуарня" });
+    expect(bodies[0]).toMatchObject({
+      siteName: "Аксесуарня",
+      // TASK-2537: the version the form was opened on.
+      expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    });
   });
 
   it("re-brands the SERP preview live as the name is typed", async () => {
@@ -386,7 +390,10 @@ describe("SeoSettingsForm — by mockup Н2/Н5 (TASK-1053)", () => {
 
   it("splits the form into the anchored sections the nav points at", () => {
     renderWithProviders(
-      <SeoSettingsForm settings={makeSettings()} logoSlot={<p>logo-slot</p>} />,
+      <SeoSettingsForm
+        settings={makeSettings()}
+        renderLogo={() => <p>logo-slot</p>}
+      />,
     );
 
     const ids = {

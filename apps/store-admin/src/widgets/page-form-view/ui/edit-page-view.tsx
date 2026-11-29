@@ -10,12 +10,15 @@ import {
   PageForm,
   pageFormValuesToUpdateDto,
   placePageSaveError,
+  type PageFormLock,
   type PageFormSetError,
   type PageFormInput,
   type PageFormValues,
+  type PageSaveLock,
 } from "@/features/page-form";
 import { SitePreviewButton } from "@/features/site-preview";
 import {
+  fetchFreshPage,
   getAdminPageControllerFindAllQueryKey,
   getAdminPageControllerFindByIdQueryKey,
   useAdminPageControllerDelete,
@@ -66,6 +69,10 @@ interface EditPageViewProps {
  * Renaming a PUBLISHED page's address asks first in an AlertDialog (TASK-285,
  * TASK-812). A missing page (404) redirects back to the list. Without
  * `pages:write` the form is read-only and the header carries no actions.
+ *
+ * TASK-2537 / TASK-2538: the save carries the `updatedAt` the draft started
+ * from; a colleague's save in between is a 409 and the panel in the bar.
+ * Leaving with an unsaved edit asks first.
  */
 export function EditPageView({ pageId }: EditPageViewProps) {
   const router = useRouter();
@@ -94,18 +101,31 @@ export function EditPageView({ pageId }: EditPageViewProps) {
 
   const page = data?.data;
 
+  // TASK-2537: the version the draft is judged against, and the way back to
+  // the server's one when a colleague saved first.
+  const lock: PageFormLock | undefined = page
+    ? {
+        current: page.updatedAt,
+        fetchFresh: async () => {
+          const fresh = await fetchFreshPage(queryClient, pageId);
+          return {
+            version: fresh.updatedAt,
+            values: mapPageToFormValues(fresh),
+          };
+        },
+      }
+    : undefined;
+
   const invalidate = () => {
     void queryClient.invalidateQueries({
       queryKey: getAdminPageControllerFindAllQueryKey(),
-    });
-    void queryClient.invalidateQueries({
-      queryKey: getAdminPageControllerFindByIdQueryKey(pageId),
     });
   };
 
   const handleSubmit = async (
     values: PageFormValues,
     setError: PageFormSetError,
+    save: PageSaveLock,
   ) => {
     // TASK-285: renaming a PUBLISHED page's slug kills its indexed URL — ask
     // first. A blank slug means "auto-generate" (no rename here).
@@ -129,12 +149,19 @@ export function EditPageView({ pageId }: EditPageViewProps) {
       });
       if (!confirmed) return false;
     }
+    let response;
     try {
-      await updateAsync({
+      response = await updateAsync({
         id: pageId,
-        data: pageFormValuesToUpdateDto(values),
+        data: {
+          ...pageFormValuesToUpdateDto(values),
+          expectedUpdatedAt: save.expectedUpdatedAt,
+        },
       });
     } catch (error) {
+      // A colleague saved first: the panel in the bar — checked before the
+      // slug-taken 409, which shares the status.
+      if (save.onSaveError(error)) return false;
       // TASK-1984 Rule 6b: a taken slug or a refused field lands under that
       // field; anything else is a toast in the server's words.
       if (!placePageSaveError(error, values.kind, setError)) {
@@ -142,6 +169,12 @@ export function EditPageView({ pageId }: EditPageViewProps) {
       }
       return false;
     }
+    // The version just written, into the cache the token is read from — the
+    // next edit (after «Зберегти й подивитись») must not refuse itself.
+    queryClient.setQueryData(
+      getAdminPageControllerFindByIdQueryKey(pageId),
+      response,
+    );
     invalidate();
     toast.success(d.toastUpdated);
     if (!stayAfterSaveRef.current) router.push("/pages");
@@ -272,6 +305,7 @@ export function EditPageView({ pageId }: EditPageViewProps) {
           id={pageId}
           controllerRef={formRef}
           defaultValues={mapPageToFormValues(page)}
+          lock={lock}
           onSubmit={handleSubmit}
           isPending={update.isPending}
           submitLabel={dict.common.save}

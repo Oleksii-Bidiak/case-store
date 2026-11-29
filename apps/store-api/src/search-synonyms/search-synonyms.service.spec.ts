@@ -3,6 +3,7 @@ import { MeiliClient, PRODUCTS_INDEX, BLOG_POSTS_INDEX } from '../search/meili.c
 import { DEFAULT_SYNONYM_GROUPS, UA_EN_SYNONYMS } from '../search/search-synonyms';
 import { SearchSynonymsRepository } from './search-synonyms.repository';
 import { SearchSynonymsService, SYNONYMS_CACHE_TTL_MS } from './search-synonyms.service';
+import { synonymListVersionOf } from './search-synonyms-version';
 
 const loggerMock = {
   setContext: jest.fn(),
@@ -10,6 +11,9 @@ const loggerMock = {
   warn: jest.fn(),
   error: jest.fn(),
 } as unknown as PinoLogger;
+
+/** TASK-2537: every save echoes the list `version` the screen loaded. */
+const VERSION = 'a'.repeat(64);
 
 const SAVED = [
   ['гаджет', 'gadget'],
@@ -25,7 +29,8 @@ describe('SearchSynonymsService (TASK-559)', () => {
     jest.clearAllMocks();
     repository = {
       findAllGroups: jest.fn().mockResolvedValue([]),
-      replaceAllGroups: jest.fn().mockResolvedValue(undefined),
+      // The guarded replace answers the list as stored, re-read in its transaction.
+      replaceAllGroups: jest.fn(async (groups: string[][], _expectedVersion: string) => groups),
     };
     meili = {
       isConfigured: jest.fn().mockReturnValue(true),
@@ -58,6 +63,7 @@ describe('SearchSynonymsService (TASK-559)', () => {
       expect(settings).toEqual({
         isDefault: false,
         groups: [{ terms: ['гаджет', 'gadget'] }, { terms: ['чохол', 'case', 'cases'] }],
+        version: synonymListVersionOf(SAVED),
       });
       expect(map['гаджет']).toEqual(['gadget']);
       expect(map['case']).toEqual(['чохол', 'cases']);
@@ -105,9 +111,9 @@ describe('SearchSynonymsService (TASK-559)', () => {
 
   describe('saving', () => {
     it('replaces the whole list and pushes the new map to BOTH indexes', async () => {
-      const result = await service.replace(SAVED);
+      const result = await service.replace(SAVED, VERSION);
 
-      expect(repository.replaceAllGroups).toHaveBeenCalledWith(SAVED);
+      expect(repository.replaceAllGroups).toHaveBeenCalledWith(SAVED, VERSION);
       expect(meili.updateSynonyms).toHaveBeenCalledTimes(2);
       const [productsMap, productsIndex] = meili.updateSynonyms.mock.calls[0];
       expect(productsIndex).toBe(PRODUCTS_INDEX);
@@ -118,7 +124,7 @@ describe('SearchSynonymsService (TASK-559)', () => {
 
     it('serves the new map immediately, without waiting for the TTL', async () => {
       await service.getSynonymMap(); // caches the defaults
-      await service.replace(SAVED);
+      await service.replace(SAVED, VERSION);
 
       const map = await service.getSynonymMap();
       expect(map['гаджет']).toEqual(['gadget']);
@@ -126,9 +132,9 @@ describe('SearchSynonymsService (TASK-559)', () => {
     });
 
     it('an empty list restores the built-in dictionary', async () => {
-      const result = await service.replace([]);
+      const result = await service.replace([], VERSION);
 
-      expect(repository.replaceAllGroups).toHaveBeenCalledWith([]);
+      expect(repository.replaceAllGroups).toHaveBeenCalledWith([], VERSION);
       expect(result.isDefault).toBe(true);
       expect(meili.updateSynonyms).toHaveBeenCalledWith(UA_EN_SYNONYMS, PRODUCTS_INDEX);
     });
@@ -136,7 +142,7 @@ describe('SearchSynonymsService (TASK-559)', () => {
     it('still saves when the engine is not configured, and says it was not applied', async () => {
       meili.isConfigured.mockReturnValue(false);
 
-      const result = await service.replace(SAVED);
+      const result = await service.replace(SAVED, VERSION);
 
       expect(repository.replaceAllGroups).toHaveBeenCalled();
       expect(meili.updateSynonyms).not.toHaveBeenCalled();
@@ -146,7 +152,7 @@ describe('SearchSynonymsService (TASK-559)', () => {
     it('reports not applied when one index refuses the update', async () => {
       meili.updateSynonyms.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
-      const result = await service.replace(SAVED);
+      const result = await service.replace(SAVED, VERSION);
 
       expect(result.appliedToSearch).toBe(false);
     });
@@ -162,7 +168,7 @@ describe('SearchSynonymsService (TASK-559)', () => {
       const staleRead = service.getSynonymMap();
 
       // …the admin saves while it is still in flight…
-      await service.replace(SAVED);
+      await service.replace(SAVED, VERSION);
 
       // …and only then does the old read come back.
       resolveStaleRead([]);
@@ -184,7 +190,7 @@ describe('SearchSynonymsService (TASK-559)', () => {
         }),
       );
       const staleRead = service.getSynonymMap();
-      await service.replace(SAVED);
+      await service.replace(SAVED, VERSION);
 
       repository.findAllGroups.mockResolvedValueOnce(SAVED);
       const settings = await service.getSettings();
@@ -198,7 +204,7 @@ describe('SearchSynonymsService (TASK-559)', () => {
     it('does not touch the engine when the database write fails', async () => {
       repository.replaceAllGroups.mockRejectedValueOnce(new Error('db down'));
 
-      await expect(service.replace(SAVED)).rejects.toThrow('db down');
+      await expect(service.replace(SAVED, VERSION)).rejects.toThrow('db down');
       expect(meili.updateSynonyms).not.toHaveBeenCalled();
     });
   });

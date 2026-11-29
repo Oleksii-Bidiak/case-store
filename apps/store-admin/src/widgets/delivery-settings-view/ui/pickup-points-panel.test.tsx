@@ -53,6 +53,7 @@ const BASE: Record<string, AdminPickupPointDto> = {
     isActive: true,
     sortOrder: 0,
     ordersCount: 38,
+    updatedAt: "2026-06-01T09:00:00.000Z",
   },
   [B]: {
     id: B,
@@ -65,6 +66,7 @@ const BASE: Record<string, AdminPickupPointDto> = {
     isActive: true,
     sortOrder: 1,
     ordersCount: 12,
+    updatedAt: "2026-06-01T09:00:00.000Z",
   },
   [C]: {
     id: C,
@@ -77,6 +79,7 @@ const BASE: Record<string, AdminPickupPointDto> = {
     isActive: false,
     sortOrder: 2,
     ordersCount: 4,
+    updatedAt: "2026-06-01T09:00:00.000Z",
   },
 };
 
@@ -217,14 +220,55 @@ describe("PickupPointsPanel (TASK-645)", () => {
       within(menu).getByRole("menuitem", { name: t.deactivate }),
     );
     await waitFor(() => expect(updates).toHaveLength(1));
-    expect(updates[0]).toEqual({ id: A, body: { isActive: false } });
+    expect(updates[0]).toEqual({
+      id: A,
+      body: { isActive: false, expectedUpdatedAt: BASE[A].updatedAt },
+    });
 
     menu = await openRowMenu(C);
     await userEvent.click(
       within(menu).getByRole("menuitem", { name: t.activate }),
     );
     await waitFor(() => expect(updates).toHaveLength(2));
-    expect(updates[1]).toEqual({ id: C, body: { isActive: true } });
+    expect(updates[1]).toEqual({
+      id: C,
+      body: { isActive: true, expectedUpdatedAt: BASE[C].updatedAt },
+    });
+  });
+
+  // TASK-2537: a toggle holds no draft — a colleague's save in between is a
+  // toast and a re-read list, never a silent overwrite.
+  it("a stale toggle says so and re-reads the list", async () => {
+    const { toast } = jest.requireMock("@/shared/ui/toast") as {
+      toast: { error: jest.Mock };
+    };
+    toast.error.mockClear();
+    let lists = 0;
+    server.use(
+      http.get("*/api/admin/pickup-points", () => {
+        lists += 1;
+        return HttpResponse.json(listResponse());
+      }),
+      http.put("*/api/admin/pickup-points/:id", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    await renderPanel();
+    const before = lists;
+
+    const menu = await openRowMenu(A);
+    await userEvent.click(
+      within(menu).getByRole("menuitem", { name: t.deactivate }),
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(t.toastStatusStale),
+    );
+    await waitFor(() => expect(lists).toBeGreaterThan(before));
+    expect(toast.error).not.toHaveBeenCalledWith(t.toastStatusFailed);
   });
 
   it("deletes only after the confirmation, which names the orders it unlinks", async () => {
@@ -265,7 +309,10 @@ describe("PickupPointsPanel (TASK-645)", () => {
     );
 
     await waitFor(() => expect(updates).toHaveLength(1));
-    expect(updates[0]).toEqual({ id: B, body: { isActive: false } });
+    expect(updates[0]).toEqual({
+      id: B,
+      body: { isActive: false, expectedUpdatedAt: BASE[B].updatedAt },
+    });
     expect(deletes).toHaveLength(0);
     await waitFor(() =>
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
@@ -302,7 +349,10 @@ describe("PickupPointsPanel (TASK-645)", () => {
     fireEvent.keyDown(rowEl(B), { key: " " });
 
     await waitFor(() => expect(reorderBodies).toHaveLength(1));
-    expect(reorderBodies[0]).toEqual({ orderedIds: [B, A, C] });
+    expect(reorderBodies[0]).toEqual({
+      orderedIds: [B, A, C],
+      expectedIds: [A, B, C],
+    });
     await waitFor(() => expect(rowIds()).toEqual([B, A, C]));
   });
 

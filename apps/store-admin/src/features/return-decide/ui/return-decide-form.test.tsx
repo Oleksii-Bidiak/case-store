@@ -44,6 +44,7 @@ function makeReturn(overrides: Partial<ReturnEntity> = {}): ReturnEntity {
     reason: "Не заряджається",
     operatorNotes: null,
     requestedAt: "2026-10-01T10:00:00.000Z",
+    updatedAt: "2026-10-01T10:00:00.000Z",
     resolvedAt: null,
     restockedAt: null,
     refundedAmount: null,

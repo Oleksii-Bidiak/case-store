@@ -36,6 +36,12 @@ export type {
 
 export { CarouselEntitySource } from "@/shared/api";
 
+// TASK-2537: the carousel / its item list past the cache, for a stale 409.
+export {
+  fetchFreshCarousel,
+  fetchFreshCarouselItems,
+} from "./lib/fetch-fresh-carousel";
+
 // Wave 198 (TASK-1074): «Дублювати» on the existing create + set-items API.
 export {
   DuplicateCarouselItemsError,
