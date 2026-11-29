@@ -185,9 +185,22 @@ export class DiscountRepository {
     });
   }
 
-  /** Soft-deactivate a discount (sets `isActive = false`). */
-  softDeactivate(id: string): Promise<Discount> {
-    return this.prisma.discount.update({ where: { id }, data: { isActive: false } });
+  /**
+   * Soft-deactivate a discount (sets `isActive = false`) — only if the row still carries
+   * the `updatedAt` the list row was loaded with (TASK-2673), exactly like {@link update}:
+   * a colleague's edit or re-activation since then is a 409 STALE_WRITE, not silently
+   * switched off. A code that is gone answers 404.
+   */
+  softDeactivate(id: string, expectedUpdatedAt: Date): Promise<Discount> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(
+        tx.discount,
+        { id, expectedUpdatedAt },
+        { isActive: false },
+        { notFound: () => new NotFoundException('Discount not found') },
+      );
+      return tx.discount.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   /**

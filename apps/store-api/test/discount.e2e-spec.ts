@@ -562,16 +562,46 @@ describe('Discount (e2e)', () => {
       });
     });
 
-    it('200 deactivate for an admin', async () => {
-      discountRepositoryMock.findById.mockResolvedValue(makeDiscount());
-      discountRepositoryMock.softDeactivate.mockResolvedValue(makeDiscount({ isActive: false }));
+    // TASK-2673: the list row's «Вимкнути» carries the row's version like any edit.
+    describe('DELETE /api/admin/discounts/:id (deactivate)', () => {
+      const LOADED_AT = '2026-01-01T00:00:00.000Z';
+      const deactivate = (query: Record<string, string>) =>
+        request(app.getHttpServer())
+          .delete('/api/admin/discounts/d-e2e-1')
+          .query(query)
+          .set('Authorization', `Bearer ${token(testAdmin.id, 'ADMIN')}`);
 
-      const res = await request(app.getHttpServer())
-        .delete('/api/admin/discounts/d-e2e-1')
-        .set('Authorization', `Bearer ${token(testAdmin.id, 'ADMIN')}`)
-        .expect(200);
+      it('200 with the full discount, deactivated from the version the row loaded', async () => {
+        discountRepositoryMock.softDeactivate.mockResolvedValue(makeDiscount({ isActive: false }));
 
-      expect(res.body.data).toMatchObject({ id: 'd-e2e-1' });
+        const res = await deactivate({ expectedUpdatedAt: LOADED_AT }).expect(200);
+
+        expect(discountRepositoryMock.softDeactivate).toHaveBeenCalledWith(
+          'd-e2e-1',
+          new Date(LOADED_AT),
+        );
+        expect(res.body.data).toMatchObject({ id: 'd-e2e-1', code: expect.any(String) });
+        expect(res.body.data.isActive).toBe(false);
+        expect(res.body.data).toHaveProperty('updatedAt');
+      });
+
+      it.each([[{}], [{ expectedUpdatedAt: 'yesterday' }]])(
+        '400 naming expectedUpdatedAt for %p, and nothing is written',
+        async (query) => {
+          const res = await deactivate(query).expect(400);
+
+          expect(JSON.stringify(res.body.message)).toContain('expectedUpdatedAt');
+          expect(discountRepositoryMock.softDeactivate).not.toHaveBeenCalled();
+        },
+      );
+
+      it('409 STALE_WRITE when a colleague changed the code since the list loaded', async () => {
+        discountRepositoryMock.softDeactivate.mockRejectedValue(new StaleWriteException());
+
+        const res = await deactivate({ expectedUpdatedAt: LOADED_AT }).expect(409);
+
+        expect(res.body).toHaveProperty('error', 'STALE_WRITE');
+      });
     });
   });
 });

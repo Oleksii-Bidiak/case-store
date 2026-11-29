@@ -12,6 +12,8 @@ import { reviewReplyVersionOf } from './review-reply-version';
 const USER_ID = 'user-uuid-1';
 const PRODUCT_ID = 'product-uuid-1';
 const now = new Date('2026-06-30T12:00:00.000Z');
+/** The `updatedAt` a moderation queue row was loaded with (TASK-2673). */
+const LOADED_AT = now.toISOString();
 
 const makeReview = (overrides: Partial<Review> = {}): Review => ({
   id: 'review-uuid-1',
@@ -407,6 +409,24 @@ describe('ReviewService', () => {
       expect(result.meta.total).toBe(1);
     });
 
+    it('carries the row’s updatedAt — the version approve / reject echo (TASK-2673)', async () => {
+      const updatedAt = new Date('2026-11-29T08:00:00.123Z');
+      reviewRepositoryMock.findForModeration.mockResolvedValue({
+        reviews: [
+          {
+            ...makeReview({ updatedAt }),
+            user: { email: 'olena@example.com' },
+            product: { name: 'iPhone 15 Pro Case', sku: null },
+          },
+        ],
+        total: 1,
+      });
+
+      const result = await service.getReviewsForModeration({});
+
+      expect(result.items[0].updatedAt).toEqual(updatedAt);
+    });
+
     it('carries a null SKU through rather than inventing a placeholder', async () => {
       reviewRepositoryMock.findForModeration.mockResolvedValue({
         reviews: [
@@ -570,19 +590,21 @@ describe('ReviewService', () => {
     it('throws NotFoundException when the review does not exist', async () => {
       reviewRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.approveReview('missing')).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.approveReview('missing', LOADED_AT)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
       expect(reviewRepositoryMock.approve).not.toHaveBeenCalled();
     });
 
-    it('approves the review and returns the entity', async () => {
+    it('approves the review from the loaded version and returns the entity', async () => {
       reviewRepositoryMock.findById.mockResolvedValue(makeReview());
       reviewRepositoryMock.approve.mockResolvedValue(
         makeReview({ textStatus: ReviewTextStatus.APPROVED }),
       );
 
-      const result = await service.approveReview('review-uuid-1');
+      const result = await service.approveReview('review-uuid-1', LOADED_AT);
 
-      expect(reviewRepositoryMock.approve).toHaveBeenCalledWith('review-uuid-1');
+      expect(reviewRepositoryMock.approve).toHaveBeenCalledWith('review-uuid-1', LOADED_AT);
       expect(result.id).toBe('review-uuid-1');
     });
   });
@@ -593,7 +615,9 @@ describe('ReviewService', () => {
     it('throws NotFoundException when the review does not exist', async () => {
       reviewRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.rejectReview('missing')).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.rejectReview('missing', LOADED_AT)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
       expect(reviewRepositoryMock.rejectText).not.toHaveBeenCalled();
     });
 
@@ -608,9 +632,9 @@ describe('ReviewService', () => {
         makeReview({ rating: 5, ratingVisible: true, textStatus: ReviewTextStatus.REJECTED }),
       );
 
-      const result = await service.rejectReview('review-uuid-1');
+      const result = await service.rejectReview('review-uuid-1', LOADED_AT);
 
-      expect(reviewRepositoryMock.rejectText).toHaveBeenCalledWith('review-uuid-1');
+      expect(reviewRepositoryMock.rejectText).toHaveBeenCalledWith('review-uuid-1', LOADED_AT);
       expect(result.rating).toBe(5);
       expect(result.id).toBe('review-uuid-1');
     });

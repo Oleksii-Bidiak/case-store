@@ -217,7 +217,8 @@ describe('message note and review reply — a stale save never overwrites a newe
 
     it('moderating the review text does not move the reply version', async () => {
       const version = await load();
-      await reviews.approveReview(reviewId);
+      const row = await prisma.review.findUniqueOrThrow({ where: { id: reviewId } });
+      await reviews.approveReview(reviewId, row.updatedAt.toISOString());
 
       await expect(
         reviews.replyToReview(reviewId, operatorA, { body: 'Дякуємо' }, version),

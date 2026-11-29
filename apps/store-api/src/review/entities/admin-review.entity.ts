@@ -130,6 +130,22 @@ export class AdminReviewEntity extends ReviewEntity {
   replyVersion!: string;
 
   /**
+   * The row's version (TASK-2673). Approve / reject echo it as `expectedUpdatedAt`, so a
+   * verdict given from a row a colleague moderated meanwhile is a 409 instead of
+   * silently reversing theirs. The shop's reply is its own row and does not move it.
+   */
+  @ApiProperty({
+    description:
+      'Last update timestamp. Send it as `expectedUpdatedAt` to `PATCH ' +
+      '/admin/reviews/:id/approve | reject`; if the review changed since, the verdict is ' +
+      'refused with 409 STALE_WRITE',
+    type: String,
+    format: 'date-time',
+    example: '2026-11-28T10:15:30.123Z',
+  })
+  updatedAt!: Date;
+
+  /**
    * Build an AdminReviewEntity from an enriched moderation row (review joined
    * with its user and product). `verifiedPurchase` is not relevant in the
    * moderation context and defaults to false.
@@ -148,6 +164,7 @@ export class AdminReviewEntity extends ReviewEntity {
     entity.hiddenReason = row.hiddenReason;
     entity.createdIp = row.createdIp;
     entity.createdAt = row.createdAt;
+    entity.updatedAt = row.updatedAt;
     // What the shop already answered (TASK-587) — the panel needs it to show a
     // "replied" state instead of offering a fresh answer that would overwrite it.
     entity.reply = row.reply ? ReviewReplyEntity.fromPrisma(row.reply) : null;

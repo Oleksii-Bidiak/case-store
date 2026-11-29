@@ -246,16 +246,16 @@ describe('ReviewRepository — rating aggregate vs public text list (TASK-585)',
   const reviewFindMany = jest.fn();
   const reviewCount = jest.fn();
   const reviewGroupBy = jest.fn();
-  const reviewUpdate = jest.fn();
+  const transaction = jest.fn();
 
   const prismaMock = {
+    $transaction: transaction,
     order: { findMany: jest.fn() },
     orderItem: { findFirst: jest.fn() },
     review: {
       findMany: reviewFindMany,
       count: reviewCount,
       groupBy: reviewGroupBy,
-      update: reviewUpdate,
     },
   };
 
@@ -339,18 +339,28 @@ describe('ReviewRepository — rating aggregate vs public text list (TASK-585)',
 
   // ─── 3. rejecting a text leaves the rating alone ────────────────────────────
 
-  it('rejects a TEXT by status, never by deleting the row', async () => {
-    reviewUpdate.mockResolvedValue({ id: 'review-1' });
+  it('rejects a TEXT by status, never by deleting the row — from the loaded version', async () => {
+    const loadedAt = '2026-11-29T08:00:00.123Z';
+    const tx = {
+      review: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findFirst: jest.fn(),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'review-1' }),
+      },
+    };
+    transaction.mockImplementation((fn: (client: typeof tx) => unknown) => fn(tx));
 
-    await repo.rejectText('review-1');
+    await repo.rejectText('review-1', loadedAt);
 
-    expect(reviewUpdate).toHaveBeenCalledWith({
-      where: { id: 'review-1' },
+    // TASK-2673: the version is in the UPDATE's own WHERE, so a colleague's verdict
+    // given meanwhile makes this match nothing (409) instead of being reversed.
+    expect(tx.review.updateMany).toHaveBeenCalledWith({
+      where: { id: 'review-1', updatedAt: new Date(loadedAt) },
       data: { textStatus: 'REJECTED' },
     });
     // Neither the rating nor its visibility may appear in the update: a moderator
     // turning down a sentence must not move the product's score.
-    const written = reviewUpdate.mock.calls[0][0].data;
+    const written = tx.review.updateMany.mock.calls[0][0].data;
     expect(written).not.toHaveProperty('rating');
     expect(written).not.toHaveProperty('ratingVisible');
   });

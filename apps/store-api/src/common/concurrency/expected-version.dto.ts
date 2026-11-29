@@ -47,6 +47,15 @@ export class ExpectedUpdatedAtDto {
   expectedUpdatedAt!: string;
 }
 
+/**
+ * The same version as a QUERY parameter, for a guarded write that has no body — a
+ * `DELETE` (TASK-2673): `DELETE /admin/discounts/:id?expectedUpdatedAt=…`.
+ */
+export class ExpectedUpdatedAtQueryDto {
+  @IsExpectedUpdatedAt()
+  expectedUpdatedAt!: string;
+}
+
 export class ExpectedVersionDto {
   @IsExpectedVersion()
   expectedVersion!: string;

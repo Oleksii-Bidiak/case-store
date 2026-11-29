@@ -4,6 +4,7 @@ import { DiscountService } from './discount.service';
 import { DiscountRepository } from './discount.repository';
 import { DiscountErrorCode } from './discount.errors';
 import { PrismaService } from '../prisma';
+import { StaleWriteException } from '../common/concurrency';
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -584,6 +585,34 @@ describe('DiscountService.redeem — concurrent redemptions (TOCTOU)', () => {
 /** The version every admin form below was loaded with (TASK-2537). */
 const LOADED = { expectedUpdatedAt: '2026-01-01T00:00:00.000Z' };
 const LOADED_AT = new Date(LOADED.expectedUpdatedAt);
+
+// ─── TASK-2673: deactivate() — the list row's version ────────────────────────
+
+describe('DiscountService.deactivate — from the version the list row loaded (TASK-2673)', () => {
+  let service: DiscountService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    service = new DiscountService(repositoryMock as never, cartServiceMock as never);
+  });
+
+  it('hands the version to the guarded write and returns the full discount', async () => {
+    repositoryMock.softDeactivate.mockResolvedValue(makeDiscount({ isActive: false }));
+
+    const result = await service.deactivate('d1', LOADED.expectedUpdatedAt);
+
+    expect(repositoryMock.softDeactivate).toHaveBeenCalledWith('d1', LOADED_AT);
+    expect(result.isActive).toBe(false);
+  });
+
+  it('lets the guarded write’s 409 through untouched', async () => {
+    repositoryMock.softDeactivate.mockRejectedValue(new StaleWriteException());
+
+    await expect(service.deactivate('d1', LOADED.expectedUpdatedAt)).rejects.toBeInstanceOf(
+      StaleWriteException,
+    );
+  });
+});
 
 // ─── TASK-798: update() — "not sent" vs "cleared" ────────────────────────────
 

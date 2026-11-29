@@ -1,6 +1,7 @@
 export { STALE_WRITE, StaleWriteException } from './concurrency.errors';
 export {
   ExpectedUpdatedAtDto,
+  ExpectedUpdatedAtQueryDto,
   ExpectedVersionDto,
   IsExpectedUpdatedAt,
   IsExpectedVersion,
