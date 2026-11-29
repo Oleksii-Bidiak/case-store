@@ -472,7 +472,7 @@ export const dict = {
       // undoable bulk action (named like the product one, TASK-837), and the
       // list an irreversible bulk action shows before it runs.
       undoLabel: "Скасувати останню масову дію",
-      cannotUndo: "Цю дію не можна скасувати",
+      cannotUndo: "Кнопки «Скасувати» після цієї дії не буде",
       andMore: (count: number) => `і ще ${count}`,
       confirmListAria: "Що зміниться",
     },
