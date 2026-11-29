@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -25,6 +25,7 @@ import {
   useProductBulkCompat,
 } from "@/features/product-bulk-compat";
 import { useProductBulkUndo } from "@/features/product-bulk-undo";
+import { useRegistryUndoOffer } from "@/shared/lib/bulk-undo";
 import { ProductDeleteAction } from "@/features/product-delete";
 import {
   ProductRestoreDialog,
@@ -328,31 +329,7 @@ function AdminProductTableView() {
   /* ── bulk writes + undo ────────────────────────────────────────────── */
 
   const bulkUndo = useProductBulkUndo();
-  const undoToastId = useRef<string | number | null>(null);
   const pendingStatus = useRef<boolean>(true);
-  const latestUndo = useRef({ run: bulkUndo.undo, available: false });
-
-  /**
-   * Commit the prepared undo and offer it in a toast, naming what changed.
-   * `written` (a bulk show, TASK-2573) leaves the products the server skipped
-   * out of the undo and puts the server's own `updatedCount` in the toast.
-   */
-  const offerUndo = (
-    message: (label: string) => string,
-    written?: { count: number; skippedIds: readonly string[] },
-  ) => {
-    const planned = bulkUndo.commit(written?.skippedIds);
-    if (planned === null) return;
-    const count = written?.count ?? planned;
-    undoToastId.current = toast.undo(message(countLabel(count, d.itemForms)), {
-      onUndo: () => {
-        // Read at CLICK time: the toast outlives renders, and a used-up or
-        // superseded offer must not replay a stale snapshot.
-        const latest = latestUndo.current;
-        if (latest.available) latest.run();
-      },
-    });
-  };
 
   const bulk = useProductBulkStatus({
     onSuccess: ({ updatedCount, skipped }) => {
@@ -397,7 +374,8 @@ function AdminProductTableView() {
 
   // TASK-1955: «Сумісність…» — a devices:write action, so it has its own gate
   // inside the products:write bulk bar. No undo toast: add and remove undo each
-  // other, and the action log keeps every run.
+  // other, and the action log keeps every run — so every run asks first and
+  // lists the products (TASK-2539).
   const canEditCompat = can(PERM.devicesWrite);
   const [isCompatDialogOpen, setCompatDialogOpen] = useState(false);
   // The selected rows, captured when the dialog opens: the selection survives
@@ -409,6 +387,8 @@ function AdminProductTableView() {
       selection.clear();
       setCompatDialogOpen(false);
     },
+    // TASK-2539: no undo here, so every compat prompt names the products.
+    nameOf: (id) => seenRows.current.get(id)?.name,
   });
 
   const isMutating =
@@ -417,17 +397,17 @@ function AdminProductTableView() {
     bulkColor.isPending ||
     bulkCompat.isPending ||
     bulkUndo.isPending;
-  // An undo replayed while a newer forward write is in flight would land first
-  // and let that write commit an offer that can never be reached (TASK-837).
-  const undoAvailable = bulkUndo.canUndo && !isMutating;
-  useEffect(() => {
-    latestUndo.current = { run: bulkUndo.undo, available: undoAvailable };
+  // The toast, the «⋯» item and the click-time staleness check (TASK-2539).
+  // Gated on every forward write: an undo replayed while a newer one is in
+  // flight would land first and let that write commit an offer that can never
+  // be reached (TASK-837). The forward hooks above call `offerUndo` only from
+  // their `onSuccess`, long after this line has run.
+  const { offerUndo, overflowItem: undoItem } = useRegistryUndoOffer({
+    bulkUndo,
+    forwardPending: isMutating,
+    label: t.undo,
+    itemForms: d.itemForms,
   });
-
-  const runUndo = useCallback(() => {
-    if (undoToastId.current !== null) toast.dismiss(undoToastId.current);
-    bulkUndo.undo();
-  }, [bulkUndo]);
 
   const selectedIds = () => [...selection.selectedIds];
   const snapshotRows = (ids: readonly string[]) =>
@@ -766,13 +746,7 @@ function AdminProductTableView() {
           idleHint: d.bulkIdleHint,
           isPending: isMutating,
           overflowWhenIdle: true,
-          overflow: [
-            {
-              label: t.undo,
-              onSelect: runUndo,
-              disabled: !undoAvailable,
-            },
-          ],
+          overflow: [undoItem],
           actions: (
             <>
               {canEditCompat ? (

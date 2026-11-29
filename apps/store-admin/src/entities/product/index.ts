@@ -92,3 +92,5 @@ export {
   publishBlockerReasons,
   skippedProductsMessage,
 } from "./lib/publish-blockers";
+// TASK-2532: a bulk write evicts the list and every written card.
+export { invalidateProductCards } from "./lib/invalidate-product-cards";

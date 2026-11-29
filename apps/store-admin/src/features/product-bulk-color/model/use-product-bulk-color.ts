@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getProductControllerAdminFindAllQueryKey } from "@/entities/product";
+import { invalidateProductCards } from "@/entities/product";
 // Straight from the generated client, as the sibling `use-product-bulk-group`
 // does: the hook has exactly one caller, so re-exporting it through the product
 // entity would add a hop and nothing else.
@@ -69,10 +69,9 @@ export function useProductBulkColor({
         ? t.announceColorCleared(response.data.updatedCount)
         : t.announceColorDone(response.data.updatedCount),
     announceFailed: t.announceColorFailed,
-    onWritten: () => {
-      void queryClient.invalidateQueries({
-        queryKey: getProductControllerAdminFindAllQueryKey(),
-      });
+    onWritten: (_response, ids) => {
+      // The list and every written product's card (TASK-2532).
+      invalidateProductCards(queryClient, ids);
     },
     onSuccess,
   });

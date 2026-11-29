@@ -3,7 +3,7 @@
 import { useRef, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  getProductControllerAdminFindAllQueryKey,
+  invalidateProductCards,
   useProductControllerSetStatusMany,
   type BulkProductStatusResult,
 } from "@/entities/product";
@@ -65,11 +65,10 @@ export function useProductBulkStatus({
     announceDone: (response, _ids, isActive) =>
       t.announceDone(response.data.updatedCount, isActive),
     announceFailed: t.announceFailed,
-    onWritten: (response) => {
+    onWritten: (response, ids) => {
       lastResult.current = response.data;
-      void queryClient.invalidateQueries({
-        queryKey: getProductControllerAdminFindAllQueryKey(),
-      });
+      // The list and every written product's card (TASK-2532).
+      invalidateProductCards(queryClient, ids);
     },
     onSuccess: () => {
       const result = lastResult.current;

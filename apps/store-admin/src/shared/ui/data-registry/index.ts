@@ -83,6 +83,11 @@ export {
   type RegistryBulkBarProps,
 } from "./registry-bulk-bar";
 export {
+  BULK_CONFIRM_LIST_LIMIT,
+  BulkConfirmList,
+  type BulkConfirmListProps,
+} from "./bulk-confirm-list";
+export {
   REGISTRY_CARD_QUERY,
   REGISTRY_ROW_ACTION_WIDTH,
   REGISTRY_TRAILING_WIDTH,

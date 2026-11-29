@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getAdminReviewControllerListQueryKey,
@@ -9,6 +9,7 @@ import {
 import { getAdminDashboardControllerGetNeedsActionQueryKey } from "@/entities/dashboard";
 import { useBulkStatus } from "@/features/bulk-status";
 import { countLabel } from "@/shared/lib";
+import { BulkConfirmList } from "@/shared/ui";
 import { dict } from "@/shared/config";
 
 const t = dict.reviews.bulk;
@@ -18,6 +19,23 @@ export type ReviewBulkAction = "approve" | "reject";
 export interface UseReviewBulkModerationOptions {
   /** Called after the server confirms the write — the caller clears its selection. */
   onSuccess?: () => void;
+  /**
+   * How the prompt names a selected review (TASK-2539) — the row's own label,
+   * «товар — автор». `undefined` for a row no longer on screen: it is counted
+   * in «і ще N» instead.
+   */
+  nameOf?: (id: string) => string | undefined;
+}
+
+/** The prompt's list: there is no undo for a verdict (the API cannot restore PENDING). */
+function irreversibleDetails(
+  ids: string[],
+  nameOf: ((id: string) => string | undefined) | undefined,
+) {
+  const names = nameOf
+    ? ids.map(nameOf).filter((name): name is string => name !== undefined)
+    : [];
+  return createElement(BulkConfirmList, { names, total: ids.length });
 }
 
 export interface ReviewBulkModerationApi {
@@ -56,9 +74,16 @@ export interface ReviewBulkModerationApi {
  * on product pages and N ratings into the score in one go, which is not a safe
  * action at the scale a selection makes it. The prompt says exactly that, and
  * how to undo it — not a generic «are you sure».
+ *
+ * ── Both prompts list the reviews (TASK-2539) ────────────────────────────────
+ * Unlike the other registries' bulk writes, a verdict gets no «Скасувати
+ * останню масову дію»: the API cannot put a review back to PENDING. So each
+ * prompt names up to ten of the reviews (`nameOf`), counts the rest and says
+ * the action cannot be undone.
  */
 export function useReviewBulkModeration({
   onSuccess,
+  nameOf,
 }: UseReviewBulkModerationOptions = {}): ReviewBulkModerationApi {
   const queryClient = useQueryClient();
   const mutation = useAdminReviewControllerModerateMany();
@@ -75,6 +100,7 @@ export function useReviewBulkModeration({
               countLabel(ids.length, t.genitiveForms),
             ),
             description: t.rejectConfirm(ids.length),
+            details: irreversibleDetails(ids, nameOf),
             confirmLabel: dict.reviews.reject,
             destructive: true,
           }
@@ -83,6 +109,7 @@ export function useReviewBulkModeration({
               countLabel(ids.length, dict.reviews.itemForms),
             ),
             description: t.approveConfirm,
+            details: irreversibleDetails(ids, nameOf),
             confirmLabel: t.approveConfirmLabel(ids.length),
           },
     announceSaving: (count) => t.announceSaving(count),
