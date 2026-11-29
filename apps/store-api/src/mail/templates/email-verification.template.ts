@@ -33,8 +33,7 @@ function renderHtml(payload: EmailVerificationMailPayload, options: MailRenderOp
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">Підтвердьте вашу пошту</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Щоб ми могли надсилати вам статуси замовлень і відновлення пароля,
-      підтвердьте, будь ласка, що ця адреса ваша.
+      Підтвердьте, будь ласка, що ця адреса ваша — натисніть кнопку нижче.
     </p>
     ${renderButton(url, 'Підтвердити пошту', { spacing: '24px 0' })}
     <p style="margin:0 0 16px;color:#475569;">
@@ -53,8 +52,7 @@ function renderText(payload: EmailVerificationMailPayload): string {
   return [
     'Підтвердьте вашу пошту',
     '',
-    'Щоб ми могли надсилати вам статуси замовлень і відновлення пароля,',
-    'підтвердьте, будь ласка, що ця адреса ваша:',
+    'Підтвердьте, будь ласка, що ця адреса ваша — перейдіть за посиланням:',
     '',
     payload.verifyUrl,
     '',

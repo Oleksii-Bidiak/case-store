@@ -25,7 +25,7 @@ export interface OrderPaymentExpiredParams {
     /** What was in the order; `url` is the storefront product page when known. */
     items: Array<{ name: string; quantity: number; url?: string }>;
   };
-  /** Absolute storefront link behind «Оформити знову»; absent → no button. */
+  /** Absolute storefront link behind «До каталогу» (TASK-2649: it is the catalog, the cart is not restored); absent → no button. */
   reorderUrl?: string;
 }
 
@@ -67,7 +67,7 @@ function renderHtml(params: OrderPaymentExpiredParams, options: MailRenderOption
     : '';
   const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
   const button = params.reorderUrl
-    ? `${renderButton(escapeHtml(params.reorderUrl), 'Оформити знову', { spacing: '24px 0 0' })}`
+    ? `${renderButton(escapeHtml(params.reorderUrl), 'До каталогу', { spacing: '24px 0 0' })}`
     : '';
 
   return renderLayout(
@@ -92,7 +92,7 @@ function renderText(params: OrderPaymentExpiredParams, options: MailRenderOption
     sections.push('', ...params.order.items.map((item) => `${item.name} × ${item.quantity}`));
   }
   if (params.reorderUrl) {
-    sections.push('', `Оформити знову: ${params.reorderUrl}`);
+    sections.push('', `До каталогу: ${params.reorderUrl}`);
   }
 
   if (options.canReply) sections.push('', REPLY_NOTE);
