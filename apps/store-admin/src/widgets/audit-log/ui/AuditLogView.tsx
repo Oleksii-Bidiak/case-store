@@ -1,14 +1,12 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   toAuditEntry,
   useGetAuditLog,
   type AuditEntry,
 } from "@/entities/audit";
-import { formatOrderNumber } from "@/entities/order";
 import { roleLabel } from "@/entities/user";
 import { useAuth } from "@/entities/session";
 import { PERM } from "@/entities/permission";
@@ -20,7 +18,6 @@ import {
 } from "@/entities/staff";
 import {
   Badge,
-  CopyButton,
   DataRegistry,
   LiveAnnouncer,
   Skeleton,
@@ -46,12 +43,11 @@ import {
   type AuditFilters,
 } from "../model/audit-filters";
 import {
+  AuditEntryDetails,
+  AuditEntrySentence,
   auditActionLabel,
-  auditChanges,
-  auditChangesLine,
-  auditSentence,
+  auditObjectName,
   auditSentenceText,
-  auditValueText,
 } from "@/features/audit-entry";
 import { AuditFilterSheet } from "./AuditFilterSheet";
 
@@ -156,109 +152,6 @@ function WhoCell({
   );
 }
 
-/* ── What ───────────────────────────────────────────────────────────────── */
-
-function WhatCell({ entry }: { entry: AuditEntry }) {
-  const { can } = useAuth();
-  const sentence = auditSentence(entry, can);
-  const line = auditChangesLine(auditChanges(entry).rows);
-  return (
-    <span className="flex flex-col gap-0.5">
-      <span className="break-words text-foreground">
-        {sentence.raw ? (
-          <code className="text-xs">{sentence.verb}</code>
-        ) : (
-          <span className="font-medium">{sentence.verb}</span>
-        )}
-        {sentence.object ? (
-          <>
-            {" "}
-            {sentence.object.href ? (
-              <Link
-                href={sentence.object.href}
-                className="rounded-xs text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                {sentence.object.text}
-              </Link>
-            ) : (
-              <span className="text-foreground">{sentence.object.text}</span>
-            )}
-          </>
-        ) : null}
-      </span>
-      {line ? (
-        <span className="text-xs break-words text-muted-foreground">
-          {line}
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
-/** «Поле · Було · Стало» and the collapsed technical details (Ж2). */
-function EntryDetails({ entry }: { entry: AuditEntry }) {
-  const changes = auditChanges(entry).rows;
-  return (
-    <div className="flex flex-col gap-2 pt-1">
-      {changes.length > 0 ? (
-        <table
-          aria-label={d.diffCaption}
-          className="w-full max-w-160 overflow-hidden rounded-md border bg-card text-sm"
-        >
-          <thead className="bg-muted text-left text-xs text-muted-foreground">
-            <tr>
-              <th className="px-3 py-1.5 font-medium">{d.diffField}</th>
-              <th className="px-3 py-1.5 font-medium">{d.diffFrom}</th>
-              <th className="px-3 py-1.5 font-medium">{d.diffTo}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {changes.map((change) => (
-              <tr key={change.field} className="border-t align-top">
-                <td className="px-3 py-1.5 text-foreground">{change.label}</td>
-                <td className="px-3 py-1.5 break-words text-muted-foreground">
-                  {change.from === null ? (
-                    "—"
-                  ) : (
-                    <s className="decoration-muted-foreground">
-                      {auditValueText(change.from)}
-                    </s>
-                  )}
-                </td>
-                <td className="px-3 py-1.5 break-words text-foreground">
-                  {auditValueText(change.to)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p className="text-xs text-muted-foreground">{d.diffEmpty}</p>
-      )}
-      <details className="text-xs text-muted-foreground">
-        <summary className="w-fit cursor-pointer rounded-xs outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
-          {d.technicalDetails}
-        </summary>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <code className="text-foreground">{entry.action}</code>
-          {entry.summary ? (
-            <span className="break-all">{entry.summary}</span>
-          ) : null}
-          {entry.entityId ? (
-            <CopyButton
-              value={entry.entityId}
-              label={d.copyId}
-              copiedLabel={d.copiedId}
-              failedLabel={d.copyIdFailed}
-              ariaLabel={d.copyIdAria(formatOrderNumber(entry.entityId))}
-            />
-          ) : null}
-        </div>
-      </details>
-    </div>
-  );
-}
-
 /* ── Columns ────────────────────────────────────────────────────────────── */
 
 /**
@@ -269,7 +162,7 @@ export const AUDIT_COLUMNS_WIDTH_BUDGET = 1136 - 44 - 2;
 
 /**
  * Columns (AuditLogProposal Ж1, Ж6). Sortable exactly where `AuditLogQueryDto`
- * sorts: `createdAt`, `actorEmail`, `action`. «Об'єкт» (type + full id) stays
+ * sorts: `createdAt`, `actorEmail`, `action`. «Об'єкт» (type + name) stays
  * one click away in «Колонки», unsorted — ordering by the type alone would
  * sort half of a cell.
  */
@@ -303,24 +196,26 @@ export function buildAuditColumns(
       sortField: "action",
       defaultWidth: 720,
       minWidth: 240,
-      cell: (entry) => <WhatCell entry={entry} />,
+      cell: (entry) => <AuditEntrySentence entry={entry} />,
     },
     {
       id: "object",
       label: d.colEntity,
       defaultVisible: false,
       defaultWidth: 240,
-      cell: (entry) =>
-        entry.entityType ? (
+      // The record by name (TASK-2534); its full id is in «Технічні деталі».
+      cell: (entry) => {
+        if (!entry.entityType) return d.noEntity;
+        const name = auditObjectName(entry);
+        return (
           <span className="flex flex-col text-muted-foreground">
             <span>{ENTITY_LABELS[entry.entityType] ?? entry.entityType}</span>
-            {entry.entityId ? (
-              <code className="text-xs break-all">{entry.entityId}</code>
+            {name ? (
+              <span className="break-words text-foreground">{name}</span>
             ) : null}
           </span>
-        ) : (
-          d.noEntity
-        ),
+        );
+      },
     },
   ];
 }
@@ -351,6 +246,11 @@ const getRowId = (entry: AuditEntry) => entry.id;
  * sorted by time. The three selects moved into «Фільтри» together with the
  * period the API always accepted; applied filters are chips.
  *
+ * TASK-2534: the sentence and the opened entry come from `@/features/audit-entry`
+ * — the one formatter every reader of the log shares. Records are named (the
+ * API resolves `refs`), and anything that cannot be said in words — an unnamed
+ * field, an unresolved id, a version token — sits in the technical details.
+ *
  * The state stays in the URL (TASK-356): `?action=` (the toolbar search — an
  * EXACT match on the server, so the raw key in the details is what to type),
  * `?actorId=`, `?actorRole=`, `?entityType=`, `?from=`/`?to=` (Kyiv days),
@@ -370,8 +270,8 @@ const getRowId = (entry: AuditEntry) => entry.id;
  *
  * Not drawn, because the API does not provide them (TASK-1068's API tails):
  * quick views by area (one `entityType` per request), several people at once,
- * the «Власник» level filter, a free-text search over names and objects, the
- * object's name in the sentence, human «Було» for most entries, an export.
+ * the «Власник» level filter, a free-text search over names and objects, human
+ * «Було» for most entries, an export.
  */
 export function AuditLogView() {
   const searchParams = useSearchParams();
@@ -512,7 +412,7 @@ export function AuditLogView() {
           {actor.badge}
         </div>
         <div className="flex items-start justify-between gap-2">
-          <WhatCell entry={entry} />
+          <AuditEntrySentence entry={entry} />
           {parts.expand}
         </div>
       </div>
@@ -579,7 +479,7 @@ export function AuditLogView() {
             ? (entry) => dayGroup(entry.createdAt, dataUpdatedAt)
             : undefined
         }
-        renderExpanded={(entry) => <EntryDetails entry={entry} />}
+        renderExpanded={(entry) => <AuditEntryDetails entry={entry} />}
         renderCard={renderCard}
         isLoading={isLoading}
         isError={isError}
