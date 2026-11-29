@@ -472,6 +472,10 @@ export const dict = {
       // undoable bulk action (named like the product one, TASK-837), and the
       // list an irreversible bulk action shows before it runs.
       undoLabel: "Скасувати останню масову дію",
+      // A step of the undo answered 404: a row (or the group it returns to) was
+      // deleted meanwhile, so that step cannot be replayed.
+      undoMissing: (restored: number, missing: number) =>
+        `Масову дію скасовано частково: повернуто ${restored}, не повернуто ${missing} — частину записів або те, до чого їх повертали, уже видалено. Перевірте ці записи вручну.`,
       cannotUndo: "Кнопки «Скасувати» після цієї дії не буде",
       andMore: (count: number) => `і ще ${count}`,
       confirmListAria: "Що зміниться",

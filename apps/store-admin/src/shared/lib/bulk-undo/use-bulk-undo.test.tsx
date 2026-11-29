@@ -5,6 +5,14 @@ import type { BulkUndoPlan } from "./bulk-undo-plan";
 import { useBulkUndo, type BulkUndoTexts } from "./use-bulk-undo";
 import { useRegistryUndoOffer } from "./use-registry-undo-offer";
 
+const mockAnnounceAssertive = jest.fn();
+jest.mock("@/shared/ui/live-announcer", () => ({
+  useAnnouncer: () => ({
+    announcePolite: jest.fn(),
+    announceAssertive: mockAnnounceAssertive,
+  }),
+}));
+
 jest.mock("@/shared/ui/toast", () => ({
   toast: {
     undo: jest.fn(() => "undo-toast"),
@@ -18,6 +26,7 @@ const texts: BulkUndoTexts = {
   announceUndoing: (count) => `undoing ${count}`,
   announceUndone: (count) => `undone ${count}`,
   announceUndoFailed: "failed",
+  announceUndoMissing: (restored, missing) => `missing ${restored} ${missing}`,
 };
 
 const PLAN: BulkUndoPlan<string> = {
@@ -47,6 +56,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   (toast.undo as jest.Mock).mockClear();
   (toast.dismiss as jest.Mock).mockClear();
+  mockAnnounceAssertive.mockClear();
 });
 
 afterEach(() => {
@@ -122,7 +132,7 @@ describe("useBulkUndo (TASK-2539)", () => {
     expect(runStep).not.toHaveBeenCalled();
   });
 
-  it("after a partial failure retries only the steps that did not land", async () => {
+  it("after a partial failure still tries the later steps, then retries only the failed one", async () => {
     const runStep = jest
       .fn()
       .mockResolvedValueOnce(0)
@@ -136,19 +146,66 @@ describe("useBulkUndo (TASK-2539)", () => {
 
     act(() => result.current.undo());
     await flush();
-    expect(runStep).toHaveBeenCalledTimes(2);
+    // The failing READ step does not hold back ARCHIVED.
+    expect(runStep.mock.calls.map(([value]) => value)).toEqual([
+      "NEW",
+      "READ",
+      "ARCHIVED",
+    ]);
     expect(onSettled).toHaveBeenCalledTimes(1);
-    // Still on offer, with only the rest.
+    expect(mockAnnounceAssertive).toHaveBeenLastCalledWith("failed");
+    // Still on offer, with only the failed step.
     expect(result.current.canUndo).toBe(true);
 
     act(() => result.current.undo());
     await flush();
-    expect(runStep.mock.calls.slice(2).map(([value]) => value)).toEqual([
+    expect(runStep.mock.calls.slice(3).map(([value]) => value)).toEqual([
       "READ",
-      "ARCHIVED",
     ]);
     expect(onSettled).toHaveBeenCalledTimes(2);
     expect(result.current.canUndo).toBe(false);
+  });
+
+  it("drops a step whose rows were deleted meanwhile (404) and says so", async () => {
+    const gone = Object.assign(new Error("gone"), {
+      response: { status: 404 },
+    });
+    const runStep = jest
+      .fn()
+      .mockResolvedValueOnce(0)
+      .mockRejectedValueOnce(gone)
+      .mockResolvedValue(0);
+    const { result } = setup(runStep);
+    act(() => result.current.prepare(PLAN));
+    act(() => {
+      result.current.commit();
+    });
+
+    act(() => result.current.undo());
+    await flush();
+    expect(runStep).toHaveBeenCalledTimes(3);
+    // NEW (2) and ARCHIVED (1) are back; READ (1) can never be replayed.
+    expect(mockAnnounceAssertive).toHaveBeenLastCalledWith("missing 3 1");
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("a repeated write that changed nothing keeps the earlier offer", async () => {
+    const { result, runStep } = setup();
+    act(() => result.current.prepare(PLAN));
+    act(() => {
+      result.current.commit();
+    });
+    let count: number | null = 0;
+    act(() => result.current.prepare(null));
+    act(() => {
+      count = result.current.commit();
+    });
+    expect(count).toBeNull();
+    expect(result.current.canUndo).toBe(true);
+
+    act(() => result.current.undo());
+    await flush();
+    expect(runStep).toHaveBeenCalledTimes(3);
   });
 
   it("a partial failure does not buy a fresh window", async () => {

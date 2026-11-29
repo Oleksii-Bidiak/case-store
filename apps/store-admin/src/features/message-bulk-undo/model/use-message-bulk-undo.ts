@@ -63,6 +63,7 @@ export function useMessageBulkUndo(): MessageBulkUndoApi {
       announceUndoing: t.announceUndoing,
       announceUndone: t.announceUndone,
       announceUndoFailed: t.announceUndoFailed,
+      announceUndoMissing: dict.common.registry.undoMissing,
     },
     runStep: async (status, ids) => {
       await mutation.mutateAsync({ data: { ids, status } });

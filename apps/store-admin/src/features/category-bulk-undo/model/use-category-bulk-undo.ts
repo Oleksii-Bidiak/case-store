@@ -65,6 +65,7 @@ export function useCategoryBulkUndo(): CategoryBulkUndoApi {
       announceUndoing: t.announceUndoing,
       announceUndone: t.announceUndone,
       announceUndoFailed: t.announceUndoFailed,
+      announceUndoMissing: dict.common.registry.undoMissing,
     },
     runStep: async (isActive, ids) => {
       const response = await mutation.mutateAsync({ data: { ids, isActive } });

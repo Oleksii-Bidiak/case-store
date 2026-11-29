@@ -92,6 +92,7 @@ export function useProductBulkUndo(): ProductBulkUndoApi {
       announceUndoing: t.announceUndoing,
       announceUndone: t.announceUndone,
       announceUndoFailed: t.announceUndoFailed,
+      announceUndoMissing: dict.common.registry.undoMissing,
     },
     /** Resolves to how many of `ids` the server left as they were. */
     runStep: async (value, ids, plan) => {

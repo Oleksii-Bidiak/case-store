@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { UNDO_WINDOW_MS } from "@/shared/lib/list-reorder/use-reorder-lifecycle";
+import { apiErrorStatus } from "@/shared/lib/api-error-message";
 import { useAnnouncer } from "@/shared/ui/live-announcer";
 import { countPlanIds, withoutIds, type BulkUndoPlan } from "./bulk-undo-plan";
 
@@ -15,6 +16,11 @@ export interface BulkUndoTexts {
   /** Counts what was actually undone (planned minus skipped). */
   announceUndone: (count: number) => string;
   announceUndoFailed: string;
+  /**
+   * Some rows (or what they return to) were deleted meanwhile, so their step
+   * could not be replayed; the rest landed (`restored`).
+   */
+  announceUndoMissing: (restored: number, missing: number) => string;
 }
 
 export interface UseBulkUndoOptions<V, P extends BulkUndoPlan<V>> {
@@ -75,10 +81,11 @@ interface UndoOffer<P> {
  * rows on screen right before the write (`buildBulkUndoPlan`).
  *
  * ── What it does NOT promise (documented, not hidden) ────────────────────────
- * - **Not atomic.** Three previous values are three requests. If the second one
- *   fails, the first stays reverted; the finished steps are dropped from the
- *   offer so pressing «Скасувати» again retries only what is left. An atomic
- *   bulk-restore endpoint is TASK-1310.
+ * - **Not atomic.** Three previous values are three requests. Each is tried; the
+ *   ones that landed stay reverted and are dropped from the offer, so pressing
+ *   «Скасувати» again retries only the failed ones. A step answered 404 (a row
+ *   deleted meanwhile) is dropped for good and named in the announcement. An
+ *   atomic bulk-restore endpoint is TASK-1310.
  * - **Last action only, and only for a while.** A newer bulk action replaces the
  *   offer; after `UNDO_WINDOW_MS` (the reorder-undo window) it lapses — by then
  *   someone else may have edited the same rows, and replaying a stale snapshot
@@ -118,9 +125,10 @@ export function useBulkUndo<V, P extends BulkUndoPlan<V> = BulkUndoPlan<V>>(
     (skippedIds: readonly string[] = []) => {
       const plan = withoutIds(preparedRef.current, skippedIds);
       preparedRef.current = null;
-      // `null` plan: nothing actually changed, so there is nothing to offer — and
-      // an older offer is stale now either way.
-      setOffer(plan ? { plan, expiresAt: Date.now() + UNDO_WINDOW_MS } : null);
+      // `null` plan: nothing actually changed (the kept selection makes a
+      // repeated «Приховати» easy, TASK-2530), so there is nothing new to offer —
+      // and the older offer still restores exactly what it did, so it stays.
+      if (plan) setOffer({ plan, expiresAt: Date.now() + UNDO_WINDOW_MS });
       // Tell a screen-reader user the undo exists, naming the control by its
       // label (the reorder commit announcement does the same). The caller calls
       // `commit` last in its `onSuccess` — after clearing the selection — so this
@@ -142,26 +150,49 @@ export function useBulkUndo<V, P extends BulkUndoPlan<V> = BulkUndoPlan<V>>(
     const total = countPlanIds(plan);
     announcePolite(texts.announceUndoing(total));
 
-    const remaining = [...plan.steps];
+    // Every step is tried: they restore disjoint rows, so one failing step must
+    // not hold the others back. The bulk endpoints are all-or-nothing, so a 404
+    // means a row of that step (or the group it returns to) is gone — retrying
+    // can never succeed, so the step is dropped and the operator told. Any
+    // other failure keeps its step for a second press.
+    const failed: P["steps"][number][] = [];
     let skipped = 0;
+    let missing = 0;
     try {
-      while (remaining.length > 0) {
-        const step = remaining[0];
-        skipped += await optionsRef.current.runStep(step.value, step.ids, plan);
-        remaining.shift();
+      for (const step of plan.steps) {
+        try {
+          skipped += await optionsRef.current.runStep(
+            step.value,
+            step.ids,
+            plan,
+          );
+        } catch (error) {
+          if (apiErrorStatus(error) === 404) missing += step.ids.length;
+          else failed.push(step);
+        }
       }
-      setOffer(null);
       // Count what was actually undone: a product re-show skips unready ones.
-      announcePolite(texts.announceUndone(total - skipped));
-    } catch {
-      // Keep only what is still to do: a second press retries the rest
-      // instead of replaying the steps that already landed.
-      setOffer(
-        remaining.length > 0 && Date.now() < expiresAt
-          ? { plan: { ...plan, steps: remaining }, expiresAt }
-          : null,
-      );
-      announceAssertive(texts.announceUndoFailed);
+      const restored =
+        total -
+        skipped -
+        missing -
+        failed.reduce((sum, step) => sum + step.ids.length, 0);
+      if (failed.length > 0) {
+        // Keep only what is still to do: a second press retries the rest
+        // instead of replaying the steps that already landed.
+        setOffer(
+          Date.now() < expiresAt
+            ? { plan: { ...plan, steps: failed }, expiresAt }
+            : null,
+        );
+        announceAssertive(texts.announceUndoFailed);
+      } else if (missing > 0) {
+        setOffer(null);
+        announceAssertive(texts.announceUndoMissing(restored, missing));
+      } else {
+        setOffer(null);
+        announcePolite(texts.announceUndone(restored));
+      }
     } finally {
       setPending(false);
       optionsRef.current.onSettled?.(plan);
