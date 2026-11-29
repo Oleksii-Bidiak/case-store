@@ -111,3 +111,52 @@ describe("useReviewBulkModeration", () => {
     expect(bodies[0]).toEqual({ ids: IDS, action: "reject" });
   });
 });
+
+/**
+ * TASK-2539: a verdict has no «Скасувати» (the API cannot put a review back to
+ * PENDING), so both prompts list what will change — up to ten rows, then
+ * «і ще N» — and say the action cannot be undone.
+ */
+describe("useReviewBulkModeration — the irreversible list (TASK-2539)", () => {
+  const MANY = Array.from({ length: 12 }, (_, index) => `review-${index + 1}`);
+  // The last selected row is no longer on screen: it is only counted.
+  const nameOf = (id: string) =>
+    id === "review-12" ? undefined : `Чохол — автор ${id}`;
+
+  function ListHarness() {
+    const bulk = useReviewBulkModeration({ nameOf });
+    return (
+      <>
+        <button type="button" onClick={() => bulk.moderate(MANY, "approve")}>
+          approve
+        </button>
+        <button type="button" onClick={() => bulk.moderate(MANY, "reject")}>
+          reject
+        </button>
+        {bulk.confirmDialog}
+      </>
+    );
+  }
+
+  it.each(["approve", "reject"])(
+    "%s: names ten reviews, counts the rest and says it cannot be undone",
+    async (action) => {
+      const user = userEvent.setup();
+      stubModerate();
+      renderWithProviders(<ListHarness />);
+
+      await user.click(screen.getByRole("button", { name: action }));
+      const prompt = await screen.findByRole("alertdialog");
+      const list = within(prompt).getByRole("list", {
+        name: dict.common.registry.confirmListAria,
+      });
+      const items = within(list).getAllByRole("listitem");
+      expect(items).toHaveLength(11);
+      expect(items[0]).toHaveTextContent("Чохол — автор review-1");
+      expect(items[9]).toHaveTextContent("Чохол — автор review-10");
+      expect(items[10]).toHaveTextContent(dict.common.registry.andMore(2));
+      expect(prompt).not.toHaveTextContent("review-11");
+      expect(prompt).toHaveTextContent(dict.common.registry.cannotUndo);
+    },
+  );
+});

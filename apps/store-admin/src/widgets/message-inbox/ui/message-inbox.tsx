@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { LockIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -17,6 +17,8 @@ import {
 import { PERM } from "@/entities/permission";
 import { useAuth } from "@/entities/session";
 import { useMessageBulkStatus } from "@/features/message-bulk-status";
+import { useMessageBulkUndo } from "@/features/message-bulk-undo";
+import { useRegistryUndoOffer } from "@/shared/lib/bulk-undo";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { useTableSort } from "@/shared/lib/use-table-sort";
 import { OPERATIONAL_LIST_QUERY } from "@/shared/lib/query-freshness";
@@ -405,9 +407,37 @@ function MessageInboxView() {
     selectionResetKey: `${status ?? ""}|${searchParam}`,
   });
   const { selection } = registry;
-  const bulk = useMessageBulkStatus({ onSuccess: selection.clear });
+  // TASK-2539: «Скасувати останню масову дію». The selection survives paging,
+  // so the snapshot reads every row seen this visit, not just this page.
+  const seenRows = useRef(new Map<string, ContactMessageEntity>());
+  useEffect(() => {
+    for (const message of messages) seenRows.current.set(message.id, message);
+  }, [messages]);
+  const bulkUndo = useMessageBulkUndo();
+  const bulk = useMessageBulkStatus({
+    onSuccess: () => {
+      selection.clear();
+      // Last, so the undo announcement is what stays in the polite region.
+      offerUndo(d.bulk.toastUpdated);
+    },
+  });
+  // Called from `onSuccess` only, long after this line has run.
+  const { offerUndo, overflowItem: undoItem } = useRegistryUndoOffer({
+    bulkUndo,
+    forwardPending: bulk.isPending || bulkUndo.isPending,
+    label: dict.common.registry.undoLabel,
+    itemForms: d.itemForms,
+  });
   const selectedIds = [...selection.selectedIds];
   const selectedCount = selection.selectedCount;
+  const setBulkStatus = (status: BulkContactMessageStatusDtoStatus) => {
+    const rows = selectedIds
+      .map((id) => seenRows.current.get(id))
+      .filter((row): row is ContactMessageEntity => row !== undefined);
+    bulkUndo.prepare(selectedIds, rows, status);
+    bulk.setStatus(selectedIds, status);
+  };
+  const bulkPending = bulk.isPending || bulkUndo.isPending;
 
   const update = useAdminContactUpdate();
   const setRowStatus = (
@@ -553,17 +583,18 @@ function MessageInboxView() {
           canWrite
             ? {
                 idleHint: d.bulkIdleHint,
-                isPending: bulk.isPending,
+                isPending: bulkPending,
+                overflowWhenIdle: true,
+                overflow: [undoItem],
                 actions: (
                   <>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={bulk.isPending}
+                      disabled={bulkPending}
                       onClick={() =>
-                        bulk.setStatus(
-                          selectedIds,
+                        setBulkStatus(
                           BulkContactMessageStatusDtoStatus.IN_PROGRESS,
                         )
                       }
@@ -574,12 +605,9 @@ function MessageInboxView() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={bulk.isPending}
+                      disabled={bulkPending}
                       onClick={() =>
-                        bulk.setStatus(
-                          selectedIds,
-                          BulkContactMessageStatusDtoStatus.READ,
-                        )
+                        setBulkStatus(BulkContactMessageStatusDtoStatus.READ)
                       }
                     >
                       {d.bulk.markRead(selectedCount)}
@@ -588,10 +616,9 @@ function MessageInboxView() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={bulk.isPending}
+                      disabled={bulkPending}
                       onClick={() =>
-                        bulk.setStatus(
-                          selectedIds,
+                        setBulkStatus(
                           BulkContactMessageStatusDtoStatus.ARCHIVED,
                         )
                       }

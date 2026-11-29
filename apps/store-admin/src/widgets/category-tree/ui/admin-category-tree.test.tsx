@@ -27,6 +27,7 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { resetReorderLock } from "@/shared/lib/reorder-lock";
+import { countLabel } from "@/shared/lib/plural";
 import { getCategoryControllerGetAdminTreeQueryKey } from "@/entities/category";
 import { toast } from "@/shared/ui/toast";
 import { WithAuth } from "@/entities/session/model/auth-context.fixture";
@@ -1239,6 +1240,45 @@ describe("AdminCategoryTree — multi-select + bulk status (TASK-293)", () => {
     ).not.toBeInTheDocument();
 
     confirmSpy.mockRestore();
+  });
+
+  it("TASK-2539: a bulk hide offers «Скасувати» in a toast and in «⋯», and the undo re-shows them", async () => {
+    mockReorder();
+    mockBulkStatus();
+    undoToast.mockClear();
+    await renderTree();
+
+    const undoItem = async () => {
+      await userEvent.click(
+        screen.getByRole("button", { name: dict.common.registry.bulkMoreAria }),
+      );
+      return screen.findByRole("menuitem", {
+        name: dict.common.registry.undoLabel,
+      });
+    };
+    // Inert before any bulk action.
+    expect(await undoItem()).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(checkboxOf(A));
+    await userEvent.click(checkboxOf(B));
+    await userEvent.click(
+      screen.getByRole("button", { name: bulkDict.deactivate(2) }),
+    );
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: bulkDict.deactivate(2),
+      }),
+    );
+
+    await waitFor(() => expect(undoToast).toHaveBeenCalledTimes(1));
+    expect(undoToast.mock.calls[0][0]).toBe(
+      bulkDict.toastHidden(countLabel(2, dict.categories.tree.bulkItemForms)),
+    );
+
+    await userEvent.click(await undoItem());
+    await waitFor(() => expect(bulkBodies).toHaveLength(2));
+    expect(bulkBodies[1]).toEqual({ ids: [A, B], isActive: true });
   });
 
   it("cancelling the blast-radius confirmation fires ZERO mutations", async () => {

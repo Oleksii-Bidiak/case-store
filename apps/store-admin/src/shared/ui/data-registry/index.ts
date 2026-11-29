@@ -29,8 +29,18 @@ export {
 export {
   useRegistrySelection,
   type RegistrySelection,
+  type RegistrySelectionPersistOptions,
   type UseRegistrySelectionOptions,
 } from "./use-registry-selection";
+export {
+  REGISTRY_SELECTION_VERSION,
+  SELECTION_TTL_MS,
+  createLocalStorageRegistrySelectionStore,
+  localStorageRegistrySelectionStore,
+  registrySelectionStorageKey,
+  type RegistrySelectionStore,
+  type StoredRegistrySelection,
+} from "./registry-selection-store";
 export {
   FilterChips,
   QuickViews,
@@ -82,6 +92,11 @@ export {
   RegistryBulkBar,
   type RegistryBulkBarProps,
 } from "./registry-bulk-bar";
+export {
+  BULK_CONFIRM_LIST_LIMIT,
+  BulkConfirmList,
+  type BulkConfirmListProps,
+} from "./bulk-confirm-list";
 export {
   REGISTRY_CARD_QUERY,
   REGISTRY_ROW_ACTION_WIDTH,

@@ -1,4 +1,7 @@
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsNotEmpty,
   IsOptional,
   IsInt,
   IsNumber,
@@ -32,6 +35,12 @@ export const PRODUCT_LIST_SORT_FIELDS = [
   'bestselling',
   'deletedAt',
 ] as const;
+
+/**
+ * Hard cap on `ids` per admin-list request (TASK-2530). The page size is capped
+ * at 100 as well, so one chunk of ids always fits on one page of the answer.
+ */
+export const PRODUCT_LIST_MAX_IDS = 100;
 
 /**
  * DTO for querying the product list (public endpoint).
@@ -314,6 +323,42 @@ export class ProductListQueryDto {
   // bounding what reaches the parser.
   @MaxLength(600, { message: 'specs must be at most 600 characters' })
   specs?: string;
+
+  @ApiProperty({
+    description:
+      `Narrow the ADMIN listing to these product ids (TASK-2530), at most ${PRODUCT_LIST_MAX_IDS}. ` +
+      'Comma-separated (`?ids=a,b`); repeated params (`?ids=a&ids=b`) are tolerated too. ' +
+      'AND-ed with every other filter, so an id that left the filter (or was deleted, ' +
+      'under the live view) is simply absent from the answer — the admin panel prunes a ' +
+      'kept selection that way. Ignored by the public listing.',
+    type: String,
+    example: '550e8400-e29b-41d4-a716-446655440000,660e8400-e29b-41d4-a716-446655440001',
+    required: false,
+  })
+  @IsOptional()
+  // Same `obj[key]` read and split as `ProductCardsQueryDto.ids` (TASK-211): the
+  // global ValidationPipe's `enableImplicitConversion` may coerce the raw value
+  // before this transform. Absent or blank collapses to `undefined` — an empty
+  // list would read as "filtered to nothing", which is never what was meant.
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
+    const raw = obj[key];
+    if (raw === undefined || raw === null) return undefined;
+    const parts = Array.isArray(raw) ? raw : [raw];
+    const ids = parts
+      .filter((part): part is string => typeof part === 'string')
+      .flatMap((part) => part.split(','))
+      .map((id) => id.trim())
+      .filter((id) => id !== '');
+    return ids.length > 0 ? ids : undefined;
+  })
+  @IsArray({ message: 'ids must be a list of product ids' })
+  @ArrayMaxSize(PRODUCT_LIST_MAX_IDS, {
+    message: `ids must contain at most ${PRODUCT_LIST_MAX_IDS} ids`,
+  })
+  @IsString({ each: true, message: 'each id must be a string' })
+  @IsNotEmpty({ each: true, message: 'each id must be non-empty' })
+  @MaxLength(64, { each: true, message: 'each id must be at most 64 characters' })
+  ids?: string[];
 
   @ApiProperty({
     description:

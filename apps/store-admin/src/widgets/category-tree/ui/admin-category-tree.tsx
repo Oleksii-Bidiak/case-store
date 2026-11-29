@@ -53,6 +53,8 @@ import {
   CategoryBulkActionsBar,
   useCategoryBulkStatus,
 } from "@/features/category-bulk-status";
+import { useCategoryBulkUndo } from "@/features/category-bulk-undo";
+import { useRegistryUndoOffer } from "@/shared/lib/bulk-undo";
 import {
   MAX_TREE_LEVELS,
   applyIntent,
@@ -321,7 +323,29 @@ function CategoryTreeView() {
     setAnchorId(null);
   }, []);
 
-  const bulk = useCategoryBulkStatus({ onSuccess: clearSelection });
+  // TASK-2539: «Скасувати останню масову дію» — each category back to its own
+  // previous status. The snapshot is the tree on screen right before the write.
+  const bulkUndo = useCategoryBulkUndo();
+  const pendingStatus = useRef(true);
+  const bulk = useCategoryBulkStatus({
+    onSuccess: () => {
+      clearSelection();
+      // Last, so the undo announcement is what stays in the polite region.
+      offerUndo(pendingStatus.current ? b.toastShown : b.toastHidden);
+    },
+  });
+  // Called from `onSuccess` only, long after this line has run.
+  const { offerUndo, overflowItem: undoItem } = useRegistryUndoOffer({
+    bulkUndo,
+    forwardPending: bulk.isPending || bulkUndo.isPending,
+    label: dict.common.registry.undoLabel,
+    itemForms: t.bulkItemForms,
+  });
+  const setBulkStatus = (ids: string[], isActive: boolean) => {
+    pendingStatus.current = isActive;
+    bulkUndo.prepare(ids, serverItems, isActive);
+    bulk.setStatus(ids, isActive);
+  };
 
   // Focus follows the NODE, never the position (§7.5) — re-focus after any
   // render that moved the row (preview step, commit, refetch).
@@ -1258,9 +1282,10 @@ function CategoryTreeView() {
         <>
           <CategoryBulkActionsBar
             selectedCount={selectedIds.size}
-            isPending={bulk.isPending}
-            onActivate={() => bulk.setStatus([...selectedIds], true)}
-            onDeactivate={() => bulk.setStatus([...selectedIds], false)}
+            isPending={bulk.isPending || bulkUndo.isPending}
+            onActivate={() => setBulkStatus([...selectedIds], true)}
+            onDeactivate={() => setBulkStatus([...selectedIds], false)}
+            overflow={[undoItem]}
             onClear={() => {
               clearSelection();
               announcePolite(b.announce.cleared);

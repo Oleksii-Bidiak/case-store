@@ -303,6 +303,9 @@ export class ProductService {
       // `toListParams` is shared with the public storefront listing, which must
       // stay live-only whatever query string it is handed.
       deleted: query.deleted,
+      // TASK-2530: the kept-selection pruning query. Set here and nowhere else:
+      // the public listing is cached, and its key does not know about ids.
+      ids: query.ids,
       // TASK-656 (Т8): «Видалені» reads newest-DELETION-first unless the
       // operator picked a column — the product deleted by mistake a minute ago
       // is the one they came for, and by creation date it could sit on the

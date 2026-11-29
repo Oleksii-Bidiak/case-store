@@ -11,6 +11,7 @@ import {
 import {
   useRegistrySelection,
   type RegistrySelection,
+  type RegistrySelectionPersistOptions,
 } from "./use-registry-selection";
 
 /** Column floor when a column does not declare its own. */
@@ -72,6 +73,11 @@ export interface UseDataRegistryOptions<T> {
   store?: RegistrySettingsStore;
   /** Selection is dropped whenever this changes (e.g. the filter query). */
   selectionResetKey?: string;
+  /**
+   * Remember the selection across reloads and bulk actions, per table and user
+   * (TASK-2530). Opt-in; without it the selection lives in memory only.
+   */
+  persistSelection?: RegistrySelectionPersistOptions;
 }
 
 export interface DataRegistryController<T> {
@@ -102,6 +108,7 @@ export function useDataRegistry<T>({
   getRowId,
   store = localStorageRegistrySettingsStore,
   selectionResetKey,
+  persistSelection,
 }: UseDataRegistryOptions<T>): DataRegistryController<T> {
   const defaults = React.useMemo<RegistryColumnDefault[]>(
     () =>
@@ -142,6 +149,7 @@ export function useDataRegistry<T>({
   const selection = useRegistrySelection({
     rowIds,
     resetKey: selectionResetKey,
+    persist: persistSelection,
   });
 
   return {

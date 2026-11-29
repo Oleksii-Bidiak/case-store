@@ -1,7 +1,8 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { getProductControllerAdminFindAllQueryKey } from "@/entities/product";
+import { invalidateProductCards } from "@/entities/product";
+import { invalidateProductGroupCards } from "@/entities/product-group";
 // Straight from the generated client: the hook has exactly one caller, so
 // re-exporting it through the product entity would add a hop and nothing else.
 import { useProductControllerSetGroupMany } from "@/shared/api";
@@ -47,10 +48,11 @@ export function useProductBulkGroup({
     announceSaving: (count) => t.announceGroupSaving(count),
     announceDone: (response) => t.announceGroupDone(response.data.updatedCount),
     announceFailed: t.announceGroupFailed,
-    onWritten: () => {
-      void queryClient.invalidateQueries({
-        queryKey: getProductControllerAdminFindAllQueryKey(),
-      });
+    onWritten: (_response, ids) => {
+      // The list, every moved product's card and the group cards whose
+      // members changed (TASK-2532).
+      invalidateProductCards(queryClient, ids);
+      invalidateProductGroupCards(queryClient);
     },
     onSuccess,
   });

@@ -175,6 +175,28 @@ describe('buildProductListWhere', () => {
       expect(buildProductListWhere({ onSale: true }).id).toEqual({ in: [] });
       expect(buildProductListWhere({ onSale: false }, ['p1'])).not.toHaveProperty('id');
     });
+
+    // TASK-2530: the admin panel prunes a kept selection with `ids` + the filter.
+    it('narrows to explicit ids alongside the other filters', () => {
+      const where = buildProductListWhere({ ids: ['p1', 'p2'], isActive: false, brandId: 'b1' });
+
+      expect(where.id).toEqual({ in: ['p1', 'p2'] });
+      expect(where).toMatchObject({ deletedAt: null, isActive: false, brandId: 'b1' });
+      expect(buildProductListWhere({})).not.toHaveProperty('id');
+    });
+
+    it('intersects explicit ids with on-sale ids rather than letting either widen', () => {
+      expect(buildProductListWhere({ ids: ['p1', 'p2'], onSale: true }, ['p2', 'p3']).id).toEqual({
+        in: ['p2'],
+      });
+      expect(buildProductListWhere({ ids: ['p1'], onSale: true }).id).toEqual({ in: [] });
+    });
+
+    it('keeps the tombstone view when narrowing by ids', () => {
+      expect(buildProductListWhere({ ids: ['p1'], deleted: true }).deletedAt).toEqual({
+        not: null,
+      });
+    });
   });
 
   describe('spec facets', () => {

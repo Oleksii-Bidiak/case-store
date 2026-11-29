@@ -26,3 +26,5 @@ export type {
 
 // TASK-2537: the group past the cache, for a save refused as stale.
 export { fetchFreshProductGroup } from "./lib/fetch-fresh-product-group";
+// TASK-2532: a bulk move evicts every group card.
+export { invalidateProductGroupCards } from "./lib/invalidate-product-group-cards";

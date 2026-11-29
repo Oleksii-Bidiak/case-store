@@ -125,6 +125,10 @@ export interface DataRegistryProps<T> {
     /** Keep «⋯» on the idle bar (see `RegistryBulkBar.overflowWhenIdle`). */
     overflowWhenIdle?: boolean;
     isPending?: boolean;
+    /** A line under the bar (see `RegistryBulkBar.notice`). */
+    notice?: React.ReactNode;
+    /** After «Зняти вибір» cleared the selection — e.g. to drop `notice`. */
+    onCleared?: () => void;
   };
 
   /* states */
@@ -314,7 +318,12 @@ export function DataRegistry<T>({
               overflow={bulk.overflow}
               overflowWhenIdle={bulk.overflowWhenIdle}
               isPending={bulk.isPending}
-              onClear={selection.clear}
+              selectionPersisted={selection.isPersisted}
+              notice={bulk.notice}
+              onClear={() => {
+                selection.clear();
+                bulk.onCleared?.();
+              }}
             />
           ) : null}
         </div>

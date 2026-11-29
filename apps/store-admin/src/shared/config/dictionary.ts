@@ -467,6 +467,21 @@ export const dict = {
       noResults: (query: string) => `Нічого не знайдено за запитом «${query}».`,
       // Rows with a detail panel (wave 198, AuditLogProposal Ж2).
       expandRowAria: (label: string) => `Деталі: ${label}`,
+
+      // TASK-2539: «Скасувати останню масову дію» on every registry with an
+      // undoable bulk action (named like the product one, TASK-837), and the
+      // list an irreversible bulk action shows before it runs.
+      undoLabel: "Скасувати останню масову дію",
+      // A step of the undo answered 404: a row (or the group it returns to) was
+      // deleted meanwhile, so that step cannot be replayed.
+      undoMissing: (restored: number, missing: number) =>
+        `Масову дію скасовано частково: повернуто ${restored}, не повернуто ${missing} — частину записів або те, до чого їх повертали, уже видалено. Перевірте ці записи вручну.`,
+      cannotUndo: "Кнопки «Скасувати» після цієї дії не буде",
+      andMore: (count: number) => `і ще ${count}`,
+      confirmListAria: "Що зміниться",
+      // TASK-2530: a registry that remembers its selection in this browser.
+      bulkKeptPersistedHint:
+        "Вибір зберігається між сторінками, після масової дії й перезавантаження",
     },
     // TASK-1978: the accessible name of a bare «ⓘ» (shared/ui/info-hint) —
     // the explanation itself is its description.
@@ -606,6 +621,9 @@ export const dict = {
       skippedNotShown: (count: number, list: string, more: number) =>
         `Не показано ${countLabel(count, ["товар", "товари", "товарів"])}: ${list}` +
         (more > 0 ? ` і ще ${more}` : ""),
+      // TASK-2531: a new colour family is created straight from the move dialog.
+      groupCreateOption: (name: string) => `Створити групу «${name}»`,
+      groupCreating: (name: string) => `Створюємо групу «${name}»…`,
     },
     back: "← Товари",
     createHeading: "Створення товару",
@@ -954,6 +972,10 @@ export const dict = {
     deletedByUnnamed: "співробітник",
     // TASK-2535: the «Історія змін» column holding the expand toggle.
     historyColDetails: "Деталі",
+    // TASK-2530: the kept selection is re-checked against the filter; what
+    // left it (or was deleted) is dropped, and the bar says so once.
+    selectionPruned: (count: number) =>
+      `${countLabel(count, ["товар", "товари", "товарів"])} більше не ${pluralUk(count, ["підходить", "підходять", "підходять"])} під фільтр або ${pluralUk(count, ["видалений", "видалені", "видалені"])} — ${pluralUk(count, ["його", "їх", "їх"])} знято з вибору`,
   },
 
   // TASK-360: supplier-catalogue import.
@@ -1440,6 +1462,18 @@ export const dict = {
               : `Приховано категорій: ${count}.`,
           failed: "Не вдалося змінити статус. Спробуйте ще раз.",
         },
+        // TASK-2539: «Скасувати останню масову дію» — puts each category back
+        // to its OWN previous status, not to the opposite of the action.
+        toastShown: (label: string) => `Показуються на сайті: ${label}.`,
+        toastHidden: (label: string) =>
+          `Приховано ${label}. Вони зникли з сайту разом з усім, що під ними.`,
+        announceUndoAvailable: (count: number, undoLabel: string) =>
+          `Готово, змінено категорій: ${count}. Щоб повернути, як було, скористайтеся кнопкою «${undoLabel}».`,
+        announceUndoing: (count: number) => `Повернення ${count} категорій…`,
+        announceUndone: (count: number) =>
+          `Масову дію скасовано, повернуто категорій: ${count}`,
+        announceUndoFailed:
+          "Не вдалося скасувати масову дію повністю. Спробуйте ще раз.",
       },
       moveDialog: {
         title: (name: string) => `Перемістити „${name}“`,
@@ -2169,6 +2203,14 @@ export const dict = {
         ? "Сумісність не змінилася — у товарів уже було саме це"
         : `Сумісність змінено: ${countLabel(count, ["товар", "товари", "товарів"])}`,
     failed: "Не вдалося змінити сумісність",
+    // TASK-2539: the bulk add / remove have no «Скасувати» either, so they ask
+    // first too, with the product list under the question.
+    addConfirm: (count: number) =>
+      `Додати сумісність ${count.toLocaleString("uk-UA")} ${pluralUk(count, ["товару", "товарам", "товарам"])}?`,
+    addConfirmLabel: "Додати",
+    removeConfirm: (count: number) =>
+      `Прибрати сумісність у ${count.toLocaleString("uk-UA")} ${pluralUk(count, ["товару", "товарів", "товарів"])}?`,
+    removeConfirmLabel: "Прибрати",
   },
 
   // --- Device model coverage page (TASK-1955, artboard 3) --------------------
@@ -4467,6 +4509,16 @@ export const dict = {
       announceSaving: (count: number) => `Оновлення ${count} повідомл.…`,
       announceDone: (count: number) => `Оновлено повідомлень: ${count}`,
       announceFailed: "Не вдалося виконати масову дію",
+      // TASK-2539: «Скасувати останню масову дію» — each message goes back to
+      // its OWN previous status (a NEW one becomes NEW again).
+      toastUpdated: (label: string) => `Змінено статус: ${label}.`,
+      announceUndoAvailable: (count: number, undoLabel: string) =>
+        `Готово, змінено повідомлень: ${count}. Щоб повернути, як було, скористайтеся кнопкою «${undoLabel}».`,
+      announceUndoing: (count: number) => `Повернення ${count} повідомл.…`,
+      announceUndone: (count: number) =>
+        `Масову дію скасовано, повернуто повідомлень: ${count}`,
+      announceUndoFailed:
+        "Не вдалося скасувати масову дію повністю. Спробуйте ще раз.",
     },
 
     // Free-text search (TASK-423). A customer's second message lands weeks after

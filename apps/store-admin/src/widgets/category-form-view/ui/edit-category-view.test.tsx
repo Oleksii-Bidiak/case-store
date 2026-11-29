@@ -12,6 +12,8 @@ import { dict, STOREFRONT_URL } from "@/shared/config";
 import { toast } from "@/shared/ui/toast";
 import { getCategoryControllerGetAdminTreeQueryKey } from "@/entities/category";
 import { UnsavedChangesProvider } from "@/shared/lib/unsaved-changes";
+import { WRITES_CHANNEL_NAME } from "@/shared/lib/cross-tab-sync";
+import { useCrossTabRefresh } from "@/shared/lib/use-cross-tab-refresh";
 import { EditCategoryView } from "./edit-category-view";
 
 const mockPush = jest.fn();
@@ -853,5 +855,45 @@ describe("EditCategoryView — categories:delete without categories:write (TASK-
         name: dict.categories.delete.action,
       }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("EditCategoryView — a write in another tab (TASK-2540)", () => {
+  function CrossTab() {
+    useCrossTabRefresh();
+    return null;
+  }
+
+  it("shows the new status once the other tab announces its write — no reload", async () => {
+    const category = makeCategory(true);
+    stubCategory(category);
+    renderWithProviders(
+      <>
+        <CrossTab />
+        <EditCategoryView categoryId={CATEGORY_ID} />
+      </>,
+      { auth: WRITER },
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("switch", { name: dict.categoryForm.active }),
+      ).toBeChecked(),
+    );
+    expect(screen.getByText(dict.categories.tree.statusShown)).toBeVisible();
+
+    // The other tab hid it in bulk, and its MutationCache posted.
+    category.isActive = false;
+    const otherTab = new BroadcastChannel(WRITES_CHANNEL_NAME);
+    otherTab.postMessage({ type: "written", at: Date.now() });
+    otherTab.close();
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(dict.categories.tree.statusHidden),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("switch", { name: dict.categoryForm.active }),
+    ).not.toBeChecked();
   });
 });

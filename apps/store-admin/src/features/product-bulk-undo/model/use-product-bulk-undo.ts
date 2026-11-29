@@ -1,24 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  getProductControllerAdminFindAllQueryKey,
+  invalidateProductCards,
   skippedProductsMessage,
   useProductControllerSetStatusMany,
 } from "@/entities/product";
+import { invalidateProductGroupCards } from "@/entities/product-group";
 import { toast } from "@/shared/ui/toast";
 import {
   useProductControllerSetColorMany,
   useProductControllerSetGroupMany,
 } from "@/shared/api";
-import { UNDO_WINDOW_MS } from "@/shared/lib/list-reorder/use-reorder-lifecycle";
-import { useAnnouncer } from "@/shared/ui";
+import { planIds, useBulkUndo } from "@/shared/lib/bulk-undo";
 import { dict } from "@/shared/config";
 import {
   buildBulkUndoPlan,
-  countPlanIds,
-  withoutIds,
   type BulkUndoKind,
   type BulkUndoPlan,
   type BulkUndoRow,
@@ -50,9 +48,7 @@ export interface ProductBulkUndoApi {
   /**
    * An undo is on offer (inside the window, not yet used). It does NOT know
    * about the caller's forward bulk writes — the caller must also gate on them
-   * (`canUndo && !forwardPending`): an undo replayed while a newer write is in
-   * flight lands first, and that write then commits an offer that can never
-   * reach the value before both.
+   * (`canUndo && !forwardPending`).
    */
   canUndo: boolean;
   isPending: boolean;
@@ -60,20 +56,12 @@ export interface ProductBulkUndoApi {
 
 /**
  * «Скасувати» for the product list's bulk actions — activate / deactivate,
- * move-to-group and set-colour (TASK-837, AD-PROD-33).
+ * move-to-group and set-colour (TASK-837, AD-PROD-33). The mechanism — replay
+ * per previous value, not atomic, last action only, `UNDO_WINDOW_MS` — is the
+ * shared `useBulkUndo` (TASK-2539); this is the product adapter: which endpoint
+ * each kind replays and what the replay must refresh.
  *
- * ── How it undoes ────────────────────────────────────────────────────────────
- * There is no restore endpoint. The undo REPLAYS the same forward endpoints the
- * action used (`PATCH /products/status`, `/products/group`, `/products/color`),
- * once per distinct previous value, under the same `products:write` permission —
- * a reverse mutation, not a hidden back door. The snapshot is taken from the
- * rows on screen right before the write (`buildBulkUndoPlan`).
- *
- * ── What it does NOT promise (documented, not hidden) ────────────────────────
- * - **Not atomic.** Three previous groups are three requests. If the second one
- *   fails, the first stays reverted; the finished steps are dropped from the
- *   offer so pressing «Скасувати» again retries only what is left. An atomic
- *   bulk-restore endpoint is TASK-1310.
+ * ── Product-specific limits (documented, not hidden) ─────────────────────────
  * - **Colour undo is lossy.** The snapshot reads the colour AXIS in
  *   `attributes`; the endpoint writes both the axis and the «Колір» spec. So a
  *   product whose spec and axis disagreed comes back with both equal to the
@@ -81,77 +69,34 @@ export interface ProductBulkUndoApi {
  *   (`Колір` vs `color`); a colour the write added to the SELECT's option list
  *   stays there; and a colour definition the write had to create on a root
  *   category is not removed.
- * - **Last action only, and only for a while.** A newer bulk action replaces the
- *   offer; after `UNDO_WINDOW_MS` (the reorder-undo window) it lapses — by then
- *   someone else may have edited the same products, and replaying a stale
- *   snapshot over their work would be a silent revert.
+ * - **A group created for the move stays.** Undoing a move puts the products
+ *   back in their previous groups; a group the move dialog created on the way
+ *   is not deleted (it is simply left empty).
+ * - **Re-showing skips unready products** (TASK-2573): undoing a bulk HIDE goes
+ *   through the same show endpoint, which leaves unready products hidden — the
+ *   toast names them and the announcement counts only what came back.
+ *
+ * Every replay refreshes the list AND the open cards of the products it touched
+ * (and, for a move, the group cards) — TASK-2532.
  */
-interface UndoOffer {
-  plan: BulkUndoPlan;
-  expiresAt: number;
-}
-
 export function useProductBulkUndo(): ProductBulkUndoApi {
   const queryClient = useQueryClient();
-  const { announcePolite, announceAssertive } = useAnnouncer();
   const statusMutation = useProductControllerSetStatusMany();
   const groupMutation = useProductControllerSetGroupMany();
   const colorMutation = useProductControllerSetColorMany();
 
-  const preparedRef = useRef<BulkUndoPlan | null>(null);
-  const [offer, setOffer] = useState<UndoOffer | null>(null);
-  const [isPending, setPending] = useState(false);
-
-  // The offer lapses on its own. The deadline travels with the offer, so a
-  // partial failure that trims the steps does not buy it a fresh window.
-  useEffect(() => {
-    if (!offer) return;
-    const timer = window.setTimeout(
-      () => setOffer(null),
-      Math.max(0, offer.expiresAt - Date.now()),
-    );
-    return () => window.clearTimeout(timer);
-  }, [offer]);
-
-  const prepare = useCallback(
-    <K extends BulkUndoKind>(
-      kind: K,
-      ids: readonly string[],
-      rows: readonly BulkUndoRow[],
-      nextValue: BulkUndoValue<K>,
-    ) => {
-      preparedRef.current = buildBulkUndoPlan(kind, ids, rows, nextValue);
+  const core = useBulkUndo<boolean | string | null, BulkUndoPlan>({
+    texts: {
+      announceUndoAvailable: t.announceUndoAvailable,
+      undoLabel: t.undo,
+      announceUndoing: t.announceUndoing,
+      announceUndone: t.announceUndone,
+      announceUndoFailed: t.announceUndoFailed,
+      announceUndoMissing: dict.common.registry.undoMissing,
     },
-    [],
-  );
-
-  const commit = useCallback(
-    (skippedIds: readonly string[] = []) => {
-      const plan = withoutIds(preparedRef.current, skippedIds);
-      preparedRef.current = null;
-      // `null` plan: nothing actually changed, so there is nothing to offer — and
-      // an older offer is stale now either way.
-      setOffer(plan ? { plan, expiresAt: Date.now() + UNDO_WINDOW_MS } : null);
-      // Tell a screen-reader user the undo exists, naming the control by its
-      // label (the reorder commit announcement does the same). The caller calls
-      // `commit` last in its `onSuccess` — after `selection.clear()` — so this is
-      // the message that stays in the polite region.
-      if (!plan) return null;
-      const count = countPlanIds(plan);
-      announcePolite(t.announceUndoAvailable(count, t.undo));
-      return count;
-    },
-    [announcePolite],
-  );
-
-  const runStep = useCallback(
     /** Resolves to how many of `ids` the server left as they were. */
-    async (
-      kind: BulkUndoKind,
-      value: boolean | string | null,
-      ids: string[],
-    ): Promise<number> => {
-      switch (kind) {
+    runStep: async (value, ids, plan) => {
+      switch (plan.kind) {
         case "status": {
           const response = await statusMutation.mutateAsync({
             data: { ids, isActive: value as boolean },
@@ -174,60 +119,30 @@ export function useProductBulkUndo(): ProductBulkUndoApi {
           return 0;
       }
     },
-    [colorMutation, groupMutation, statusMutation],
+    onSettled: (plan) => {
+      invalidateProductCards(queryClient, planIds(plan));
+      if (plan.kind === "group") invalidateProductGroupCards(queryClient);
+    },
+  });
+
+  const { prepare: preparePlan } = core;
+  const prepare = useCallback(
+    <K extends BulkUndoKind>(
+      kind: K,
+      ids: readonly string[],
+      rows: readonly BulkUndoRow[],
+      nextValue: BulkUndoValue<K>,
+    ) => {
+      preparePlan(buildBulkUndoPlan(kind, ids, rows, nextValue));
+    },
+    [preparePlan],
   );
-
-  const undo = useCallback(async () => {
-    if (!offer || isPending) return;
-    const { plan, expiresAt } = offer;
-    setPending(true);
-    const total = countPlanIds(plan);
-    announcePolite(t.announceUndoing(total));
-
-    const remaining = [...plan.steps];
-    let skipped = 0;
-    try {
-      while (remaining.length > 0) {
-        const step = remaining[0];
-        skipped += await runStep(plan.kind, step.value, step.ids);
-        remaining.shift();
-      }
-      setOffer(null);
-      // Count what was actually undone: a re-show skips unready products.
-      announcePolite(t.announceUndone(total - skipped));
-    } catch {
-      // Keep only what is still to do: a second press retries the rest
-      // instead of replaying the steps that already landed.
-      setOffer(
-        remaining.length > 0 && Date.now() < expiresAt
-          ? { plan: { ...plan, steps: remaining }, expiresAt }
-          : null,
-      );
-      announceAssertive(t.announceUndoFailed);
-    } finally {
-      setPending(false);
-      void queryClient.invalidateQueries({
-        queryKey: getProductControllerAdminFindAllQueryKey(),
-      });
-    }
-  }, [
-    announceAssertive,
-    announcePolite,
-    isPending,
-    offer,
-    queryClient,
-    runStep,
-  ]);
-
-  const undoSync = useCallback(() => {
-    void undo();
-  }, [undo]);
 
   return {
     prepare,
-    commit,
-    undo: undoSync,
-    canUndo: offer !== null && !isPending,
-    isPending,
+    commit: core.commit,
+    undo: core.undo,
+    canUndo: core.canUndo,
+    isPending: core.isPending,
   };
 }

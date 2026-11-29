@@ -1,6 +1,8 @@
+import { useMutation } from "@tanstack/react-query";
 import { toast } from "@/shared/ui/toast";
 import { render, screen, userEvent, waitFor } from "@/shared/test/render";
 import { dict } from "@/shared/config";
+import { WRITES_CHANNEL_NAME } from "@/shared/lib/cross-tab-sync";
 import { Providers } from "./providers";
 
 /**
@@ -54,5 +56,71 @@ describe("Providers — Toaster", () => {
     await waitFor(() => {
       expect(screen.queryByText("Товар збережено")).not.toBeInTheDocument();
     });
+  });
+});
+
+/**
+ * TASK-2540 — every successful write in this tab tells the other admin tabs,
+ * through the app's own QueryClient (its `MutationCache`), so no feature has
+ * to remember to. A failed write posts nothing.
+ */
+describe("Providers — cross-tab write announcement", () => {
+  function Writer({ fail }: { fail: boolean }) {
+    const mutation = useMutation({
+      mutationFn: () =>
+        fail ? Promise.reject(new Error("nope")) : Promise.resolve("ok"),
+    });
+    return (
+      <button type="button" onClick={() => mutation.mutate()}>
+        {mutation.status}
+      </button>
+    );
+  }
+
+  function otherTab() {
+    const channel = new BroadcastChannel(WRITES_CHANNEL_NAME);
+    const received: unknown[] = [];
+    channel.addEventListener("message", (event) =>
+      received.push((event as MessageEvent).data),
+    );
+    return { channel, received };
+  }
+
+  it("posts after a successful mutation", async () => {
+    const tab = otherTab();
+    const user = userEvent.setup();
+    render(
+      <Providers>
+        <Writer fail={false} />
+      </Providers>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "idle" }));
+
+    await waitFor(() =>
+      expect(tab.received).toEqual([
+        { type: "written", at: expect.any(Number) },
+      ]),
+    );
+    tab.channel.close();
+  });
+
+  it("posts nothing after a failed one", async () => {
+    const tab = otherTab();
+    const user = userEvent.setup();
+    render(
+      <Providers>
+        <Writer fail />
+      </Providers>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "idle" }));
+    await screen.findByRole("button", { name: "error" });
+    // A later post proves the channel was live while the failure settled.
+    const probe = new BroadcastChannel(WRITES_CHANNEL_NAME);
+    probe.postMessage("probe");
+    probe.close();
+    await waitFor(() => expect(tab.received).toEqual(["probe"]));
+    tab.channel.close();
   });
 });

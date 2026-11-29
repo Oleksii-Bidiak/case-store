@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CircleCheckIcon, CornerDownRightIcon, Loader2 } from "lucide-react";
@@ -563,10 +563,20 @@ function AdminReviewTableView() {
   });
   const { selection } = registry;
 
+  // TASK-2539: a verdict cannot be undone, so the prompt names the reviews.
+  // The selection survives paging — names come from every row seen this visit.
+  const seenRows = useRef(new Map<string, AdminReviewEntity>());
+  useEffect(() => {
+    for (const review of reviews) seenRows.current.set(review.id, review);
+  }, [reviews]);
   const bulk = useReviewBulkModeration({
     onSuccess: () => {
       selection.clear();
       invalidateList();
+    },
+    nameOf: (id) => {
+      const review = seenRows.current.get(id);
+      return review ? rowLabel(review) : undefined;
     },
   });
 

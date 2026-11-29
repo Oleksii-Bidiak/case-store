@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, RegistryBulkBar } from "@/shared/ui";
+import { Button, RegistryBulkBar, type RowActionItem } from "@/shared/ui";
 import { dict } from "@/shared/config";
 
 const tree = dict.categories.tree;
@@ -12,6 +12,11 @@ export interface CategoryBulkActionsBarProps {
   onActivate: () => void;
   onDeactivate: () => void;
   onClear: () => void;
+  /**
+   * Items behind «⋯», kept on the idle bar too — «Скасувати останню масову
+   * дію» (TASK-2539) must outlive the selection it acted on.
+   */
+  overflow?: readonly RowActionItem[];
 }
 
 /**
@@ -33,10 +38,13 @@ export function CategoryBulkActionsBar({
   onActivate,
   onDeactivate,
   onClear,
+  overflow,
 }: CategoryBulkActionsBarProps) {
   return (
     <RegistryBulkBar
       selectedCount={selectedCount}
+      overflow={overflow}
+      overflowWhenIdle
       itemForms={tree.bulkItemForms}
       idleHint={tree.bulkIdleHint}
       isPending={isPending}

@@ -15,7 +15,13 @@ import { toast } from "@/shared/ui/toast";
 import { MessageInbox } from "./message-inbox";
 
 jest.mock("@/shared/ui/toast", () => ({
-  toast: { success: jest.fn(), error: jest.fn() },
+  toast: {
+    success: jest.fn(),
+    error: jest.fn(),
+    // TASK-2539: a bulk status change ends in a «Скасувати» toast.
+    undo: jest.fn(() => "undo-toast"),
+    dismiss: jest.fn(),
+  },
 }));
 
 // next/navigation is unavailable under jsdom — mock the router + URL state.
@@ -549,6 +555,52 @@ describe("MessageInbox — bulk bar (З2) and TASK-1011", () => {
         status: "READ",
       }),
     );
+  });
+
+  it("TASK-2539: «Скасувати» puts every message back to its own previous status", async () => {
+    const undoToast = toast.undo as jest.Mock;
+    undoToast.mockClear();
+    const bodies: unknown[] = [];
+    stubInbox([
+      makeMessageRow({ status: "NEW" }),
+      makeMessageRow({ id: "msg-uuid-2", name: "Olena Koval", status: "READ" }),
+      makeMessageRow({
+        id: "msg-uuid-3",
+        name: "Petro Shevchuk",
+        status: "NEW",
+      }),
+    ]);
+    server.use(
+      http.patch("*/api/contact/admin/status", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ data: { updatedCount: 3 } });
+      }),
+    );
+    renderInbox();
+    await screen.findByText("Ivan Petrenko");
+
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: dict.common.table.selectAll }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: d.bulk.markArchived(3) }),
+    );
+    await waitFor(() => expect(undoToast).toHaveBeenCalledTimes(1));
+    expect(undoToast.mock.calls[0][0]).toBe(
+      d.bulk.toastUpdated(countLabel(3, d.itemForms)),
+    );
+
+    // The persistent control in «⋯» is live too.
+    await userEvent.click(screen.getByRole("button", { name: r.bulkMoreAria }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: r.undoLabel }),
+    );
+
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies.slice(1)).toEqual([
+      { ids: ["msg-uuid-1", "msg-uuid-3"], status: "NEW" },
+      { ids: ["msg-uuid-2"], status: "READ" },
+    ]);
   });
 
   it("offers bulk «В роботу» too", async () => {

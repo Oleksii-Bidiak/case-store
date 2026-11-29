@@ -171,6 +171,12 @@ export interface ConfirmOptions {
   title?: string;
   /** What is about to happen — the blast radius, stated before it commits. */
   description: React.ReactNode;
+  /**
+   * Block content under the description — a list of what will change
+   * (`BulkConfirmList`, TASK-2539). Kept apart from `description` because that
+   * one renders inside a `<p>`, where a list is invalid markup.
+   */
+  details?: React.ReactNode;
   /** The action's own verb, e.g. «Деактивувати (3)». Never a bare «OK». */
   confirmLabel: string;
   /** Defaults to «Скасувати». */
@@ -251,6 +257,7 @@ export function useConfirmDialog(): ConfirmDialogApi {
           </AlertDialogTitle>
           <AlertDialogDescription>{options.description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {options.details ?? null}
         <AlertDialogFooter>
           <AlertDialogCancel>
             {options.cancelLabel ?? dict.common.cancel}

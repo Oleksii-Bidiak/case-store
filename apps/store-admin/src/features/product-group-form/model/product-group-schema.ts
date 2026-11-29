@@ -46,17 +46,23 @@ export function placeProductGroupSaveError(
 }
 
 /**
+ * The group-name rule. The form's field and the move dialog's «Створити групу»
+ * (TASK-2531) both read it, so the two cannot disagree about what a name is.
+ */
+export const productGroupNameSchema = z
+  .string()
+  .trim()
+  .min(1, e.nameRequired)
+  .max(PRODUCT_GROUP_LIMITS.name, e.nameMax);
+
+/**
  * Validation schema for the admin product-group form (TASK-142).
  *
  * Axes are edited as an ordered list of `{ name }` rows; their position in the
  * array becomes the `sortOrder` on submit. Blank axis names are dropped.
  */
 export const productGroupSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, e.nameRequired)
-    .max(PRODUCT_GROUP_LIMITS.name, e.nameMax),
+  name: productGroupNameSchema,
 
   // TASK-1984 (Rule 5d): `ProductGroupAxisInputDto.name` is `@MaxLength(50)`.
   axes: z
