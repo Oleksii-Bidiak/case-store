@@ -437,7 +437,7 @@ function renderHtml(params: OrderConfirmationParams, options: MailRenderOptions)
       ${REPLY_NOTE}
     </p>`
     : '';
-  const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
+  const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
 
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">Дякуємо за ваше замовлення${greetingName}!</h1>
@@ -513,7 +513,7 @@ function renderDeliveryText(order: OrderConfirmationParams['order']): string[] {
 
 function renderText(params: OrderConfirmationParams, options: MailRenderOptions): string {
   const { order } = params;
-  const greetingName = params.customerName ? ` ${params.customerName}` : '';
+  const greetingName = params.customerName ? `, ${params.customerName}` : '';
 
   const sections = [
     `Дякуємо за ваше замовлення${greetingName}!`,

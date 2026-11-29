@@ -186,6 +186,13 @@ describe('buildOrderConfirmationEmail', () => {
       expect(text).toContain('Dmytro');
     });
 
+    // TASK-2649 E1: a vocative is set off with a comma.
+    it('sets the name off with a comma', () => {
+      const { html, text } = buildOrderConfirmationEmail(baseParams({ customerName: 'Дмитро' }));
+      expect(html).toContain('Дякуємо за ваше замовлення, Дмитро!');
+      expect(text.split('\n')[0]).toBe('Дякуємо за ваше замовлення, Дмитро!');
+    });
+
     it('falls back to a generic greeting when no customer name is given', () => {
       const params = baseParams();
       delete params.customerName;

@@ -41,6 +41,14 @@ describe('buildOrderShippedEmail', () => {
     expect(buildOrderShippedEmail(baseParams()).subject).toBe('Замовлення #550E8400 відправлено');
   });
 
+  // TASK-2649 E1: «відправлено Олена!» read as «sent to Olena».
+  it('sets the buyer name off with a comma', () => {
+    const { html, text } = buildOrderShippedEmail(baseParams());
+
+    expect(html).toContain('Ваше замовлення відправлено, Олена!');
+    expect(text.split('\n')[0]).toBe('Ваше замовлення відправлено, Олена!');
+  });
+
   it('links the waybill to NP tracking in both the HTML and the text part', () => {
     const { html, text } = buildOrderShippedEmail(baseParams());
 
@@ -114,8 +122,9 @@ describe('buildOrderShippedEmail — pickup', () => {
     const { subject, html, text } = pickup();
 
     expect(subject).toBe('Замовлення #550E8400 готове до видачі');
-    expect(html).toContain('Ваше замовлення готове до видачі Олена!');
-    expect(text.split('\n')[0]).toBe('Ваше замовлення готове до видачі Олена!');
+    // TASK-2649 E1: the comma — without it the line read as «handed over to Olena».
+    expect(html).toContain('Ваше замовлення готове до видачі, Олена!');
+    expect(text.split('\n')[0]).toBe('Ваше замовлення готове до видачі, Олена!');
   });
 
   it('asks the buyer to bring the order number', () => {

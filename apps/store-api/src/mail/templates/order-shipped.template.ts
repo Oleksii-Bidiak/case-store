@@ -125,7 +125,7 @@ function replyNoteHtml(note: string, options: MailRenderOptions): string {
 }
 
 function renderPickupHtml(params: OrderShippedParams, options: MailRenderOptions): string {
-  const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
+  const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
 
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення готове до видачі${greetingName}!</h1>
@@ -139,7 +139,7 @@ function renderPickupHtml(params: OrderShippedParams, options: MailRenderOptions
 }
 
 function renderPickupText(params: OrderShippedParams, options: MailRenderOptions): string {
-  const greetingName = params.customerName ? ` ${params.customerName}` : '';
+  const greetingName = params.customerName ? `, ${params.customerName}` : '';
 
   const sections = [
     `Ваше замовлення готове до видачі${greetingName}!`,
@@ -157,7 +157,7 @@ function renderPickupText(params: OrderShippedParams, options: MailRenderOptions
 }
 
 function renderHtml(params: OrderShippedParams, options: MailRenderOptions): string {
-  const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
+  const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
 
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення відправлено${greetingName}!</h1>
@@ -171,7 +171,7 @@ function renderHtml(params: OrderShippedParams, options: MailRenderOptions): str
 }
 
 function renderText(params: OrderShippedParams, options: MailRenderOptions): string {
-  const greetingName = params.customerName ? ` ${params.customerName}` : '';
+  const greetingName = params.customerName ? `, ${params.customerName}` : '';
 
   const sections = [
     `Ваше замовлення відправлено${greetingName}!`,
