@@ -264,11 +264,13 @@ describe('Home blocks (e2e)', () => {
         () =>
           request(app.getHttpServer())
             .patch(`/api/admin/home-blocks/${B1}/publish`)
-            .set('Authorization', auth),
+            .set('Authorization', auth)
+            .send({ expectedUpdatedAt: LOADED_AT }),
         () =>
           request(app.getHttpServer())
             .patch(`/api/admin/home-blocks/${B1}/unpublish`)
-            .set('Authorization', auth),
+            .set('Authorization', auth)
+            .send({ expectedUpdatedAt: LOADED_AT }),
         () =>
           request(app.getHttpServer())
             .delete(`/api/admin/home-blocks/${B1}`)
@@ -369,6 +371,17 @@ describe('Home blocks (e2e)', () => {
 
       expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
       expect(homeBlockRepositoryMock.update).not.toHaveBeenCalled();
+    });
+
+    // (TASK-2673) the list row's show / hide carries the row's version too.
+    it('400 naming expectedUpdatedAt when a row publish sends no version', async () => {
+      const response = await request(app.getHttpServer())
+        .patch(`/api/admin/home-blocks/${B1}/publish`)
+        .set('Authorization', admin())
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(homeBlockRepositoryMock.publish).not.toHaveBeenCalled();
     });
 
     it('409 STALE_WRITE when the block changed since the dialog loaded', async () => {

@@ -355,6 +355,18 @@ describe('Banner publication window (e2e)', () => {
     });
   });
 
+  // (TASK-2673) the list row's publish carries the row's version like any edit.
+  describe('PATCH /api/admin/banners/:id/publish — row version', () => {
+    it('answers 400 naming expectedUpdatedAt when the row sends no version', async () => {
+      const response = await request(app.getHttpServer())
+        .patch(`/api/admin/banners/${liveId}/publish`)
+        .set('Authorization', `Bearer ${adminToken()}`)
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+    });
+  });
+
   describe('PUT /api/admin/banners/:id — window validation', () => {
     it('rejects an inverted window on update too (the rule is not create-only)', async () => {
       await request(app.getHttpServer())

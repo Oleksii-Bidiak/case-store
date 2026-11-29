@@ -428,32 +428,43 @@ export class PageRepository implements PublishablePort {
   /**
    * Publish a page immediately: status = PUBLISHED, publishedAt = now,
    * scheduledAt cleared, isActive mirror = true.
+   *
+   * `expectedUpdatedAt` (TASK-2673) is the `updatedAt` the list row was loaded with: the
+   * write goes through {@link guardedUpdate}, so a stale row action is refused with 409
+   * STALE_WRITE (404 for a page gone meanwhile).
    */
-  publish(id: string, now: Date = new Date()): Promise<Page> {
-    return this.prisma.page.update({
-      where: { id },
-      data: {
-        status: PublishStatus.PUBLISHED,
-        publishedAt: now,
-        scheduledAt: null,
-        isActive: true,
-      },
+  publish(id: string, expectedUpdatedAt: string, now: Date = new Date()): Promise<Page> {
+    return this.guardedPublishState(id, expectedUpdatedAt, {
+      status: PublishStatus.PUBLISHED,
+      publishedAt: now,
+      scheduledAt: null,
+      isActive: true,
     });
   }
 
   /**
    * Unpublish a page — returns it to DRAFT: publishedAt & scheduledAt cleared,
-   * isActive mirror = false.
+   * isActive mirror = false. Guarded by `expectedUpdatedAt` exactly as {@link publish}.
    */
-  unpublish(id: string): Promise<Page> {
-    return this.prisma.page.update({
-      where: { id },
-      data: {
-        status: PublishStatus.DRAFT,
-        publishedAt: null,
-        scheduledAt: null,
-        isActive: false,
-      },
+  unpublish(id: string, expectedUpdatedAt: string): Promise<Page> {
+    return this.guardedPublishState(id, expectedUpdatedAt, {
+      status: PublishStatus.DRAFT,
+      publishedAt: null,
+      scheduledAt: null,
+      isActive: false,
+    });
+  }
+
+  private guardedPublishState(
+    id: string,
+    expectedUpdatedAt: string,
+    data: Prisma.PageUpdateManyMutationInput,
+  ): Promise<Page> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.page, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Page not found'),
+      });
+      return tx.page.findUniqueOrThrow({ where: { id } });
     });
   }
 

@@ -474,14 +474,19 @@ describe('BannerRepository', () => {
   });
 
   describe('publish / unpublish', () => {
+    // TASK-2673: guarded by the list row's version, re-read in the transaction.
+    beforeEach(() => {
+      bannerDelegate.updateMany.mockResolvedValue({ count: 1 });
+      bannerDelegate.findUniqueOrThrow.mockResolvedValue(mockBanner);
+    });
+
     it('publish sets status PUBLISHED, stamps publishedAt, clears scheduledAt', async () => {
-      prismaMock.banner.update.mockResolvedValue(mockBanner);
       const now = new Date('2026-07-05T00:00:00.000Z');
 
-      await repository.publish('banner-uuid-1', now);
+      await repository.publish('banner-uuid-1', LOADED_AT, now);
 
-      expect(prismaMock.banner.update).toHaveBeenCalledWith({
-        where: { id: 'banner-uuid-1' },
+      expect(prismaMock.banner.updateMany).toHaveBeenCalledWith({
+        where: { id: 'banner-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: {
           status: PublishStatus.PUBLISHED,
           publishedAt: now,
@@ -493,14 +498,13 @@ describe('BannerRepository', () => {
     });
 
     it('publish writes the window end the caller kept (TASK-429)', async () => {
-      prismaMock.banner.update.mockResolvedValue(mockBanner);
       const now = new Date('2026-07-05T00:00:00.000Z');
       const until = new Date('2026-08-01T00:00:00.000Z');
 
-      await repository.publish('banner-uuid-1', now, until);
+      await repository.publish('banner-uuid-1', LOADED_AT, now, until);
 
-      expect(prismaMock.banner.update).toHaveBeenCalledWith({
-        where: { id: 'banner-uuid-1' },
+      expect(prismaMock.banner.updateMany).toHaveBeenCalledWith({
+        where: { id: 'banner-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: {
           status: PublishStatus.PUBLISHED,
           publishedAt: now,
@@ -511,12 +515,10 @@ describe('BannerRepository', () => {
     });
 
     it('unpublish sets status DRAFT and clears timestamps', async () => {
-      prismaMock.banner.update.mockResolvedValue({ ...mockBanner, status: PublishStatus.DRAFT });
+      await repository.unpublish('banner-uuid-1', LOADED_AT);
 
-      await repository.unpublish('banner-uuid-1');
-
-      expect(prismaMock.banner.update).toHaveBeenCalledWith({
-        where: { id: 'banner-uuid-1' },
+      expect(prismaMock.banner.updateMany).toHaveBeenCalledWith({
+        where: { id: 'banner-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: {
           status: PublishStatus.DRAFT,
           publishedAt: null,

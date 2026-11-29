@@ -451,7 +451,7 @@ describe('BannerService', () => {
   describe('publish / unpublish', () => {
     it('publish throws NotFoundException when missing', async () => {
       bannerRepositoryMock.findById.mockResolvedValue(null);
-      await expect(service.publish('missing')).rejects.toThrow(NotFoundException);
+      await expect(service.publish('missing', LOADED_AT)).rejects.toThrow(NotFoundException);
     });
 
     it('publish sets the banner PUBLISHED and revalidates the homepage', async () => {
@@ -461,7 +461,7 @@ describe('BannerService', () => {
         status: PublishStatus.PUBLISHED,
       });
 
-      const result = await service.publish('banner-uuid-2');
+      const result = await service.publish('banner-uuid-2', LOADED_AT);
 
       expect(result.status).toBe(PublishStatus.PUBLISHED);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({ tags: ['banners'], paths: ['/'] });
@@ -476,10 +476,11 @@ describe('BannerService', () => {
         scheduledUntil: until,
       });
 
-      const result = await service.publish('banner-uuid-2');
+      const result = await service.publish('banner-uuid-2', LOADED_AT);
 
       expect(bannerRepositoryMock.publish).toHaveBeenCalledWith(
         'banner-uuid-2',
+        LOADED_AT,
         expect.any(Date),
         until,
       );
@@ -494,10 +495,11 @@ describe('BannerService', () => {
         status: PublishStatus.PUBLISHED,
       });
 
-      await service.publish('banner-uuid-2');
+      await service.publish('banner-uuid-2', LOADED_AT);
 
       expect(bannerRepositoryMock.publish).toHaveBeenCalledWith(
         'banner-uuid-2',
+        LOADED_AT,
         expect.any(Date),
         null,
       );
@@ -510,8 +512,9 @@ describe('BannerService', () => {
         status: PublishStatus.DRAFT,
       });
 
-      const result = await service.unpublish('banner-uuid-1');
+      const result = await service.unpublish('banner-uuid-1', LOADED_AT);
 
+      expect(bannerRepositoryMock.unpublish).toHaveBeenCalledWith('banner-uuid-1', LOADED_AT);
       expect(result.status).toBe(PublishStatus.DRAFT);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith({ tags: ['banners'], paths: ['/'] });
     });
@@ -665,7 +668,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.countByPlacementAndStatus.mockResolvedValue(5);
       bannerRepositoryMock.publish.mockResolvedValue(promoLive);
 
-      await service.publish('promo-scheduled');
+      await service.publish('promo-scheduled', LOADED_AT);
 
       expect(bannerRepositoryMock.countByPlacementAndStatus).not.toHaveBeenCalled();
       expect(bannerRepositoryMock.publish).toHaveBeenCalledTimes(1);
@@ -685,7 +688,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.findById.mockResolvedValue(promoDraft);
       bannerRepositoryMock.countByPlacementAndStatus.mockResolvedValue(5);
 
-      await expectLimitRefusal(service.publish('promo-draft'));
+      await expectLimitRefusal(service.publish('promo-draft', LOADED_AT));
 
       expect(bannerRepositoryMock.publish).not.toHaveBeenCalled();
       expect(revalidationMock.revalidate).not.toHaveBeenCalled();
@@ -696,7 +699,7 @@ describe('BannerService', () => {
       bannerRepositoryMock.countByPlacementAndStatus.mockResolvedValue(4);
       bannerRepositoryMock.publish.mockResolvedValue(promoLive);
 
-      await service.publish('promo-draft');
+      await service.publish('promo-draft', LOADED_AT);
 
       expect(bannerRepositoryMock.publish).toHaveBeenCalledTimes(1);
     });

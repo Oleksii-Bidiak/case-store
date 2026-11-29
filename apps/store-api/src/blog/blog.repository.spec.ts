@@ -79,19 +79,31 @@ describe('BlogRepository', () => {
   /** TASK-2537: every admin edit echoes the `updatedAt` its form loaded. */
   const LOADED_AT = '2026-01-01T00:00:00.000Z';
 
-  describe('setPublishState', () => {
-    it('writes the publish fields in one statement, no transaction, no redirect', async () => {
-      prismaMock.blogPost.update.mockResolvedValue({ id: 'post-1' });
+  describe('setPublishState (TASK-2673)', () => {
+    const DRAFT = { status: PublishStatus.DRAFT, publishedAt: null, scheduledAt: null };
 
-      await repository.setPublishState('post-1', {
-        status: PublishStatus.DRAFT,
-        publishedAt: null,
-        scheduledAt: null,
+    it('writes the publish fields guarded by the row version — no redirect, no author re-link', async () => {
+      txMock.blogPost.updateMany.mockResolvedValue({ count: 1 });
+      txMock.blogPost.findUniqueOrThrow.mockResolvedValue({ id: 'post-1' });
+
+      const result = await repository.setPublishState('post-1', DRAFT, LOADED_AT);
+
+      expect(txMock.blogPost.updateMany).toHaveBeenCalledWith({
+        where: { id: 'post-1', updatedAt: new Date(LOADED_AT) },
+        data: DRAFT,
       });
-
-      expect(prismaMock.blogPost.update).toHaveBeenCalledTimes(1);
-      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(result).toEqual({ id: 'post-1' });
       expect(slugRedirectRepositoryMock.recordRename).not.toHaveBeenCalled();
+      expect(txMock.author.upsert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a stale row action with 409 STALE_WRITE', async () => {
+      txMock.blogPost.updateMany.mockResolvedValue({ count: 0 });
+      txMock.blogPost.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(repository.setPublishState('post-1', DRAFT, LOADED_AT)).rejects.toMatchObject({
+        response: { error: 'STALE_WRITE' },
+      });
     });
   });
 

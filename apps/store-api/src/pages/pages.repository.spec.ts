@@ -510,14 +510,21 @@ describe('PageRepository', () => {
   });
 
   describe('publish / unpublish', () => {
-    it('publish sets status PUBLISHED, stamps publishedAt, clears scheduledAt, isActive true', async () => {
-      prismaMock.page.update.mockResolvedValue(mockPage);
+    /** TASK-2673: the list row's version. */
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
+    beforeEach(() => {
+      pageDelegate.updateMany.mockResolvedValue({ count: 1 });
+      pageDelegate.findUniqueOrThrow.mockResolvedValue(mockPage);
+    });
+
+    it('publish sets status PUBLISHED, stamps publishedAt, clears scheduledAt, isActive true — guarded by the row version', async () => {
       const now = new Date('2026-07-05T00:00:00.000Z');
 
-      await repository.publish('page-uuid-1', now);
+      const result = await repository.publish('page-uuid-1', LOADED_AT, now);
 
-      expect(prismaMock.page.update).toHaveBeenCalledWith({
-        where: { id: 'page-uuid-1' },
+      expect(pageDelegate.updateMany).toHaveBeenCalledWith({
+        where: { id: 'page-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: {
           status: PublishStatus.PUBLISHED,
           publishedAt: now,
@@ -525,21 +532,29 @@ describe('PageRepository', () => {
           isActive: true,
         },
       });
+      expect(result).toBe(mockPage);
     });
 
-    it('unpublish sets status DRAFT, clears timestamps, isActive false', async () => {
-      prismaMock.page.update.mockResolvedValue({ ...mockPage, status: PublishStatus.DRAFT });
+    it('unpublish sets status DRAFT, clears timestamps, isActive false — guarded by the row version', async () => {
+      await repository.unpublish('page-uuid-1', LOADED_AT);
 
-      await repository.unpublish('page-uuid-1');
-
-      expect(prismaMock.page.update).toHaveBeenCalledWith({
-        where: { id: 'page-uuid-1' },
+      expect(pageDelegate.updateMany).toHaveBeenCalledWith({
+        where: { id: 'page-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: {
           status: PublishStatus.DRAFT,
           publishedAt: null,
           scheduledAt: null,
           isActive: false,
         },
+      });
+    });
+
+    it('refuses a stale row action with 409 STALE_WRITE', async () => {
+      pageDelegate.updateMany.mockResolvedValue({ count: 0 });
+      pageDelegate.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(repository.unpublish('page-uuid-1', LOADED_AT)).rejects.toMatchObject({
+        response: { error: 'STALE_WRITE' },
       });
     });
   });

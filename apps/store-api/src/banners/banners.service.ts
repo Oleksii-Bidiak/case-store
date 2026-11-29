@@ -229,8 +229,11 @@ export class BannerService {
    * dropped (TASK-429): leaving it would hand the row straight back to
    * {@link BannerRepository.unpublishExpired} on the next tick, so the operator's
    * click would be undone within a minute and the banner would look broken.
+   *
+   * 409 STALE_WRITE when `expectedUpdatedAt` — the list row's `updatedAt` — is no longer
+   * current (TASK-2673).
    */
-  async publish(id: string): Promise<BannerEntity> {
+  async publish(id: string, expectedUpdatedAt: string): Promise<BannerEntity> {
     const existing = await this.bannerRepository.findById(id);
     if (!existing) {
       throw new NotFoundException('Banner not found');
@@ -247,18 +250,19 @@ export class BannerService {
         ? existing.scheduledUntil
         : null;
 
-    const banner = await this.bannerRepository.publish(id, now, keptWindow);
+    const banner = await this.bannerRepository.publish(id, expectedUpdatedAt, now, keptWindow);
     const entity = BannerEntity.fromPrisma(banner);
     await this.notifyRevalidation();
     return entity;
   }
 
   /**
-   * Unpublish a banner (status = DRAFT). Throws NotFoundException when missing.
+   * Unpublish a banner (status = DRAFT). Throws NotFoundException when missing, and 409
+   * STALE_WRITE for a stale `expectedUpdatedAt` (TASK-2673).
    */
-  async unpublish(id: string): Promise<BannerEntity> {
+  async unpublish(id: string, expectedUpdatedAt: string): Promise<BannerEntity> {
     await this.ensureExists(id);
-    const banner = await this.bannerRepository.unpublish(id);
+    const banner = await this.bannerRepository.unpublish(id, expectedUpdatedAt);
     const entity = BannerEntity.fromPrisma(banner);
     // Purge the now-stale published copy from the storefront cache.
     await this.notifyRevalidation();

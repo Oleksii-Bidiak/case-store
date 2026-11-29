@@ -400,11 +400,21 @@ describe('HomeBlockService', () => {
     it('publish on an already published block writes nothing and keeps publishedAt', async () => {
       repository.findById.mockResolvedValue(record({ publishedAt: at }));
 
-      const result = await service.publish('block');
+      const result = await service.publish('block', at.toISOString());
 
       expect(repository.publish).not.toHaveBeenCalled();
       expect(revalidation.revalidate).not.toHaveBeenCalled();
       expect(result.publishedAt).toEqual(at);
+    });
+
+    // TASK-2673: the no-op answer must not hide a row that changed since the list loaded.
+    it('publish on an already published block with a stale version is 409 STALE_WRITE', async () => {
+      repository.findById.mockResolvedValue(record({ publishedAt: at }));
+
+      await expect(service.publish('block', '2026-09-01T00:00:00.000Z')).rejects.toMatchObject({
+        response: { error: 'STALE_WRITE' },
+      });
+      expect(repository.publish).not.toHaveBeenCalled();
     });
 
     it('publish and unpublish revalidate', async () => {
@@ -412,9 +422,11 @@ describe('HomeBlockService', () => {
       repository.publish.mockResolvedValue(record({}));
       repository.unpublish.mockResolvedValue(record({ status: PublishStatus.DRAFT }));
 
-      await service.publish('block');
-      const hidden = await service.unpublish('block');
+      await service.publish('block', at.toISOString());
+      const hidden = await service.unpublish('block', at.toISOString());
 
+      expect(repository.publish).toHaveBeenCalledWith('block', at.toISOString());
+      expect(repository.unpublish).toHaveBeenCalledWith('block', at.toISOString());
       expect(hidden.status).toBe(PublishStatus.DRAFT);
       expect(revalidation.revalidate).toHaveBeenCalledTimes(2);
     });

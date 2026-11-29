@@ -585,9 +585,24 @@ describe('Pages (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch(`/api/admin/pages/${draftPage.id}/publish`)
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(200);
 
       expect(response.body.data).toMatchObject({ status: 'PUBLISHED', isActive: true });
+      expect(pageRepositoryMock.publish).toHaveBeenCalledWith(draftPage.id, LOADED_AT);
+    });
+
+    // (TASK-2673) a list-row action carries the row's version like any edit.
+    it('PATCH publish answers 400 naming expectedUpdatedAt when the row sends no version', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .patch(`/api/admin/pages/${draftPage.id}/publish`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(pageRepositoryMock.publish).not.toHaveBeenCalled();
     });
 
     it('PATCH unpublish sets status = DRAFT', async () => {
@@ -602,6 +617,7 @@ describe('Pages (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch(`/api/admin/pages/${publishedPage.id}/unpublish`)
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(200);
 
       expect(response.body.data).toMatchObject({ status: 'DRAFT', isActive: false });

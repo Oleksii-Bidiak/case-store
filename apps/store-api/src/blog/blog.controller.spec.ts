@@ -105,10 +105,12 @@ describe('Blog controllers', () => {
     it('publish delegates to the service', async () => {
       serviceMock.publish.mockResolvedValue({ id: 'p1' });
 
-      const result = await adminCtrl.publish('p1');
+      const result = await adminCtrl.publish('p1', {
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
 
       expect(result).toEqual({ data: { id: 'p1' } });
-      expect(serviceMock.publish).toHaveBeenCalledWith('p1');
+      expect(serviceMock.publish).toHaveBeenCalledWith('p1', '2026-01-01T00:00:00.000Z');
     });
 
     it('deleteCategory delegates to the service', async () => {

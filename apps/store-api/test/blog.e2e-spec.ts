@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { PublishStatus } from '@prisma/client';
@@ -457,6 +458,26 @@ describe('Blog (e2e)', () => {
 
       expect(sdkIndex.search).not.toHaveBeenCalled();
       expect(prismaServiceMock.blogPost.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  // (TASK-2673) the list row's publish carries the row's version like any edit.
+  describe('PATCH /api/admin/blog/posts/:id/publish', () => {
+    it('answers 400 naming expectedUpdatedAt when the row sends no version', async () => {
+      const token = app
+        .get(JwtService)
+        .sign(
+          { sub: 'admin-e2e-1', email: 'admin-e2e-1@example.com', role: 'ADMIN' },
+          { secret: process.env.JWT_SECRET, expiresIn: '15m' },
+        );
+
+      const response = await request(app.getHttpServer())
+        .patch('/api/admin/blog/posts/550e8400-e29b-41d4-a716-446655440000/publish')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(prismaServiceMock.blogPost.updateMany).not.toHaveBeenCalled();
     });
   });
 });

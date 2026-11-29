@@ -302,29 +302,41 @@ export class CarouselRepository implements PublishablePort {
   /**
    * Publish a carousel immediately: status = PUBLISHED, publishedAt = now,
    * scheduledAt cleared.
+   *
+   * `expectedUpdatedAt` (TASK-2673) is the `updatedAt` the list row was loaded with: the
+   * write goes through {@link guardedUpdate}, so a stale row action is refused with 409
+   * STALE_WRITE (404 for a carousel gone meanwhile).
    */
-  publish(id: string, now: Date = new Date()): Promise<Carousel> {
-    return this.prisma.carousel.update({
-      where: { id },
-      data: {
-        status: PublishStatus.PUBLISHED,
-        publishedAt: now,
-        scheduledAt: null,
-      },
+  publish(id: string, expectedUpdatedAt: string, now: Date = new Date()): Promise<Carousel> {
+    return this.guardedPublishState(id, expectedUpdatedAt, {
+      status: PublishStatus.PUBLISHED,
+      publishedAt: now,
+      scheduledAt: null,
     });
   }
 
   /**
    * Unpublish a carousel — returns it to DRAFT: publishedAt & scheduledAt cleared.
+   * Guarded by `expectedUpdatedAt` exactly as {@link publish}.
    */
-  unpublish(id: string): Promise<Carousel> {
-    return this.prisma.carousel.update({
-      where: { id },
-      data: {
-        status: PublishStatus.DRAFT,
-        publishedAt: null,
-        scheduledAt: null,
-      },
+  unpublish(id: string, expectedUpdatedAt: string): Promise<Carousel> {
+    return this.guardedPublishState(id, expectedUpdatedAt, {
+      status: PublishStatus.DRAFT,
+      publishedAt: null,
+      scheduledAt: null,
+    });
+  }
+
+  private guardedPublishState(
+    id: string,
+    expectedUpdatedAt: string,
+    data: Prisma.CarouselUpdateManyMutationInput,
+  ): Promise<Carousel> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.carousel, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Carousel not found'),
+      });
+      return tx.carousel.findUniqueOrThrow({ where: { id } });
     });
   }
 

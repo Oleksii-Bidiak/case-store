@@ -550,7 +550,7 @@ describe('CarouselService', () => {
   describe('publish / unpublish', () => {
     it('publish throws NotFoundException when missing', async () => {
       carouselRepositoryMock.findById.mockResolvedValue(null);
-      await expect(service.publish('missing')).rejects.toThrow(NotFoundException);
+      await expect(service.publish('missing', LOADED_AT)).rejects.toThrow(NotFoundException);
     });
 
     it('publish sets the carousel PUBLISHED and revalidates the homepage', async () => {
@@ -560,8 +560,9 @@ describe('CarouselService', () => {
         status: PublishStatus.PUBLISHED,
       });
 
-      const result = await service.publish('carousel-uuid-2');
+      const result = await service.publish('carousel-uuid-2', LOADED_AT);
 
+      expect(carouselRepositoryMock.publish).toHaveBeenCalledWith('carousel-uuid-2', LOADED_AT);
       expect(result.status).toBe(PublishStatus.PUBLISHED);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(carouselsTarget);
     });
@@ -573,8 +574,9 @@ describe('CarouselService', () => {
         status: PublishStatus.DRAFT,
       });
 
-      const result = await service.unpublish('carousel-uuid-1');
+      const result = await service.unpublish('carousel-uuid-1', LOADED_AT);
 
+      expect(carouselRepositoryMock.unpublish).toHaveBeenCalledWith('carousel-uuid-1', LOADED_AT);
       expect(result.status).toBe(PublishStatus.DRAFT);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(carouselsTarget);
     });

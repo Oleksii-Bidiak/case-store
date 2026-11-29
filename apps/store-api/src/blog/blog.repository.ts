@@ -466,18 +466,23 @@ export class BlogRepository {
   }
 
   /**
-   * Write a post's publish state — `publish` / `unpublish`, which carry no form and so
-   * no version. One statement. The admin EDIT (slug renames, author re-links, every
-   * form field) goes through the guarded {@link edit} instead (TASK-2537).
+   * Write a post's publish state — the list row's `publish` / `unpublish`. They carry no
+   * form, but they do carry the row's version (TASK-2673): `expectedUpdatedAt` is the
+   * `updatedAt` the list loaded, and the write goes through {@link guardedUpdate}, so a
+   * stale row action is refused with 409 STALE_WRITE (404 for a post gone meanwhile).
+   * The admin EDIT (slug renames, author re-links, every form field) goes through
+   * {@link edit} instead (TASK-2537).
    */
   setPublishState(
     id: string,
     data: Pick<UpdateBlogPostInput, 'status' | 'publishedAt' | 'scheduledAt'>,
+    expectedUpdatedAt: string,
   ): Promise<BlogPostWithCategory> {
-    return this.prisma.blogPost.update({
-      where: { id },
-      data,
-      include: POST_INCLUDE,
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.blogPost, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Blog post not found'),
+      });
+      return tx.blogPost.findUniqueOrThrow({ where: { id }, include: POST_INCLUDE });
     });
   }
 
@@ -493,7 +498,8 @@ export class BlogRepository {
    * the service, plan 147 §Design Decision 3): the slug-redirect chain-collapse write
    * commits with the update. `authorName` re-links the post to that name's Author row
    * (TASK-554), so the byline and the bio card never name different people.
-   * `publish` / `unpublish` use {@link setPublishState}: they carry no form.
+   * `publish` / `unpublish` use {@link setPublishState}: they carry no form, only the
+   * row's version.
    */
   edit(
     id: string,

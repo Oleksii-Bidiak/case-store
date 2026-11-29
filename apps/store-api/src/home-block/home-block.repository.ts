@@ -270,24 +270,45 @@ export class HomeBlockRepository implements PublishablePort {
     });
   }
 
-  /** Show now: PUBLISHED, `publishedAt = now`, schedule cleared. */
-  async publish(id: string, now: Date = new Date()): Promise<HomeBlockRecord> {
-    const row = await this.prisma.homeBlock.update({
-      where: { id },
-      data: { status: PublishStatus.PUBLISHED, publishedAt: now, scheduledAt: null },
-      include: WITH_CONTENT,
+  /**
+   * Show now: PUBLISHED, `publishedAt = now`, schedule cleared.
+   *
+   * `expectedUpdatedAt` (TASK-2673) is the `updatedAt` the list row was loaded with: the
+   * write goes through {@link guardedUpdate}, so a stale row action is refused with 409
+   * STALE_WRITE (404 for a block gone meanwhile).
+   */
+  publish(id: string, expectedUpdatedAt: string, now: Date = new Date()): Promise<HomeBlockRecord> {
+    return this.guardedPublishState(id, expectedUpdatedAt, {
+      status: PublishStatus.PUBLISHED,
+      publishedAt: now,
+      scheduledAt: null,
     });
-    return toRecord(row);
   }
 
-  /** Hide: back to DRAFT, both timestamps cleared. The block keeps its place. */
-  async unpublish(id: string): Promise<HomeBlockRecord> {
-    const row = await this.prisma.homeBlock.update({
-      where: { id },
-      data: { status: PublishStatus.DRAFT, publishedAt: null, scheduledAt: null },
-      include: WITH_CONTENT,
+  /**
+   * Hide: back to DRAFT, both timestamps cleared. The block keeps its place. Guarded by
+   * `expectedUpdatedAt` exactly as {@link publish}.
+   */
+  unpublish(id: string, expectedUpdatedAt: string): Promise<HomeBlockRecord> {
+    return this.guardedPublishState(id, expectedUpdatedAt, {
+      status: PublishStatus.DRAFT,
+      publishedAt: null,
+      scheduledAt: null,
     });
-    return toRecord(row);
+  }
+
+  private guardedPublishState(
+    id: string,
+    expectedUpdatedAt: string,
+    data: Prisma.HomeBlockUpdateManyMutationInput,
+  ): Promise<HomeBlockRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.homeBlock, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Home block not found'),
+      });
+      const row = await tx.homeBlock.findUniqueOrThrow({ where: { id }, include: WITH_CONTENT });
+      return toRecord(row);
+    });
   }
 
   /**

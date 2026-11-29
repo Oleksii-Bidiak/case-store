@@ -8,6 +8,7 @@ import { Carousel, HomeBlockType, PublishStatus } from '@prisma/client';
 import { CarouselService, PublicCarouselEntity } from '../carousels';
 import { RevalidationNotifier, resolvePublishState } from '../publishing';
 import { reorderErrorToHttp } from '../common/reorder';
+import { StaleWriteException } from '../common/concurrency';
 import {
   HomeBlockRecord,
   HomeBlockRepository,
@@ -181,21 +182,32 @@ export class HomeBlockService {
    * Show now. Idempotent: an already PUBLISHED block is returned as it is — a second
    * click must not move `publishedAt` (when it went live) to now, nor purge the cache
    * for a page that did not change.
+   *
+   * `expectedUpdatedAt` is the list row's `updatedAt` (TASK-2673): a stale one is 409
+   * STALE_WRITE — on the write path from the guarded UPDATE itself, and on the no-op
+   * path from the version compare, so a row that changed since the list loaded is never
+   * answered 200 «already shown».
    */
-  async publish(id: string): Promise<HomeBlockEntity> {
+  async publish(id: string, expectedUpdatedAt: string): Promise<HomeBlockEntity> {
     const current = await this.requireBlock(id);
     if (current.status === PublishStatus.PUBLISHED) {
+      if (current.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+        throw new StaleWriteException();
+      }
       return this.toAdminEntity(current);
     }
-    const block = await this.homeBlockRepository.publish(id);
+    const block = await this.homeBlockRepository.publish(id, expectedUpdatedAt);
     await this.notifyRevalidation();
     return this.toAdminEntity(block);
   }
 
-  /** Hide (back to draft) — the block keeps its place on the page. */
-  async unpublish(id: string): Promise<HomeBlockEntity> {
+  /**
+   * Hide (back to draft) — the block keeps its place on the page. 409 STALE_WRITE for a
+   * stale `expectedUpdatedAt` (TASK-2673).
+   */
+  async unpublish(id: string, expectedUpdatedAt: string): Promise<HomeBlockEntity> {
     await this.requireBlock(id);
-    const block = await this.homeBlockRepository.unpublish(id);
+    const block = await this.homeBlockRepository.unpublish(id, expectedUpdatedAt);
     await this.notifyRevalidation();
     return this.toAdminEntity(block);
   }

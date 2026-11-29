@@ -288,22 +288,25 @@ export class PageService {
   }
 
   /**
-   * Publish a page (status = PUBLISHED). Throws NotFoundException when not found.
+   * Publish a page (status = PUBLISHED). Throws NotFoundException when not found, and
+   * 409 STALE_WRITE when `expectedUpdatedAt` — the list row's `updatedAt` — is no longer
+   * current (TASK-2673).
    */
-  async publish(id: string): Promise<PageEntity> {
+  async publish(id: string, expectedUpdatedAt: string): Promise<PageEntity> {
     await this.ensureExists(id);
-    const page = await this.pageRepository.publish(id);
+    const page = await this.pageRepository.publish(id, expectedUpdatedAt);
     const entity = PageEntity.fromPrisma(page);
     await this.notifyRevalidation(entity);
     return entity;
   }
 
   /**
-   * Unpublish a page (status = DRAFT). Throws NotFoundException when not found.
+   * Unpublish a page (status = DRAFT). Throws NotFoundException when not found, and
+   * 409 STALE_WRITE for a stale `expectedUpdatedAt` (TASK-2673).
    */
-  async unpublish(id: string): Promise<PageEntity> {
+  async unpublish(id: string, expectedUpdatedAt: string): Promise<PageEntity> {
     await this.ensureExists(id);
-    const page = await this.pageRepository.unpublish(id);
+    const page = await this.pageRepository.unpublish(id, expectedUpdatedAt);
     const entity = PageEntity.fromPrisma(page);
     // Purge the now-stale published copy from the storefront cache.
     await this.notifyRevalidation(entity);

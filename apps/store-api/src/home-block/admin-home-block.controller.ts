@@ -19,6 +19,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { ExpectedUpdatedAtDto } from '../common/concurrency';
 import { PermissionGuard, RequireAnyPermission, RequirePermission } from '../auth/permissions';
 import { HomeBlockService } from './home-block.service';
 import { CreateHomeBlockDto, ReorderHomeBlocksDto, UpdateHomeBlockDto } from './dto';
@@ -155,10 +156,21 @@ export class AdminHomeBlockController {
   @ApiOperation({ summary: 'Show a homepage block now (admin)' })
   @ApiParam({ name: 'id', description: 'Block UUID' })
   @ApiResponse({ status: 200, type: AdminHomeBlockResponse })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Block not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the block’s `updatedAt`: a ' +
+      'colleague edited, published or unpublished it since the list loaded; nothing was ' +
+      'written, reload the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — needs home:write' })
-  async publish(@Param('id') id: string): Promise<AdminHomeBlockResponse> {
-    return { data: await this.homeBlockService.publish(id) };
+  async publish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<AdminHomeBlockResponse> {
+    return { data: await this.homeBlockService.publish(id, dto.expectedUpdatedAt) };
   }
 
   @Patch(':id/unpublish')
@@ -166,10 +178,21 @@ export class AdminHomeBlockController {
   @ApiOperation({ summary: 'Hide a homepage block (back to draft) (admin)' })
   @ApiParam({ name: 'id', description: 'Block UUID' })
   @ApiResponse({ status: 200, type: AdminHomeBlockResponse })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Block not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the block’s `updatedAt`: a ' +
+      'colleague edited, published or unpublished it since the list loaded; nothing was ' +
+      'written, reload the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — needs home:write' })
-  async unpublish(@Param('id') id: string): Promise<AdminHomeBlockResponse> {
-    return { data: await this.homeBlockService.unpublish(id) };
+  async unpublish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<AdminHomeBlockResponse> {
+    return { data: await this.homeBlockService.unpublish(id, dto.expectedUpdatedAt) };
   }
 
   @Delete(':id')
