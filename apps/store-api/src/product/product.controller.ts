@@ -28,6 +28,7 @@ import {
   ApiHeader,
 } from '@nestjs/swagger';
 import { PREVIEW_TOKEN_HEADER, PreviewTokenService, markPreviewResponse } from '../preview-token';
+import { ExpectedUpdatedAtDto } from '../common/concurrency';
 import { ProductService } from './product.service';
 import { PUBLISH_BLOCKERS, type PublishBlocker } from './product-readiness';
 import {
@@ -209,6 +210,11 @@ class ProductNotReadyErrorBody {
 const PRODUCT_NOT_READY_DESCRIPTION =
   'PRODUCT_NOT_READY — the write would show a product that is not ready (no name, ' +
   'category, price above zero or photo); `blockers` lists what is missing (TASK-2573)';
+
+const PRODUCT_ROW_STALE_DESCRIPTION =
+  'error: STALE_WRITE — expectedUpdatedAt is no longer the product’s `updatedAt`: a ' +
+  'colleague edited or toggled it (or a sale moved its stock) since the list loaded; ' +
+  'nothing was written, reload the list and retry (TASK-2673)';
 
 class BulkProductStatusResponse {
   @ApiProperty({ type: BulkProductStatusResult })
@@ -988,10 +994,15 @@ export class ProductController {
   @ApiOperation({ summary: 'Deactivate a product (admin)' })
   @ApiParam({ name: 'id', description: 'Product UUID' })
   @ApiResponse({ status: 200, description: 'Product deactivated', type: ProductResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Product not found' })
+  @ApiResponse({ status: 409, description: PRODUCT_ROW_STALE_DESCRIPTION })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
-  async deactivate(@Param('id') id: string): Promise<ProductResponse> {
-    const product = await this.productService.deactivate(id);
+  async deactivate(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<ProductResponse> {
+    const product = await this.productService.deactivate(id, dto.expectedUpdatedAt);
 
     return { data: product };
   }
@@ -1011,12 +1022,19 @@ export class ProductController {
   @ApiResponse({
     status: 400,
     type: ProductNotReadyErrorBody,
-    description: PRODUCT_NOT_READY_DESCRIPTION,
+    description:
+      `${PRODUCT_NOT_READY_DESCRIPTION} Also: missing or malformed expectedUpdatedAt ` +
+      '(TASK-2673). Readiness is judged on the stored product before the version, so a ' +
+      'product that is not ready answers 400 even from a stale row.',
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
+  @ApiResponse({ status: 409, description: PRODUCT_ROW_STALE_DESCRIPTION })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
-  async activate(@Param('id') id: string): Promise<ProductResponse> {
-    const product = await this.productService.activate(id);
+  async activate(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<ProductResponse> {
+    const product = await this.productService.activate(id, dto.expectedUpdatedAt);
 
     return { data: product };
   }

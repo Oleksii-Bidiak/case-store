@@ -33,6 +33,7 @@ import {
   productDetailSlugKey,
   PRODUCT_LIST_PREFIX,
 } from '../cache';
+import { StaleWriteException } from '../common/concurrency';
 import { ProductIndexer } from '../search/product-indexer';
 import {
   CATALOGUE_REVALIDATE_TARGET,
@@ -266,6 +267,9 @@ const revalidationMock = {
 };
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
+
+/** The `updatedAt` a list row was loaded with (TASK-2673). */
+const ROW_LOADED_AT = '2026-01-01T00:00:00.000Z';
 
 describe('ProductService', () => {
   let service: ProductService;
@@ -1713,19 +1717,37 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.deactivate.mockResolvedValue(mockInactiveProduct);
 
-      const result = await service.deactivate('product-uuid-2');
+      const result = await service.deactivate('product-uuid-2', ROW_LOADED_AT);
 
       expect(result).toBeInstanceOf(ProductEntity);
       expect(result.isActive).toBe(false);
       expect(productRepositoryMock.findById).toHaveBeenCalledWith('product-uuid-2');
-      expect(productRepositoryMock.deactivate).toHaveBeenCalledWith('product-uuid-2');
+      // TASK-2673: the list row's version reaches the guarded write.
+      expect(productRepositoryMock.deactivate).toHaveBeenCalledWith(
+        'product-uuid-2',
+        ROW_LOADED_AT,
+      );
     });
 
     it('should throw NotFoundException when product is not found', async () => {
       productRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.deactivate('nonexistent-id')).rejects.toThrow(NotFoundException);
+      await expect(service.deactivate('nonexistent-id', ROW_LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
       expect(productRepositoryMock.deactivate).not.toHaveBeenCalled();
+    });
+
+    it('lets the stale row’s 409 through and skips the cache, detail and index side effects (TASK-2673)', async () => {
+      productRepositoryMock.findById.mockResolvedValue(mockProduct);
+      const stale = new StaleWriteException();
+      productRepositoryMock.deactivate.mockRejectedValue(stale);
+
+      await expect(service.deactivate('product-uuid-1', ROW_LOADED_AT)).rejects.toBe(stale);
+      expect(cacheServiceMock.delByPrefix).not.toHaveBeenCalled();
+      expect(cacheServiceMock.del).not.toHaveBeenCalled();
+      expect(productIndexerMock.index).not.toHaveBeenCalled();
+      expect(productIndexerMock.remove).not.toHaveBeenCalled();
     });
   });
 
@@ -2170,18 +2192,20 @@ describe('ProductService', () => {
         isActive: true,
       });
 
-      const result = await service.activate('product-uuid-2');
+      const result = await service.activate('product-uuid-2', ROW_LOADED_AT);
 
       expect(result).toBeInstanceOf(ProductEntity);
       expect(result.isActive).toBe(true);
       expect(productRepositoryMock.findById).toHaveBeenCalledWith('product-uuid-2');
-      expect(productRepositoryMock.activate).toHaveBeenCalledWith('product-uuid-2');
+      expect(productRepositoryMock.activate).toHaveBeenCalledWith('product-uuid-2', ROW_LOADED_AT);
     });
 
     it('should throw NotFoundException when product is not found', async () => {
       productRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.activate('nonexistent-id')).rejects.toThrow(NotFoundException);
+      await expect(service.activate('nonexistent-id', ROW_LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
       expect(productRepositoryMock.activate).not.toHaveBeenCalled();
     });
 
@@ -2192,7 +2216,9 @@ describe('ProductService', () => {
         publishFacts('product-uuid-2', { imageCount: 0 }),
       ]);
 
-      const error = await service.activate('product-uuid-2').catch((e: unknown) => e);
+      const error = await service
+        .activate('product-uuid-2', ROW_LOADED_AT)
+        .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(ProductNotReadyException);
       expect(error).toBeInstanceOf(BadRequestException);
@@ -2208,7 +2234,9 @@ describe('ProductService', () => {
         publishFacts('product-uuid-2', { price: new Prisma.Decimal('0.00') }),
       ]);
 
-      const error = await service.activate('product-uuid-2').catch((e: unknown) => e);
+      const error = await service
+        .activate('product-uuid-2', ROW_LOADED_AT)
+        .catch((e: unknown) => e);
 
       expect((error as ProductNotReadyException).blockers).toEqual(['price']);
       expect(productRepositoryMock.activate).not.toHaveBeenCalled();
@@ -2613,7 +2641,7 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.deactivate.mockResolvedValue(mockInactiveProduct);
 
-      await service.deactivate('product-uuid-1');
+      await service.deactivate('product-uuid-1', ROW_LOADED_AT);
 
       expect(cacheServiceMock.delByPrefix).toHaveBeenCalledWith(PRODUCT_LIST_PREFIX);
       expect(cacheServiceMock.del).toHaveBeenCalledWith(productDetailIdKey('product-uuid-1'));
@@ -2624,7 +2652,7 @@ describe('ProductService', () => {
       productRepositoryMock.findById.mockResolvedValue(mockInactiveProduct);
       productRepositoryMock.activate.mockResolvedValue({ ...mockInactiveProduct, isActive: true });
 
-      await service.activate('product-uuid-2');
+      await service.activate('product-uuid-2', ROW_LOADED_AT);
 
       expect(cacheServiceMock.delByPrefix).toHaveBeenCalledWith(PRODUCT_LIST_PREFIX);
       expect(cacheServiceMock.del).toHaveBeenCalledWith(productDetailIdKey('product-uuid-2'));
@@ -2673,7 +2701,7 @@ describe('ProductService', () => {
         async () => {
           productRepositoryMock.findById.mockResolvedValue(mockProduct);
           productRepositoryMock.deactivate.mockResolvedValue(mockInactiveProduct);
-          await service.deactivate('product-uuid-1');
+          await service.deactivate('product-uuid-1', ROW_LOADED_AT);
         },
       ],
       [
@@ -3098,14 +3126,14 @@ describe('ProductService', () => {
     it('indexes on activate and removes on deactivate', async () => {
       productRepositoryMock.findById.mockResolvedValue(mockInactiveProduct);
       productRepositoryMock.activate.mockResolvedValue({ ...mockInactiveProduct, isActive: true });
-      await service.activate('product-uuid-2');
+      await service.activate('product-uuid-2', ROW_LOADED_AT);
       expect(productIndexerMock.index).toHaveBeenCalledWith('product-uuid-2');
 
       jest.clearAllMocks();
 
       productRepositoryMock.findById.mockResolvedValue(mockProduct);
       productRepositoryMock.deactivate.mockResolvedValue(mockInactiveProduct);
-      await service.deactivate('product-uuid-1');
+      await service.deactivate('product-uuid-1', ROW_LOADED_AT);
       expect(productIndexerMock.remove).toHaveBeenCalledWith(mockInactiveProduct.id);
     });
 
@@ -3529,7 +3557,7 @@ describe('ProductService', () => {
             ...mockProduct,
             isActive: false,
           });
-          return service.deactivate('product-uuid-1');
+          return service.deactivate('product-uuid-1', ROW_LOADED_AT);
         },
       },
       {
@@ -3541,7 +3569,7 @@ describe('ProductService', () => {
             id: 'product-uuid-1',
             isActive: true,
           });
-          return service.activate('product-uuid-1');
+          return service.activate('product-uuid-1', ROW_LOADED_AT);
         },
       },
       {

@@ -261,6 +261,98 @@ describe('product admin writes — a stale save never overwrites a newer one (in
     });
   });
 
+  // ─── PATCH /products/:id/activate | /deactivate (TASK-2673) ─────────────────
+
+  describe('activate / deactivate from the list row', () => {
+    const version = async () => new Date((await load()).updatedAt).toISOString();
+    const stored = () => prisma.product.findUniqueOrThrow({ where: { id: productId } });
+    /** A photo is the one readiness requirement the fixture lacks (TASK-2573). */
+    const makeReady = () =>
+      prisma.productImage.create({
+        data: { productId, url: `https://cdn.example.com/${tag}.webp`, isPrimary: true },
+      });
+
+    it('refuses B’s activate over A’s deactivate — 409 STALE_WRITE, the product stays hidden', async () => {
+      await makeReady();
+      const loaded = await version();
+
+      await products.deactivate(productId, loaded);
+      const caught = await products.activate(productId, loaded).catch((e: unknown) => e);
+
+      expectStale(caught);
+      expect((await stored()).isActive).toBe(false);
+    });
+
+    it('refuses B’s deactivate over A’s activate — 409 STALE_WRITE, the product stays shown', async () => {
+      await makeReady();
+      await prisma.product.update({ where: { id: productId }, data: { isActive: false } });
+      const loaded = await version();
+
+      await products.activate(productId, loaded);
+      const caught = await products.deactivate(productId, loaded).catch((e: unknown) => e);
+
+      expectStale(caught);
+      expect((await stored()).isActive).toBe(true);
+    });
+
+    it('lets a toggle from the current version through and moves the version on', async () => {
+      await makeReady();
+      const loaded = await version();
+
+      const hidden = await products.deactivate(productId, loaded);
+      expect(hidden.isActive).toBe(false);
+      expect(new Date(hidden.updatedAt).toISOString()).not.toBe(loaded);
+
+      const shown = await products.activate(productId, new Date(hidden.updatedAt).toISOString());
+      expect(shown.isActive).toBe(true);
+      expect(new Date(shown.updatedAt).toISOString()).toBe(
+        new Date((await stored()).updatedAt).toISOString(),
+      );
+    });
+
+    it('shares the edit form’s version: a form save makes the row stale, a toggle makes the form stale', async () => {
+      const loaded = await version();
+
+      await products.update(productId, { name: 'From the form' }, loaded);
+      expectStale(await products.deactivate(productId, loaded).catch((e: unknown) => e));
+      expect((await stored()).isActive).toBe(true);
+
+      const fresh = await version();
+      await products.deactivate(productId, fresh);
+      expectStale(
+        await products.update(productId, { name: 'Stale form' }, fresh).catch((e: unknown) => e),
+      );
+      expect((await stored()).name).toBe('From the form');
+    });
+
+    it('a soft-deleted product is a 404, not a 409', async () => {
+      const loaded = await version();
+      await prisma.product.update({ where: { id: productId }, data: { deletedAt: new Date() } });
+
+      const caught = await products.deactivate(productId, loaded).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(404);
+    });
+
+    it('a product that is not ready answers 400 PRODUCT_NOT_READY even from a stale row — readiness is judged first', async () => {
+      // Readiness is a fact of the stored product, not of the operator's copy: whatever
+      // version the row carries, the answer is "not ready", so that answer comes first.
+      await prisma.product.update({ where: { id: productId }, data: { isActive: false } });
+      const loaded = await version();
+      await products.update(productId, { name: 'Moved on' }, loaded);
+
+      const caught = await products.activate(productId, loaded).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(400);
+      expect((caught as HttpException).getResponse()).toMatchObject({
+        error: 'PRODUCT_NOT_READY',
+      });
+      expect((await stored()).isActive).toBe(false);
+    });
+  });
+
   // ─── PUT /products/:id/specs ─────────────────────────────────────────────────
 
   describe('specs', () => {

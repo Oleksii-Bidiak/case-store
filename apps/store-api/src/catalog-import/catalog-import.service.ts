@@ -516,7 +516,8 @@ export class CatalogImportService {
     // Reversible by design — restoring the row upstream brings it straight back.
     if (planned.action === 'missing') {
       if (planned.productId) {
-        await this.productService.deactivate(planned.productId);
+        // No loaded row behind an import: the plain, unguarded write (TASK-2673).
+        await this.productService.deactivate(planned.productId, null);
         await this.repository.markMissing(planned.sourceSku, runId);
       }
       return;

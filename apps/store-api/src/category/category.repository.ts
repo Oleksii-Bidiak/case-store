@@ -1698,23 +1698,38 @@ export class CategoryRepository {
    * Deactivate a category by setting isActive = false.
    * Returns the updated category record.
    */
-  deactivate(id: string): Promise<Category> {
-    return this.setActive(id, false);
+  deactivate(id: string, expectedUpdatedAt: string): Promise<Category> {
+    return this.setActive(id, false, expectedUpdatedAt);
   }
 
   /**
    * Activate a category by setting isActive = true.
    * Returns the updated category record.
    */
-  activate(id: string): Promise<Category> {
-    return this.setActive(id, true);
+  activate(id: string, expectedUpdatedAt: string): Promise<Category> {
+    return this.setActive(id, true, expectedUpdatedAt);
   }
 
-  /** The single toggle + the branch recompute it implies (TASK-1032), in one transaction. */
-  private setActive(id: string, isActive: boolean): Promise<Category> {
+  /**
+   * The single toggle + the branch recompute it implies (TASK-1032), in one transaction.
+   *
+   * `expectedUpdatedAt` (TASK-2673) is the `updatedAt` the list row was loaded with: the
+   * toggle is the first row write after the tree lock and goes through
+   * {@link guardedUpdate}, so a stale row is refused with 409 STALE_WRITE (a category
+   * deleted meanwhile with {@link CategoryNotFoundError}) and nothing — not the
+   * visibility recompute either — is written. The recompute is raw SQL and leaves every
+   * other row's `updatedAt` alone, so one row's toggle never makes its neighbours stale.
+   */
+  private setActive(id: string, isActive: boolean, expectedUpdatedAt: string): Promise<Category> {
     return this.prisma.$transaction(async (tx) => {
       await this.acquireLocks(tx, [TREE_LOCK_KEY]);
-      const category = await tx.category.update({ where: { id }, data: { isActive } });
+      await guardedUpdate(
+        tx.category,
+        { where: { id, deletedAt: null }, expectedUpdatedAt },
+        { isActive },
+        { notFound: () => new CategoryNotFoundError(`Category "${id}" not found`) },
+      );
+      const category = await tx.category.findUniqueOrThrow({ where: { id } });
       await this.refreshBranchVisibility(tx);
       return category;
     });

@@ -1314,6 +1314,9 @@ describe('ProductController (e2e)', () => {
     });
   });
 
+  /** The `updatedAt` a list row was loaded with (TASK-2673). */
+  const ROW_LOADED_AT = '2026-01-01T00:00:00.000Z';
+
   describe('PATCH /api/products/:id/deactivate', () => {
     it('should return 401 without auth token', async () => {
       await request(app.getHttpServer()).patch('/api/products/some-id/deactivate').expect(401);
@@ -1345,10 +1348,16 @@ describe('ProductController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/products/product-to-deactivate/deactivate')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: ROW_LOADED_AT })
         .expect(200);
 
       expect(response.body).toHaveProperty('data');
       expect(response.body.data.isActive).toBe(false);
+      // TASK-2673: the list row's version reaches the guarded write.
+      expect(productRepositoryMock.deactivate).toHaveBeenCalledWith(
+        'product-to-deactivate',
+        ROW_LOADED_AT,
+      );
     });
 
     it('should return 404 when deactivating non-existent product', async () => {
@@ -1359,6 +1368,7 @@ describe('ProductController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/products/nonexistent-id/deactivate')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: ROW_LOADED_AT })
         .expect(404);
     });
   });
@@ -1467,6 +1477,7 @@ describe('ProductController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/products/product-to-activate/activate')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: ROW_LOADED_AT })
         .expect(200);
 
       expect(response.body).toHaveProperty('data');
@@ -1487,6 +1498,7 @@ describe('ProductController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/products/product-not-ready/activate')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: ROW_LOADED_AT })
         .expect(400);
 
       expect(response.body).toMatchObject({
@@ -1505,6 +1517,7 @@ describe('ProductController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/products/nonexistent-id/activate')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: ROW_LOADED_AT })
         .expect(404);
     });
   });

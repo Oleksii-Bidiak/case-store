@@ -43,6 +43,7 @@ import {
   PRODUCT_CACHE_PREFIX,
   PRODUCT_LIST_PREFIX,
 } from '../cache';
+import { StaleWriteException } from '../common/concurrency';
 import { CategorySubtreeIndexer } from '../common/ports/category-subtree-indexer.port';
 import { CATALOGUE_REVALIDATE_TARGET, RevalidationNotifier } from '../publishing';
 import { PermissionService } from '../auth/permissions';
@@ -1164,18 +1165,21 @@ describe('CategoryService', () => {
       categoryRepositoryMock.findById.mockResolvedValue(mockCategory);
       categoryRepositoryMock.deactivate.mockResolvedValue(mockInactiveCategory);
 
-      const result = await service.deactivate('cat-uuid-3');
+      const result = await service.deactivate('cat-uuid-3', LOADED_AT);
 
       expect(result).toBeInstanceOf(CategoryEntity);
       expect(result.isActive).toBe(false);
       expect(categoryRepositoryMock.findById).toHaveBeenCalledWith('cat-uuid-3');
-      expect(categoryRepositoryMock.deactivate).toHaveBeenCalledWith('cat-uuid-3');
+      // TASK-2673: the list row's version reaches the guarded write.
+      expect(categoryRepositoryMock.deactivate).toHaveBeenCalledWith('cat-uuid-3', LOADED_AT);
     });
 
     it('should throw NotFoundException when category is not found', async () => {
       categoryRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.deactivate('nonexistent-id')).rejects.toThrow(NotFoundException);
+      await expect(service.deactivate('nonexistent-id', LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
       expect(categoryRepositoryMock.deactivate).not.toHaveBeenCalled();
     });
 
@@ -1188,7 +1192,7 @@ describe('CategoryService', () => {
       categoryRepositoryMock.findById.mockResolvedValue(mockCategory);
       categoryRepositoryMock.deactivate.mockResolvedValue(mockInactiveCategory);
 
-      await service.deactivate('cat-uuid-3', 'admin-1');
+      await service.deactivate('cat-uuid-3', LOADED_AT, 'admin-1');
 
       expect(cacheMock.delByPrefix).toHaveBeenCalledWith(PRODUCT_CACHE_PREFIX);
       expect(subtreeIndexerMock.reindexSubtrees).toHaveBeenCalledWith(['cat-uuid-3']);
@@ -1206,7 +1210,9 @@ describe('CategoryService', () => {
     it('does not touch the cache when the category does not exist', async () => {
       categoryRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.deactivate('nonexistent-id')).rejects.toThrow(NotFoundException);
+      await expect(service.deactivate('nonexistent-id', LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
 
       expect(cacheMock.delByPrefix).not.toHaveBeenCalled();
       expect(subtreeIndexerMock.reindexSubtrees).not.toHaveBeenCalled();
@@ -1787,19 +1793,39 @@ describe('CategoryService', () => {
         isActive: true,
       });
 
-      const result = await service.activate('cat-uuid-3');
+      const result = await service.activate('cat-uuid-3', LOADED_AT);
 
       expect(result).toBeInstanceOf(CategoryEntity);
       expect(result.isActive).toBe(true);
       expect(categoryRepositoryMock.findById).toHaveBeenCalledWith('cat-uuid-3');
-      expect(categoryRepositoryMock.activate).toHaveBeenCalledWith('cat-uuid-3');
+      expect(categoryRepositoryMock.activate).toHaveBeenCalledWith('cat-uuid-3', LOADED_AT);
     });
 
     it('should throw NotFoundException when category is not found', async () => {
       categoryRepositoryMock.findById.mockResolvedValue(null);
 
-      await expect(service.activate('nonexistent-id')).rejects.toThrow(NotFoundException);
+      await expect(service.activate('nonexistent-id', LOADED_AT)).rejects.toThrow(
+        NotFoundException,
+      );
       expect(categoryRepositoryMock.activate).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for a category deleted between the read and the guarded write (TASK-2673)', async () => {
+      categoryRepositoryMock.findById.mockResolvedValue(mockInactiveCategory);
+      categoryRepositoryMock.activate.mockRejectedValue(new CategoryNotFoundError('gone'));
+
+      await expect(service.activate('cat-uuid-3', LOADED_AT)).rejects.toThrow(NotFoundException);
+      expect(cacheMock.delByPrefix).not.toHaveBeenCalled();
+    });
+
+    it('lets the stale row’s 409 through untouched and skips the side effects (TASK-2673)', async () => {
+      categoryRepositoryMock.findById.mockResolvedValue(mockInactiveCategory);
+      const stale = new StaleWriteException();
+      categoryRepositoryMock.activate.mockRejectedValue(stale);
+
+      await expect(service.activate('cat-uuid-3', LOADED_AT)).rejects.toBe(stale);
+      expect(cacheMock.delByPrefix).not.toHaveBeenCalled();
+      expect(subtreeIndexerMock.reindexSubtrees).not.toHaveBeenCalled();
     });
   });
 

@@ -491,37 +491,48 @@ export class CategoryService {
   }
 
   /**
-   * Deactivate a category by setting isActive = false (admin-only).
-   * Throws NotFoundException if the category is not found.
+   * Deactivate a category by setting isActive = false (admin-only). See {@link setActive}.
    */
-  async deactivate(id: string, actorId?: string): Promise<CategoryEntity> {
-    const category = await this.categoryRepository.findById(id);
-
-    if (!category) {
-      throw new NotFoundException('Category not found');
-    }
-
-    const deactivatedCategory = await this.categoryRepository.deactivate(id);
-    await this.afterStatusChange([id], false, actorId, 1);
-
-    return CategoryEntity.fromPrisma(deactivatedCategory);
+  deactivate(id: string, expectedUpdatedAt: string, actorId?: string): Promise<CategoryEntity> {
+    return this.setActive(id, false, expectedUpdatedAt, actorId);
   }
 
   /**
-   * Activate a category by setting isActive = true (admin-only).
-   * Throws NotFoundException if the category is not found.
+   * Activate a category by setting isActive = true (admin-only). See {@link setActive}.
    */
-  async activate(id: string, actorId?: string): Promise<CategoryEntity> {
+  activate(id: string, expectedUpdatedAt: string, actorId?: string): Promise<CategoryEntity> {
+    return this.setActive(id, true, expectedUpdatedAt, actorId);
+  }
+
+  /**
+   * The list row's status toggle. Throws NotFoundException when the category is missing
+   * (or deleted before the write), and 409 STALE_WRITE when `expectedUpdatedAt` — the
+   * row's `updatedAt` — is no longer current (TASK-2673); either way nothing is written
+   * and no side effect runs.
+   */
+  private async setActive(
+    id: string,
+    isActive: boolean,
+    expectedUpdatedAt: string,
+    actorId: string | undefined,
+  ): Promise<CategoryEntity> {
     const category = await this.categoryRepository.findById(id);
 
     if (!category) {
       throw new NotFoundException('Category not found');
     }
 
-    const activatedCategory = await this.categoryRepository.activate(id);
-    await this.afterStatusChange([id], true, actorId, 1);
+    let updated;
+    try {
+      updated = isActive
+        ? await this.categoryRepository.activate(id, expectedUpdatedAt)
+        : await this.categoryRepository.deactivate(id, expectedUpdatedAt);
+    } catch (error) {
+      throw this.toHttp(error);
+    }
+    await this.afterStatusChange([id], isActive, actorId, 1);
 
-    return CategoryEntity.fromPrisma(activatedCategory);
+    return CategoryEntity.fromPrisma(updated);
   }
 
   /**

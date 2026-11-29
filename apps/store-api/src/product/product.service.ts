@@ -883,14 +883,14 @@ export class ProductService {
    * Deactivate a product by setting isActive = false (admin-only).
    * Throws NotFoundException if the product is not found.
    */
-  async deactivate(id: string): Promise<ProductEntity> {
+  async deactivate(id: string, expectedUpdatedAt: string | null): Promise<ProductEntity> {
     const product = await this.productRepository.findById(id);
 
     if (!product) {
       throw new NotFoundException('Product not found');
     }
 
-    const deactivatedProduct = await this.productRepository.deactivate(id);
+    const deactivatedProduct = await this.productRepository.deactivate(id, expectedUpdatedAt);
 
     await this.invalidateProductLists();
     await this.evictProductDetail(id, product.slug);
@@ -907,7 +907,7 @@ export class ProductService {
    * Throws NotFoundException if the product is not found, and
    * {@link ProductNotReadyException} when it misses a blocking requirement (TASK-2573).
    */
-  async activate(id: string): Promise<ProductEntity> {
+  async activate(id: string, expectedUpdatedAt: string | null): Promise<ProductEntity> {
     const product = await this.productRepository.findById(id);
 
     if (!product) {
@@ -916,7 +916,7 @@ export class ProductService {
 
     this.assertReadyToShow(await this.publishFactsOf(id));
 
-    const activatedProduct = await this.productRepository.activate(id);
+    const activatedProduct = await this.productRepository.activate(id, expectedUpdatedAt);
 
     await this.invalidateProductLists();
     await this.evictProductDetail(id, product.slug);

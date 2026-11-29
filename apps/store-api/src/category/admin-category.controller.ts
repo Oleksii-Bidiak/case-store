@@ -23,6 +23,7 @@ import {
   ApiExtraModels,
   getSchemaPath,
 } from '@nestjs/swagger';
+import { ExpectedUpdatedAtDto } from '../common/concurrency';
 import { CategoryService } from './category.service';
 import {
   CreateCategoryDto,
@@ -430,13 +431,22 @@ export class AdminCategoryController {
   @ApiOperation({ summary: 'Deactivate a category (admin)' })
   @ApiParam({ name: 'id', description: 'Category UUID' })
   @ApiResponse({ status: 200, description: 'Category deactivated', type: CategoryResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Category not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the category’s `updatedAt`: a ' +
+      'colleague edited or toggled it since the list loaded; nothing was written, reload ' +
+      'the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async deactivate(
     @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
     @CurrentUser('id') adminUserId: string,
   ): Promise<CategoryResponseEnvelope> {
-    const category = await this.categoryService.deactivate(id, adminUserId);
+    const category = await this.categoryService.deactivate(id, dto.expectedUpdatedAt, adminUserId);
 
     return { data: category };
   }
@@ -451,13 +461,22 @@ export class AdminCategoryController {
   @ApiOperation({ summary: 'Activate a category (admin)' })
   @ApiParam({ name: 'id', description: 'Category UUID' })
   @ApiResponse({ status: 200, description: 'Category activated', type: CategoryResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Category not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the category’s `updatedAt`: a ' +
+      'colleague edited or toggled it since the list loaded; nothing was written, reload ' +
+      'the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async activate(
     @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
     @CurrentUser('id') adminUserId: string,
   ): Promise<CategoryResponseEnvelope> {
-    const category = await this.categoryService.activate(id, adminUserId);
+    const category = await this.categoryService.activate(id, dto.expectedUpdatedAt, adminUserId);
 
     return { data: category };
   }

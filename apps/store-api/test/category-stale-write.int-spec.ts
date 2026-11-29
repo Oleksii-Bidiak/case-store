@@ -117,6 +117,9 @@ describe('category admin writes — a stale save never overwrites a newer one (i
   const loadCategory = async () =>
     new Date((await categories.findById(categoryId)).updatedAt).toISOString();
   const loadTemplate = async () => (await addons.findCategoryTemplate(categoryId)).templateVersion;
+  /** What a list row of the admin tree carries for the category `id`. */
+  const loadVersionOf = async (id: string) =>
+    new Date((await categories.findById(id)).updatedAt).toISOString();
 
   function expectStale(caught: unknown): void {
     expect(caught).toBeInstanceOf(HttpException);
@@ -191,7 +194,7 @@ describe('category admin writes — a stale save never overwrites a newer one (i
 
     it('a parent deactivated meanwhile does not refuse the child’s save (derived flag only)', async () => {
       const version = await loadCategory();
-      await categories.deactivate(parentId);
+      await categories.deactivate(parentId, await loadVersionOf(parentId));
 
       const saved = await categories.update(categoryId, { name: `After ${tag}` }, version);
 
@@ -205,6 +208,105 @@ describe('category admin writes — a stale save never overwrites a newer one (i
       const saved = await categories.update(categoryId, { name: `After ${tag}` }, version);
 
       expect(saved.name).toBe(`After ${tag}`);
+    });
+  });
+
+  // ─── PATCH /admin/categories/:id/activate | /deactivate (TASK-2673) ─────────
+
+  describe('activate / deactivate from the list row', () => {
+    const stored = () => prisma.category.findUniqueOrThrow({ where: { id: categoryId } });
+
+    it('refuses B’s activate over A’s deactivate — 409 STALE_WRITE, the category stays off', async () => {
+      const version = await loadCategory();
+
+      await categories.deactivate(categoryId, version);
+      const caught = await categories.activate(categoryId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      expect((await stored()).isActive).toBe(false);
+    });
+
+    it('refuses B’s deactivate over A’s activate — 409 STALE_WRITE, the category stays on', async () => {
+      await prisma.category.update({ where: { id: categoryId }, data: { isActive: false } });
+      const version = await loadCategory();
+
+      await categories.activate(categoryId, version);
+      const caught = await categories.deactivate(categoryId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await stored();
+      expect(row.isActive).toBe(true);
+      expect(row.ancestorsActive).toBe(true);
+    });
+
+    it('a stale deactivate leaves the branch visibility alone too — nothing written', async () => {
+      const childId = (
+        await prisma.category.create({
+          data: { name: `Leaf ${tag}`, slug: `leaf-${tag}`, parentId: categoryId },
+        })
+      ).id;
+      const version = await loadCategory();
+      await categories.update(categoryId, { name: `From A ${tag}` }, version);
+
+      expectStale(await categories.deactivate(categoryId, version).catch((e: unknown) => e));
+
+      const child = await prisma.category.findUniqueOrThrow({ where: { id: childId } });
+      expect(child.ancestorsActive).toBe(true);
+    });
+
+    it('lets a toggle from the current version through and moves the version on', async () => {
+      const version = await loadCategory();
+
+      const off = await categories.deactivate(categoryId, version);
+      expect(off.isActive).toBe(false);
+      expect(new Date(off.updatedAt).toISOString()).not.toBe(version);
+
+      const on = await categories.activate(categoryId, new Date(off.updatedAt).toISOString());
+      expect(on.isActive).toBe(true);
+      expect(new Date(on.updatedAt).toISOString()).toBe(
+        new Date((await stored()).updatedAt).toISOString(),
+      );
+    });
+
+    it('a category deleted meanwhile is a 404, not a 409', async () => {
+      const version = await loadCategory();
+      await prisma.category.update({ where: { id: categoryId }, data: { deletedAt: new Date() } });
+
+      const caught = await categories.deactivate(categoryId, version).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(404);
+    });
+
+    it('toggling a child does not make its parent or a sibling stale', async () => {
+      // The tree page lists every row with its own version. A child's toggle recomputes
+      // the derived branch visibility of the whole tree; if that recompute moved
+      // `updatedAt`, every other row of the open tree would answer 409 for nothing.
+      const siblingId = (
+        await prisma.category.create({
+          data: { name: `Sibling ${tag}`, slug: `sibling-${tag}`, parentId },
+        })
+      ).id;
+      const parentVersion = await loadVersionOf(parentId);
+      const siblingVersion = await loadVersionOf(siblingId);
+
+      await categories.deactivate(categoryId, await loadCategory());
+
+      expect(await loadVersionOf(parentId)).toBe(parentVersion);
+      expect(await loadVersionOf(siblingId)).toBe(siblingVersion);
+      await expect(categories.deactivate(siblingId, siblingVersion)).resolves.toBeTruthy();
+      await expect(categories.deactivate(parentId, parentVersion)).resolves.toBeTruthy();
+    });
+
+    it('deactivating the parent does not make the child stale (its branch flag is derived)', async () => {
+      const childVersion = await loadCategory();
+
+      await categories.deactivate(parentId, await loadVersionOf(parentId));
+
+      const child = await stored();
+      expect(child.ancestorsActive).toBe(false);
+      expect(new Date(child.updatedAt).toISOString()).toBe(childVersion);
+      await expect(categories.deactivate(categoryId, childVersion)).resolves.toBeTruthy();
     });
   });
 

@@ -1342,23 +1342,44 @@ export class ProductRepository {
 
   /**
    * Deactivate a product by setting isActive = false.
-   * Returns the updated product record.
+   * Returns the updated product record. See {@link setActive} for `expectedUpdatedAt`.
    */
-  deactivate(id: string): Promise<Product> {
-    return this.prisma.product.update({
-      where: { id },
-      data: { isActive: false },
-    });
+  deactivate(id: string, expectedUpdatedAt: string | null): Promise<Product> {
+    return this.setActive(id, false, expectedUpdatedAt);
   }
 
   /**
    * Activate a product by setting isActive = true.
-   * Returns the updated product record.
+   * Returns the updated product record. See {@link setActive} for `expectedUpdatedAt`.
    */
-  activate(id: string): Promise<Product> {
-    return this.prisma.product.update({
-      where: { id },
-      data: { isActive: true },
+  activate(id: string, expectedUpdatedAt: string | null): Promise<Product> {
+    return this.setActive(id, true, expectedUpdatedAt);
+  }
+
+  /**
+   * `expectedUpdatedAt` (TASK-2673) is the `updatedAt` the list row was loaded with — the
+   * same column the edit form's main section echoes (TASK-2537), so a toggle and a form
+   * save refuse each other's stale copies. The write goes through {@link guardedUpdate}:
+   * a stale row is 409 STALE_WRITE, a product deleted (or soft-deleted) meanwhile 404.
+   * `null` is for a writer with no loaded row behind it (the catalog import hiding an
+   * article that fell out of the file): the plain update.
+   */
+  private async setActive(
+    id: string,
+    isActive: boolean,
+    expectedUpdatedAt: string | null,
+  ): Promise<Product> {
+    if (expectedUpdatedAt === null) {
+      return this.prisma.product.update({ where: { id }, data: { isActive } });
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(
+        tx.product,
+        { where: { id, deletedAt: null }, expectedUpdatedAt },
+        { isActive },
+        { notFound: () => new NotFoundException('Product not found') },
+      );
+      return tx.product.findUniqueOrThrow({ where: { id } });
     });
   }
 
