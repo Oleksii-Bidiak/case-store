@@ -23,6 +23,15 @@ const FIELD_LABELS: Record<string, string | undefined> = d.fieldLabels;
 /** No links — the default for callers that render plain text. */
 export const NO_LINKS: CanFn = () => false;
 
+/** Permission key → its catalogue label (`orders:read` → «Переглядати…»). */
+export type PermissionLabels = ReadonlyMap<string, string>;
+
+/** No catalogue loaded: every permission key stays technical. */
+const NO_PERMISSION_LABELS: PermissionLabels = new Map();
+
+/** Fields whose values are permission keys — said only by catalogue label. */
+const PERMISSION_FIELDS = new Set(["permissions"]);
+
 /** One piece of a value: a name, a link to it, or the plain text between. */
 export interface AuditValuePart {
   text: string;
@@ -109,6 +118,7 @@ interface ValueContext {
   type: string;
   refs: ReadonlyMap<string, AuditRef>;
   can: CanFn;
+  permissionLabels: PermissionLabels;
 }
 
 /** A referenced record by name — `undefined` when the API did not name it. */
@@ -190,6 +200,10 @@ function formatValue(
     }
     const folded = FOLDED_LIST.exec(value);
     if (folded) return text(countLabel(Number(folded[1]), d.listItemForms));
+    if (PERMISSION_FIELDS.has(field)) {
+      const label = ctx.permissionLabels.get(value);
+      return label ? text(label) : null;
+    }
     if (ENUM_FIELDS.has(field)) {
       const label = enumLabel(field, value, ctx.type);
       return label === undefined || label === value ? null : text(label);
@@ -227,6 +241,13 @@ function formatValue(
     return text(d.changedCount(Object.keys(value).length));
   }
   return null;
+}
+
+/** Whether the entry names permission keys — only then is the catalogue read. */
+export function auditNamesPermissions(entry: AuditEntry): boolean {
+  return Object.keys(entry.diff ?? {}).some((field) =>
+    PERMISSION_FIELDS.has(field),
+  );
 }
 
 /** `{ from?, to? }` — anything else is a plain value (TASK-2562). */
@@ -274,6 +295,7 @@ export function entityTypeOf(entry: Pick<AuditEntry, "action" | "entityType">) {
 export function auditChanges(
   entry: AuditEntry,
   can: CanFn = NO_LINKS,
+  permissionLabels: PermissionLabels = NO_PERMISSION_LABELS,
 ): AuditChanges {
   const rows: AuditChange[] = [];
   const technical: AuditTechnicalField[] = [];
@@ -283,6 +305,7 @@ export function auditChanges(
     type: entityTypeOf(entry),
     refs: new Map(entry.refs.map((ref) => [ref.id, ref])),
     can,
+    permissionLabels,
   };
 
   for (const [field, change] of Object.entries(entry.diff)) {

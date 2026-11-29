@@ -17,6 +17,11 @@ const BRAND = "b4a2d000-1111-4222-8333-444455556666";
 
 const ALL = () => true;
 
+const PERMISSION_LABELS = new Map([
+  ["orders:read", "Переглядати замовлення"],
+  ["products:write", "Редагувати товари"],
+]);
+
 function entry(overrides: Partial<AuditEntry> = {}): AuditEntry {
   return {
     id: "1",
@@ -78,13 +83,42 @@ describe("auditChanges — «Поле · Було · Стало»", () => {
         entityType: "staff",
         diff: {
           isActive: { to: false },
-          permissions: { from: [], to: ["a:read", "b:write"] },
+          permissions: { from: [], to: ["orders:read", "products:write"] },
           phone: { to: null },
         },
       }),
+      ALL,
+      PERMISSION_LABELS,
     );
-    expect(rows.map(toText)).toEqual([d.valueNo, "a:read, b:write", "—"]);
+    expect(rows.map(toText)).toEqual([
+      d.valueNo,
+      "Переглядати замовлення, Редагувати товари",
+      "—",
+    ]);
     expect(auditValueText(rows[1].from ?? [])).toBe("—");
+  });
+
+  // Permission keys are machine words: a key the catalogue cannot name (a
+  // revoked key, the catalogue not loaded) keeps the whole field technical.
+  it("keeps permission keys out of the table when any has no name", () => {
+    const changes = (labels?: ReadonlyMap<string, string>) =>
+      auditChanges(
+        entry({
+          action: "staff.updatePermissions",
+          entityType: "staff",
+          diff: {
+            permissions: { from: ["orders:read"], to: ["reviews:write"] },
+          },
+        }),
+        ALL,
+        labels,
+      );
+    for (const result of [changes(), changes(PERMISSION_LABELS)]) {
+      expect(result.rows).toEqual([]);
+      expect(result.technical.map((field) => field.field)).toEqual([
+        "permissions",
+      ]);
+    }
   });
 
   it("puts at most three changes under the sentence", () => {
@@ -290,6 +324,8 @@ describe("auditChanges — names instead of ids (TASK-2534)", () => {
           permissions: { from: ["orders:read"], to: ["orders:read"] },
         },
       }),
+      ALL,
+      PERMISSION_LABELS,
     );
     expect(rows.map((change) => change.field)).toEqual(["permissions"]);
     expect(technical.map((field) => field.field)).toEqual(["targetUserId"]);

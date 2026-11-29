@@ -5,6 +5,7 @@ import { formatOrderNumber } from "@/entities/order";
 import { useAuth } from "@/entities/session";
 import { CopyButton } from "@/shared/ui";
 import { dict } from "@/shared/config";
+import { usePermissionLabels } from "../model/use-permission-labels";
 import { auditChanges } from "../model/audit-changes";
 import { AuditValueView } from "./audit-value";
 
@@ -18,7 +19,8 @@ const d = dict.auditLog;
  */
 export function AuditEntryDetails({ entry }: { entry: AuditEntry }) {
   const { can } = useAuth();
-  const { rows, technical } = auditChanges(entry, can);
+  const permissionLabels = usePermissionLabels(entry);
+  const { rows, technical } = auditChanges(entry, can, permissionLabels);
   return (
     <div className="flex flex-col gap-2 pt-1">
       {rows.length > 0 ? (

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { AuditEntry } from "@/entities/audit";
 import { useAuth } from "@/entities/session";
+import { usePermissionLabels } from "../model/use-permission-labels";
 import { auditChanges, auditChangesLine } from "../model/audit-changes";
 import { auditSentence } from "../model/audit-sentence";
 import { AUDIT_LINK_CLASS } from "./audit-value";
@@ -14,8 +15,11 @@ import { AUDIT_LINK_CLASS } from "./audit-value";
  */
 export function AuditEntrySentence({ entry }: { entry: AuditEntry }) {
   const { can } = useAuth();
+  const permissionLabels = usePermissionLabels(entry);
   const sentence = auditSentence(entry, can);
-  const line = auditChangesLine(auditChanges(entry, can).rows);
+  const line = auditChangesLine(
+    auditChanges(entry, can, permissionLabels).rows,
+  );
   return (
     <span className="flex flex-col gap-0.5">
       <span className="break-words text-foreground">
