@@ -26,7 +26,7 @@ import {
   type QuickView,
   type RowActionItem,
 } from "@/shared/ui";
-import { countLabel } from "@/shared/lib";
+import { countLabel, isStaleWriteError, replaceListItem } from "@/shared/lib";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { dict } from "@/shared/config";
 import {
@@ -151,14 +151,32 @@ function AdminBrandRegistry() {
     });
 
   const setVisibility = (brand: BrandEntity, isActive: boolean) => {
+    // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it; the
+    // response goes into the cache so a second click sends the new version. The
+    // list-only `productCount` stays from the row.
     setStatus.mutate(
-      { id: brand.id, data: { isActive } },
+      { id: brand.id, data: { isActive, expectedUpdatedAt: brand.updatedAt } },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          replaceListItem(
+            queryClient,
+            getBrandControllerAdminFindAllQueryKey(),
+            {
+              ...brand,
+              ...response.data,
+            },
+          );
           void invalidateList();
           toast.success(isActive ? d.toastActivated : d.toastDeactivated);
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(d.toastStatusStale);
+            return;
+          }
+          toast.error(d.toastStatusFailed);
+        },
       },
     );
   };

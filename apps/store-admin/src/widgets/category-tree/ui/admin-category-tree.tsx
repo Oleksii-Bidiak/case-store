@@ -1157,6 +1157,7 @@ function CategoryTreeView() {
         }
         hiddenByParent={hiddenByAncestor.get(row.item.id)}
         isActive={meta?.isActive ?? true}
+        updatedAt={meta?.updatedAt ?? ""}
         level={row.level}
         posinset={row.posinset}
         setsize={row.setsize}
@@ -1429,6 +1430,8 @@ interface CategoryTreeRowProps {
    */
   hiddenByParent?: string;
   isActive: boolean;
+  /** The row's version for its status toggle (TASK-2673). */
+  updatedAt: string;
   level: number;
   posinset: number;
   setsize: number;
@@ -1478,6 +1481,7 @@ function CategoryTreeRow({
   subtreeProductCount,
   hiddenByParent,
   isActive,
+  updatedAt,
   level,
   posinset,
   setsize,
@@ -1527,6 +1531,7 @@ function CategoryTreeRow({
   } = useCategoryStatusToggle({
     categoryId: id,
     isActive,
+    updatedAt,
     name,
     descendantCount,
     onCancel: () => statusRef.current?.focus(),

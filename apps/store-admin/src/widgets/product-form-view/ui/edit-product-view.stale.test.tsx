@@ -606,3 +606,94 @@ describe("EditProductView — a background refetch over a draft (TASK-2540)", ()
     expect(nameInput()).toHaveValue("Чохол MagSafe New");
   });
 });
+
+describe("EditProductView — the publish panel moves the product's version (TASK-2673)", () => {
+  const TOGGLED_AT = "2026-06-01T11:00:00.000Z";
+  const pp = dict.productPublish;
+
+  /** `activate`, judged by the product's token like every other write. */
+  function stubActivate(served: Served) {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.patch(
+        `*/api/products/${PRODUCT_ID}/activate`,
+        async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          bodies.push(body);
+          if (body.expectedUpdatedAt !== served.updatedAt) {
+            return HttpResponse.json(
+              { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          served.updatedAt = TOGGLED_AT;
+          return HttpResponse.json({
+            data: { id: PRODUCT_ID, isActive: true, updatedAt: TOGGLED_AT },
+          });
+        },
+      ),
+    );
+    return bodies;
+  }
+
+  const publishButton = () => screen.getByRole("button", { name: pp.publish });
+
+  it("the operator's own toggle with a dirty form, then «Зберегти» — no stale panel", async () => {
+    const { served, writes } = stubServer();
+    const toggles = stubActivate(served);
+    const user = await renderPage();
+
+    await user.type(nameInput(), " New");
+    await waitFor(() => expect(publishButton()).toBeEnabled());
+    await user.click(publishButton());
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith(pp.toastPublished),
+    );
+    expect(toggles).toEqual([
+      { expectedUpdatedAt: "2026-06-01T09:00:00.000Z" },
+    ]);
+    // The draft survives the toggle.
+    expect(nameInput()).toHaveValue("Чохол MagSafe New");
+
+    await user.click(saveButton());
+    await pageIsClean();
+
+    expect(writes).toEqual([
+      expect.objectContaining({
+        kind: "product",
+        status: 200,
+        body: expect.objectContaining({
+          expectedUpdatedAt: TOGGLED_AT,
+          name: "Чохол MagSafe New",
+        }),
+      }),
+    ]);
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("a colleague's change first: the toggle toasts, the draft stays, the save opens the panel", async () => {
+    const { served, writes, colleague } = stubServer();
+    stubActivate(served);
+    const user = await renderPage();
+
+    await user.type(nameInput(), " New");
+    colleague({ sku: "COLLEAGUE-1", updatedAt: "2026-06-02T12:00:00.000Z" });
+    await waitFor(() => expect(publishButton()).toBeEnabled());
+    await user.click(publishButton());
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(pp.toastStale));
+    // Rule 8b: the page re-read the product, the form kept the draft and
+    // its own token — the colleague's version is decided in its panel.
+    await waitFor(() => expect(skuInput()).toHaveValue("COLLEAGUE-1"));
+    expect(nameInput()).toHaveValue("Чохол MagSafe New");
+
+    await user.click(saveButton());
+    expect(
+      await within(bar()).findByText(c.staleWriteTitle),
+    ).toBeInTheDocument();
+    expect(writes).toEqual([
+      expect.objectContaining({ kind: "product", status: 409 }),
+    ]);
+  });
+});

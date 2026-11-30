@@ -77,6 +77,7 @@ import {
   type SortableTreeRowRenderProps,
 } from "@/shared/ui";
 import { cn } from "@/shared/lib/utils";
+import { isStaleWriteError, replaceListItem } from "@/shared/lib";
 import { dict } from "@/shared/config";
 import { DeviceBrandTableSkeleton } from "./device-brand-table-skeleton";
 
@@ -186,15 +187,32 @@ function DeviceBrandGrid({ dialog }: DeviceBrandTableProps) {
 
   const toggle = (brand: DeviceBrandEntity) => {
     const mutation = brand.isActive ? deactivate : activate;
+    const invalidateList = () =>
+      queryClient.invalidateQueries({
+        queryKey: getAdminDeviceControllerFindBrandsQueryKey(),
+      });
+    // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it;
+    // the response goes into the cache so a second click sends the new one.
+    // The list-only `modelCount` stays from the row.
     mutation.mutate(
-      { id: brand.id },
+      { id: brand.id, data: { expectedUpdatedAt: brand.updatedAt } },
       {
-        onSuccess: () => {
-          void queryClient.invalidateQueries({
-            queryKey: getAdminDeviceControllerFindBrandsQueryKey(),
-          });
+        onSuccess: (response) => {
+          replaceListItem(
+            queryClient,
+            getAdminDeviceControllerFindBrandsQueryKey(),
+            { ...brand, ...response.data },
+          );
+          void invalidateList();
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(d.toastBrandStatusStale);
+            return;
+          }
+          toast.error(d.toastStatusFailed);
+        },
       },
     );
   };

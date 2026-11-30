@@ -27,7 +27,7 @@ import {
   type QuickView,
   type RowActionItem,
 } from "@/shared/ui";
-import { countLabel } from "@/shared/lib";
+import { countLabel, isStaleWriteError, replaceListItem } from "@/shared/lib";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { dict, STOREFRONT_URL } from "@/shared/config";
 import {
@@ -177,15 +177,32 @@ function DeviceModelRegistry() {
 
   const setVisibility = (model: DeviceModelEntity, show: boolean) => {
     const mutation = show ? activate : deactivate;
+    const invalidateList = () =>
+      queryClient.invalidateQueries({
+        queryKey: getAdminDeviceControllerFindModelsQueryKey(),
+      });
+    // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it;
+    // the response goes into the cache so a second click sends the new one.
+    // List-only fields (`brandName`) stay from the row.
     mutation.mutate(
-      { id: model.id },
+      { id: model.id, data: { expectedUpdatedAt: model.updatedAt } },
       {
-        onSuccess: () => {
-          void queryClient.invalidateQueries({
-            queryKey: getAdminDeviceControllerFindModelsQueryKey(),
-          });
+        onSuccess: (response) => {
+          replaceListItem(
+            queryClient,
+            getAdminDeviceControllerFindModelsQueryKey(),
+            { ...model, ...response.data },
+          );
+          void invalidateList();
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(d.toastModelStatusStale);
+            return;
+          }
+          toast.error(d.toastStatusFailed);
+        },
       },
     );
   };

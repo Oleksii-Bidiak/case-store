@@ -508,7 +508,7 @@ function AdminProductTableView() {
         label: product.isActive
           ? dict.statusToggle.productDeactivate
           : dict.statusToggle.productActivate,
-        onSelect: () => statusSetter.setActive(product.id, !product.isActive),
+        onSelect: () => statusSetter.setActive(product, !product.isActive),
         disabled: statusSetter.isPending,
         separatorBefore: true,
       });

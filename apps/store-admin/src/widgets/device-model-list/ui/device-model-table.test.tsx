@@ -18,6 +18,7 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict, STOREFRONT_URL } from "@/shared/config";
+import { toast } from "@/shared/ui/toast";
 import { PERM } from "@/entities/permission";
 import { DeviceModelTable } from "./device-model-table";
 
@@ -61,6 +62,7 @@ function makeModelRow(
     metaTitle: null,
     metaDescription: null,
     description: null,
+    updatedAt: "2026-07-01T00:00:00.000Z",
   };
 }
 
@@ -398,11 +400,18 @@ describe("DeviceModelTable — rows and «⋯» (ПР1, ПР2, ПР10)", () => {
   it("shows a hidden model again straight away, and links no site catalog for it", async () => {
     stubModels([makeModelRow("m2", "Redmi Note 13", { isActive: false })]);
     const calls: string[] = [];
+    const bodies: unknown[] = [];
     server.use(
-      http.patch("*/api/admin/devices/models/m2/activate", () => {
-        calls.push("activate");
-        return HttpResponse.json({ data: makeModelRow("m2", "Redmi Note 13") });
-      }),
+      http.patch(
+        "*/api/admin/devices/models/m2/activate",
+        async ({ request }) => {
+          calls.push("activate");
+          bodies.push(await request.json());
+          return HttpResponse.json({
+            data: makeModelRow("m2", "Redmi Note 13"),
+          });
+        },
+      ),
     );
     renderWithProviders(<DeviceModelTable />, { auth: WRITER });
 
@@ -414,6 +423,37 @@ describe("DeviceModelTable — rows and «⋯» (ПР1, ПР2, ПР10)", () => {
       within(menu).getByRole("menuitem", { name: d.activate }),
     );
     await waitFor(() => expect(calls).toEqual(["activate"]));
+    // TASK-2673 (forms.md Rule 8d): the row's version rides along.
+    expect(bodies).toEqual([{ expectedUpdatedAt: "2026-07-01T00:00:00.000Z" }]);
+  });
+
+  it("a stale toggle says so and re-reads the list (TASK-2673)", async () => {
+    const toastError = toast.error as jest.Mock;
+    toastError.mockClear();
+    const requests = stubModels([
+      makeModelRow("m2", "Redmi Note 13", { isActive: false }),
+    ]);
+    server.use(
+      http.patch("*/api/admin/devices/models/m2/activate", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderWithProviders(<DeviceModelTable />, { auth: WRITER });
+
+    const menu = await openRowMenu("Redmi Note 13");
+    const before = requests.length;
+    await userEvent.click(
+      within(menu).getByRole("menuitem", { name: d.activate }),
+    );
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(d.toastModelStatusStale),
+    );
+    await waitFor(() => expect(requests.length).toBeGreaterThan(before));
+    expect(toastError).not.toHaveBeenCalledWith(d.toastStatusFailed);
   });
 
   it("leaves a view-only session «Переглянути» and the links", async () => {

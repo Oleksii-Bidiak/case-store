@@ -1,6 +1,7 @@
 export {
   ProductForm,
   productFormSectionLabel,
+  type ProductFormController,
   type ProductFormLock,
   type ProductFormSectionId,
   type ProductFormSubmitContext,

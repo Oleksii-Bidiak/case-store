@@ -20,6 +20,7 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { toast } from "@/shared/ui/toast";
 import { AddonServiceTable } from "./addon-service-table";
 
 const d = dict.addonServices;
@@ -354,7 +355,15 @@ describe("AddonServiceTable", () => {
       );
 
       await waitFor(() =>
-        expect(bodies).toEqual([{ id: "s1", body: { isActive: false } }]),
+        expect(bodies).toEqual([
+          {
+            id: "s1",
+            body: {
+              isActive: false,
+              expectedUpdatedAt: "2026-07-01T00:00:00.000Z",
+            },
+          },
+        ]),
       );
       expect(await screen.findByText(d.statusHiding)).toBeInTheDocument();
 
@@ -406,7 +415,39 @@ describe("AddonServiceTable", () => {
       await userEvent.click(actionsOf("Trade-in"));
       await userEvent.click(screen.getByRole("menuitem", { name: d.activate }));
 
-      await waitFor(() => expect(bodies).toEqual([{ isActive: true }]));
+      await waitFor(() =>
+        expect(bodies).toEqual([
+          { isActive: true, expectedUpdatedAt: "2026-07-01T00:00:00.000Z" },
+        ]),
+      );
+    });
+
+    // TASK-2673 (forms.md Rule 8d).
+    it("a stale toggle says so and re-reads the list", async () => {
+      const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+      const requests = stubServices([makeServiceRow("s2", "Trade-in", false)]);
+      server.use(
+        http.patch("*/api/addon-services/:id/status", () =>
+          HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          ),
+        ),
+      );
+
+      renderWithProviders(<AddonServiceTable />, OWNER);
+      await screen.findByText("Trade-in");
+      const before = listRequests(requests).length;
+
+      await userEvent.click(actionsOf("Trade-in"));
+      await userEvent.click(screen.getByRole("menuitem", { name: d.activate }));
+
+      await waitFor(() =>
+        expect(error).toHaveBeenCalledWith(d.toastStatusStale),
+      );
+      expect(listRequests(requests).length).toBeGreaterThan(before);
+      expect(error).not.toHaveBeenCalledWith(d.toastStatusFailed);
+      error.mockRestore();
     });
   });
 

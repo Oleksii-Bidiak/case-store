@@ -32,10 +32,11 @@ jest.mock("next/navigation", () => ({
 }));
 
 const toastSuccess = jest.fn();
+const toastError = jest.fn();
 jest.mock("@/shared/ui/toast", () => ({
   toast: {
     success: (...args: unknown[]) => toastSuccess(...args),
-    error: jest.fn(),
+    error: (...args: unknown[]) => toastError(...args),
   },
 }));
 
@@ -44,6 +45,7 @@ const WRITER = { permissions: [PERM.brandsWrite, PERM.productsRead] };
 beforeEach(() => {
   mockReplace.mockClear();
   toastSuccess.mockClear();
+  toastError.mockClear();
   mockSearchParams = new URLSearchParams("");
   localStorage.clear();
 });
@@ -372,7 +374,12 @@ describe("AdminBrandTable — «⋯» (БР2, БР4)", () => {
     await userEvent.click(
       within(dialog).getByRole("button", { name: d.hideAction }),
     );
-    await waitFor(() => expect(patches).toEqual([{ isActive: false }]));
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { isActive: false, expectedUpdatedAt: "2026-07-01T00:00:00.000Z" },
+      ]),
+    );
+    await waitFor(() => expect(toastError).not.toHaveBeenCalled());
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith(d.toastDeactivated),
     );
@@ -393,7 +400,39 @@ describe("AdminBrandTable — «⋯» (БР2, БР4)", () => {
     await userEvent.click(
       within(menu).getByRole("menuitem", { name: d.activate }),
     );
-    await waitFor(() => expect(patches).toEqual([{ isActive: true }]));
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { isActive: true, expectedUpdatedAt: "2026-07-01T00:00:00.000Z" },
+      ]),
+    );
+  });
+
+  // TASK-2673 (forms.md Rule 8d).
+  it("a stale toggle says so and re-reads the list", async () => {
+    const requests = stubBrands([
+      makeBrandRow("b2", "Huawei", false, { productCount: 2 }),
+    ]);
+    server.use(
+      http.patch("*/api/brands/b2/status", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderWithProviders(<AdminBrandTable />, { auth: WRITER });
+
+    const menu = await openRowMenu("Huawei");
+    const before = requests.length;
+    await userEvent.click(
+      within(menu).getByRole("menuitem", { name: d.activate }),
+    );
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(d.toastStatusStale),
+    );
+    await waitFor(() => expect(requests.length).toBeGreaterThan(before));
+    expect(toastError).not.toHaveBeenCalledWith(d.toastStatusFailed);
   });
 
   it("leaves a view-only session «Переглянути» and the products link only", async () => {

@@ -750,13 +750,17 @@ describe("AdminProductTable — row «⋯» (TASK-1048, TASK-1323)", () => {
     ).toBeInTheDocument();
   });
 
-  it("hides one product through the same endpoint the toggle used", async () => {
+  it("hides one product through the same endpoint the toggle used, with the row's updatedAt", async () => {
     stubList();
     let hits = 0;
+    const bodies: unknown[] = [];
     server.use(
-      http.patch("*/api/products/product-1/deactivate", () => {
+      http.patch("*/api/products/product-1/deactivate", async ({ request }) => {
         hits += 1;
-        return HttpResponse.json({ data: makeProductRow({ isActive: false }) });
+        bodies.push(await request.json());
+        return HttpResponse.json({
+          data: makeProductRow({ isActive: false }),
+        });
       }),
     );
     renderTable();
@@ -769,6 +773,36 @@ describe("AdminProductTable — row «⋯» (TASK-1048, TASK-1323)", () => {
       }),
     );
     await waitFor(() => expect(hits).toBe(1));
+    // TASK-2673 (forms.md Rule 8d).
+    expect(bodies).toEqual([{ expectedUpdatedAt: "2026-06-02T10:00:00.000Z" }]);
+  });
+
+  it("a stale row toggle says so and re-reads the list (TASK-2673)", async () => {
+    const list = stubList();
+    server.use(
+      http.patch("*/api/products/product-1/deactivate", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderTable();
+    await screen.findByText(P1);
+    const before = list.main().length;
+
+    const menu = await openRowMenu(P1);
+    await userEvent.click(
+      within(menu).getByRole("menuitem", {
+        name: dict.statusToggle.productDeactivate,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(d.rowStatusStale),
+    );
+    await waitFor(() => expect(list.main().length).toBeGreaterThan(before));
+    expect(toastError).not.toHaveBeenCalledWith(d.rowStatusFailed);
   });
 
   it("offers «Показати» on a hidden product", async () => {

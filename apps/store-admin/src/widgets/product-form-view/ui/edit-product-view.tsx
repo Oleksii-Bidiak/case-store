@@ -11,6 +11,7 @@ import {
   productFormValuesToDto,
   placeProductSaveError,
   productSaveErrorMessage,
+  type ProductFormController,
   type ProductFormInput,
   type ProductFormLock,
   type ProductFormSubmitContext,
@@ -47,7 +48,6 @@ import {
 } from "@/shared/ui";
 import { formatKeywords } from "@/shared/lib/seo";
 import type { SectionSaveController } from "@/shared/lib/section-save";
-import type { FormSubmitController } from "@/shared/lib/form-submit-controller";
 import { dict, STOREFRONT_URL } from "@/shared/config";
 import { formatDate, isStaleWriteError } from "@/shared/lib";
 import {
@@ -129,7 +129,7 @@ export function EditProductView({ productId }: EditProductViewProps) {
     }
   }, [isNotFound, router]);
 
-  const formRef = useRef<FormSubmitController>(null);
+  const formRef = useRef<ProductFormController>(null);
   const specsRef = useRef<SectionSaveController>(null);
   const compatRef = useRef<SectionSaveController>(null);
   const [specsDirty, setSpecsDirty] = useState(false);
@@ -467,6 +467,12 @@ export function EditProductView({ productId }: EditProductViewProps) {
             <ProductPublishPanel
               productId={productId}
               isActive={product.isActive}
+              updatedAt={product.updatedAt}
+              // TASK-2673: the operator's own show / hide moves the product's
+              // version; the form's draft follows it instead of turning stale.
+              onVersionMoved={(from, to) =>
+                formRef.current?.followVersion(from, to)
+              }
               name={product.name}
               categoryId={product.categoryId}
               price={product.price}

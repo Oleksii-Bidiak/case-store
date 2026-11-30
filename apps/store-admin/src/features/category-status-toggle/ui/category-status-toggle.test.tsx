@@ -8,10 +8,12 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { toast } from "@/shared/ui/toast";
 import { getCategoryControllerGetAdminTreeQueryKey } from "@/entities/category";
 import { CategoryStatusToggle } from "./category-status-toggle";
 
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const AT = "2026-07-01T00:00:00.000Z";
 
 /** Count the deactivate calls the component actually makes. */
 function stubDeactivate(calls: string[]) {
@@ -37,6 +39,7 @@ describe("CategoryStatusToggle — blast radius (TASK-291-I, §3.11)", () => {
     renderWithProviders(
       <CategoryStatusToggle
         categoryId={ID}
+        updatedAt={AT}
         isActive
         name="Alpha"
         descendantCount={3}
@@ -76,6 +79,7 @@ describe("CategoryStatusToggle — blast radius (TASK-291-I, §3.11)", () => {
     renderWithProviders(
       <CategoryStatusToggle
         categoryId={ID}
+        updatedAt={AT}
         isActive
         name="Alpha"
         descendantCount={3}
@@ -111,6 +115,7 @@ describe("CategoryStatusToggle — blast radius (TASK-291-I, §3.11)", () => {
     renderWithProviders(
       <CategoryStatusToggle
         categoryId={ID}
+        updatedAt={AT}
         isActive
         name="Leaf"
         descendantCount={0}
@@ -141,7 +146,12 @@ describe("CategoryStatusToggle — blast radius (TASK-291-I, §3.11)", () => {
     const invalidate = jest.spyOn(queryClient, "invalidateQueries");
 
     renderWithProviders(
-      <CategoryStatusToggle categoryId={ID} isActive name="Leaf" />,
+      <CategoryStatusToggle
+        categoryId={ID}
+        updatedAt={AT}
+        isActive
+        name="Leaf"
+      />,
       { queryClient },
     );
 
@@ -156,5 +166,116 @@ describe("CategoryStatusToggle — blast radius (TASK-291-I, §3.11)", () => {
         queryKey: getCategoryControllerGetAdminTreeQueryKey(),
       }),
     );
+  });
+});
+
+describe("CategoryStatusToggle — the row's version (TASK-2673)", () => {
+  const deactivateButton = () =>
+    screen.getByRole("button", { name: dict.statusToggle.categoryDeactivate });
+
+  it("sends the category's updatedAt", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch(
+        "*/api/admin/categories/:id/deactivate",
+        async ({ params, request }) => {
+          bodies.push(await request.json());
+          return HttpResponse.json({
+            data: { id: params.id, isActive: false },
+          });
+        },
+      ),
+    );
+    renderWithProviders(
+      <CategoryStatusToggle categoryId={ID} updatedAt={AT} isActive />,
+    );
+
+    await userEvent.click(deactivateButton());
+
+    await waitFor(() => expect(bodies).toEqual([{ expectedUpdatedAt: AT }]));
+  });
+
+  it("a stale toggle says so and re-reads the tree", async () => {
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    server.use(
+      http.patch("*/api/admin/categories/:id/deactivate", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    });
+    const invalidate = jest.spyOn(queryClient, "invalidateQueries");
+    renderWithProviders(
+      <CategoryStatusToggle categoryId={ID} updatedAt={AT} isActive />,
+      { queryClient },
+    );
+
+    await userEvent.click(deactivateButton());
+
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(dict.categories.toastStatusStale),
+    );
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: getCategoryControllerGetAdminTreeQueryKey(),
+    });
+    expect(error).not.toHaveBeenCalledWith(dict.categories.toastStatusFailed);
+    error.mockRestore();
+  });
+
+  it("any other failure says so (it used to be silent)", async () => {
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    server.use(
+      http.patch("*/api/admin/categories/:id/deactivate", () =>
+        HttpResponse.json({ message: "boom" }, { status: 500 }),
+      ),
+    );
+    renderWithProviders(
+      <CategoryStatusToggle categoryId={ID} updatedAt={AT} isActive />,
+    );
+
+    await userEvent.click(deactivateButton());
+
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(dict.categories.toastStatusFailed),
+    );
+    error.mockRestore();
+  });
+
+  it("stays disabled until the tree refetch has settled", async () => {
+    let releaseTree: () => void = () => undefined;
+    const treeHeld = new Promise<void>((resolve) => {
+      releaseTree = resolve;
+    });
+    server.use(
+      http.patch("*/api/admin/categories/:id/deactivate", ({ params }) =>
+        HttpResponse.json({ data: { id: params.id, isActive: false } }),
+      ),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    });
+    jest
+      .spyOn(queryClient, "invalidateQueries")
+      .mockImplementation(() => treeHeld);
+    renderWithProviders(
+      <CategoryStatusToggle categoryId={ID} updatedAt={AT} isActive />,
+      { queryClient },
+    );
+
+    await userEvent.click(deactivateButton());
+
+    await waitFor(() => expect(deactivateButton()).toBeDisabled());
+    releaseTree();
+    await waitFor(() => expect(deactivateButton()).toBeEnabled());
   });
 });
