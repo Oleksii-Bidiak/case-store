@@ -435,6 +435,76 @@ describe("AdminBrandTable — «⋯» (БР2, БР4)", () => {
     expect(toastError).not.toHaveBeenCalledWith(d.toastStatusFailed);
   });
 
+  it("a second toggle before the refetch lands sends the version from the first response", async () => {
+    const V2 = "2026-07-02T00:00:00.000Z";
+    const V3 = "2026-07-03T00:00:00.000Z";
+    const original = makeBrandRow("b2", "Huawei", false, { productCount: 2 });
+    // The refetch after the first toggle never lands during the test: only the
+    // cache write from the status response can carry the new version.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let pageGets = 0;
+    const patches: Array<{ isActive: boolean; expectedUpdatedAt: string }> = [];
+    server.use(
+      http.get("*/api/brands/admin/list", async ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("limit") === "1") {
+          return HttpResponse.json({
+            data: [],
+            meta: { total: 1, page: 1, limit: 1, totalPages: 1 },
+          });
+        }
+        pageGets += 1;
+        if (pageGets > 1) await gate;
+        return HttpResponse.json({
+          data: [original],
+          meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+        });
+      }),
+      http.patch("*/api/brands/b2/status", async ({ request }) => {
+        const body = (await request.json()) as {
+          isActive: boolean;
+          expectedUpdatedAt: string;
+        };
+        patches.push(body);
+        return HttpResponse.json({
+          data: {
+            ...original,
+            isActive: body.isActive,
+            updatedAt: patches.length === 1 ? V2 : V3,
+          },
+        });
+      }),
+    );
+    renderWithProviders(<AdminBrandTable />, { auth: WRITER });
+
+    const menu = await openRowMenu("Huawei");
+    await userEvent.click(
+      within(menu).getByRole("menuitem", { name: d.activate }),
+    );
+    await waitFor(() => expect(patches).toHaveLength(1));
+    // The row now reads as shown — from the cache write, not a refetch.
+    const second = await openRowMenu("Huawei");
+    await userEvent.click(
+      await within(second).findByRole("menuitem", { name: d.deactivate }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: d.hideAction }),
+    );
+    await waitFor(() => expect(patches).toHaveLength(2));
+
+    expect(patches).toEqual([
+      { isActive: true, expectedUpdatedAt: original.updatedAt },
+      { isActive: false, expectedUpdatedAt: V2 },
+    ]);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(2));
+    expect(toastError).not.toHaveBeenCalled();
+    release();
+  });
+
   it("leaves a view-only session «Переглянути» and the products link only", async () => {
     stubBrands([makeBrandRow("b1", "Apple", true, { productCount: 29 })]);
     renderWithProviders(<AdminBrandTable />, {

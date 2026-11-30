@@ -805,6 +805,75 @@ describe("AdminProductTable — row «⋯» (TASK-1048, TASK-1323)", () => {
     expect(toastError).not.toHaveBeenCalledWith(d.rowStatusFailed);
   });
 
+  it("a second toggle before the refetch lands sends the version from the first response", async () => {
+    const V1 = "2026-06-02T10:00:00.000Z";
+    const V2 = "2026-06-03T10:00:00.000Z";
+    stubList();
+    // The refetch after the first toggle never lands during the test: only the
+    // cache write from the deactivate response can carry the new version.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let mainGets = 0;
+    const sent: Array<{ route: string; body: unknown }> = [];
+    server.use(
+      http.get("*/api/products/admin/list", async ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (params.get("limit") !== "1") {
+          mainGets += 1;
+          if (mainGets > 1) await gate;
+        }
+        return HttpResponse.json({
+          data: [makeProductRow()],
+          meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+        });
+      }),
+      http.patch("*/api/products/product-1/deactivate", async ({ request }) => {
+        sent.push({ route: "deactivate", body: await request.json() });
+        return HttpResponse.json({
+          data: makeProductRow({ isActive: false, updatedAt: V2 }),
+        });
+      }),
+      http.patch("*/api/products/product-1/activate", async ({ request }) => {
+        sent.push({ route: "activate", body: await request.json() });
+        return HttpResponse.json({ data: makeProductRow() });
+      }),
+    );
+    renderTable();
+    await screen.findByText(P1);
+
+    const menu = await openRowMenu(P1);
+    await userEvent.click(
+      within(menu).getByRole("menuitem", {
+        name: dict.statusToggle.productDeactivate,
+      }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // The row now reads as hidden — from the cache write, not a refetch.
+    const second = await openRowMenu(P1);
+    await userEvent.click(
+      await within(second).findByRole("menuitem", {
+        name: dict.statusToggle.productActivate,
+      }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent).toEqual([
+      { route: "deactivate", body: { expectedUpdatedAt: V1 } },
+      { route: "activate", body: { expectedUpdatedAt: V2 } },
+    ]);
+    // Let the second response settle before asserting no error toast.
+    const third = await openRowMenu(P1);
+    expect(
+      await within(third).findByRole("menuitem", {
+        name: dict.statusToggle.productDeactivate,
+      }),
+    ).toBeInTheDocument();
+    expect(toastError).not.toHaveBeenCalled();
+    release();
+  });
+
   it("offers «Показати» on a hidden product", async () => {
     stubList([makeProductRow({ isActive: false })]);
     renderTable();

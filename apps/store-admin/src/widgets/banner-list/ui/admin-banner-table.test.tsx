@@ -453,6 +453,65 @@ describe("AdminBannerTable — row actions (TASK-1073)", () => {
     error.mockRestore();
   });
 
+  it("a second toggle before the refetch lands sends the version from the first response", async () => {
+    const V2 = "2026-07-06T00:00:00.000Z";
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    const success = jest.spyOn(toast, "success").mockImplementation(() => "");
+    // The refetch after the first toggle never lands during the test: only the
+    // cache write from the unpublish response can carry the new version.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gets = 0;
+    const bodiesSent: unknown[] = [];
+    server.use(
+      http.get("*/api/admin/banners", async () => {
+        gets += 1;
+        if (gets > 1) await gate;
+        return HttpResponse.json({ data: [hero()] });
+      }),
+      http.patch("*/api/admin/banners/:id/unpublish", async ({ request }) => {
+        bodiesSent.push(await request.json());
+        return HttpResponse.json({
+          data: {
+            ...hero(),
+            status: "DRAFT",
+            publishedAt: null,
+            updatedAt: V2,
+          },
+        });
+      }),
+      http.patch("*/api/admin/banners/:id/publish", async ({ request }) => {
+        bodiesSent.push(await request.json());
+        return HttpResponse.json({ data: hero() });
+      }),
+    );
+    renderTable();
+
+    await openRowMenu("Аксесуари");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.unpublish }),
+    );
+    await waitFor(() => expect(bodiesSent).toHaveLength(1));
+    // The row now reads as a draft — from the cache write, not a refetch.
+    await openRowMenu("Аксесуари");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.publish }),
+    );
+    await waitFor(() => expect(bodiesSent).toHaveLength(2));
+
+    expect(bodiesSent).toEqual([
+      { expectedUpdatedAt: hero().updatedAt },
+      { expectedUpdatedAt: V2 },
+    ]);
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+    success.mockRestore();
+    release();
+  });
+
   it("«Дублювати» creates a DRAFT copy in the same placement through the create endpoint", async () => {
     stubBanners([hero()]);
     const bodies: unknown[] = [];

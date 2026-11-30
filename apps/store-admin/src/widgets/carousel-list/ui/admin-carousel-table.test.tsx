@@ -338,6 +338,69 @@ describe("AdminCarouselTable — row «⋯» (publish toggle, duplicate, delete)
     error.mockRestore();
   });
 
+  it("a second toggle before the refetch lands sends the version from the first response", async () => {
+    const V2 = "2026-07-02T00:00:00.000Z";
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    const success = jest.spyOn(toast, "success").mockImplementation(() => "");
+    // The refetch after the first toggle never lands during the test: only the
+    // cache write from the publish response can carry the new version.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gets = 0;
+    const sent: unknown[] = [];
+    server.use(
+      http.get("*/api/admin/carousels", async () => {
+        gets += 1;
+        if (gets > 1) await gate;
+        return HttpResponse.json(listResponse());
+      }),
+      http.patch(`*/api/admin/carousels/${R2}/publish`, async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({
+          data: {
+            ...row(R2),
+            sortOrder: 2,
+            status: "PUBLISHED",
+            publishedAt: V2,
+            updatedAt: V2,
+          },
+        });
+      }),
+      http.patch(
+        `*/api/admin/carousels/${R2}/unpublish`,
+        async ({ request }) => {
+          sent.push(await request.json());
+          return HttpResponse.json({ data: row(R2) });
+        },
+      ),
+    );
+    await renderGrids();
+
+    await openRowMenu("Редакція обирає");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: dict.carousels.publish }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // The row now reads as published — from the cache write, not a refetch.
+    await openRowMenu("Редакція обирає");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: dict.carousels.unpublish }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent).toEqual([
+      { expectedUpdatedAt: row(R2).updatedAt },
+      { expectedUpdatedAt: V2 },
+    ]);
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+    success.mockRestore();
+    release();
+  });
+
   it("«Дублювати» creates a DRAFT copy and gives a MANUAL copy the same list", async () => {
     mockReorder();
     const created: unknown[] = [];
