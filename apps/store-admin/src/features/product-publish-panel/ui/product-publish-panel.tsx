@@ -129,24 +129,27 @@ export function ProductPublishPanel({
       // TASK-2673 (forms.md Rule 8d): the version the page shows.
       { id: productId, data: { expectedUpdatedAt: from } },
       {
-        onSuccess: (response) => {
+        onSuccess: async (response) => {
           // Only the status and the version move: the detail in the cache
           // keeps its relations (the answer is not the full detail), and the
           // form's seed stays untouched (no refetch of the detail).
           const fresh = response.data;
-          queryClient.setQueryData<ProductResponseEnvelope>(
-            getProductControllerFindByIdQueryKey(productId),
-            (old) =>
-              old
-                ? {
-                    ...old,
-                    data: {
-                      ...old.data,
-                      isActive: fresh.isActive,
-                      updatedAt: fresh.updatedAt,
-                    },
-                  }
-                : old,
+          const detailKey = getProductControllerFindByIdQueryKey(productId);
+          // TASK-2673: a detail read already on the wire may have been
+          // answered before this write — landing after it, it would put the
+          // replaced version back and the next toggle would refuse itself.
+          await queryClient.cancelQueries({ queryKey: detailKey });
+          queryClient.setQueryData<ProductResponseEnvelope>(detailKey, (old) =>
+            old
+              ? {
+                  ...old,
+                  data: {
+                    ...old.data,
+                    isActive: fresh.isActive,
+                    updatedAt: fresh.updatedAt,
+                  },
+                }
+              : old,
           );
           onVersionMoved?.(from, fresh.updatedAt);
           void queryClient.invalidateQueries({

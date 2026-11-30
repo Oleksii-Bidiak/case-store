@@ -532,6 +532,48 @@ describe("HomeBlockList — «Показується»", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it("«Скасувати» after a re-read sends the hide's version, not a colleague's later one", async () => {
+    const COLLEAGUE_AT = "2026-10-06T00:00:00.000Z";
+    const sent = versionedToggles();
+    const { queryClient } = await renderScreen();
+
+    await userEvent.click(
+      screen.getByRole("switch", { name: d.toggleAria(dict.homeBlocks.hero) }),
+    );
+    await waitFor(() => expect(toast.undo).toHaveBeenCalled());
+
+    // A colleague edits the hidden block; this tab re-reads the list before
+    // the operator clicks «Скасувати».
+    server.use(
+      http.get("*/api/admin/home-blocks", () =>
+        HttpResponse.json({
+          data: blocks().map((b) =>
+            b.id === HERO
+              ? { ...b, status: "DRAFT", updatedAt: COLLEAGUE_AT }
+              : b,
+          ),
+        }),
+      ),
+    );
+    await act(() =>
+      queryClient.invalidateQueries({
+        queryKey: getAdminHomeBlockControllerFindAllQueryKey(),
+      }),
+    );
+
+    const [, options] = (toast.undo as jest.Mock).mock.calls[0] as [
+      string,
+      { onUndo: () => void },
+    ];
+    act(() => options.onUndo());
+
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({
+      action: "publish",
+      body: { expectedUpdatedAt: HIDDEN_AT },
+    });
+  });
+
   it("a stale toggle says so and re-reads the list", async () => {
     let lists = 0;
     server.use(
