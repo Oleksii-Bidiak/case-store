@@ -43,7 +43,7 @@ interface ModelDeviceActionProps {
 
 /**
  * Exactly one device-state element (TASK-2074): «Додати до моїх пристроїв»
- * (not saved) / «Показувати для нього» (saved, not active) / «✓ Ваш пристрій»
+ * (not saved) / «Підбирати під нього» (saved, not active) / «✓ Ваш пристрій»
  * (active, not interactive). The block re-renders in place after the click.
  */
 export function ModelDeviceAction({ model, variant }: ModelDeviceActionProps) {

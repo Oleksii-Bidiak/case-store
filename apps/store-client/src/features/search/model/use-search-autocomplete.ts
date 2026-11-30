@@ -54,7 +54,7 @@ export interface SearchSuggestionsPopupModel {
   /** The "show all results" exit row was clicked (its `href` navigates). */
   onShowAll: () => void;
   /**
-   * Any other link of the popup was followed (the model block's «Все для …»
+   * Any other link of the popup was followed (the model block's «Усе для …»
    * and «Також:», TASK-2069) — closes the popup and runs `onNavigate`; the
    * link's own `href` navigates.
    */

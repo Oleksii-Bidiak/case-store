@@ -44,7 +44,7 @@ export interface DeviceHubViewProps {
 const RAIL_IMAGE_SIZES = "(max-width: 767px) 50vw, 240px";
 
 /**
- * «Все для <модель>» — the model hub (TASK-1954, DeviceHub mockup).
+ * «Усе для <модель>» — the model hub (TASK-1954, DeviceHub mockup).
  *
  * Server-rendered from the ISR hub read; the only client islands are the
  * device-state kicker/actions (personal, localStorage-only — never in the

@@ -364,7 +364,7 @@ export const dict = {
     },
 
     // TASK-1952 — the active device panel's product rail on the homepage
-    // (the cards beside «Все для …»).
+    // (the cards beside «Усе для …»).
     devicePicksAria: (device: string) => `Товари для ${device}`,
 
     // TASK-2013 — the «slider + promo tiles» block of the first screen.

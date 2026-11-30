@@ -82,7 +82,7 @@ const CTA_CLASS =
 /**
  * The hero's ONE device-state element plus «Інша модель»:
  *  - active → a non-interactive «✓ Ваш активний пристрій» pill;
- *  - saved, not active → «Показувати для нього» (makes it active);
+ *  - saved, not active → «Підбирати під нього» (makes it active);
  *  - not saved → «Додати до моїх пристроїв» (adds AND makes it active).
  *
  * Until the store is read (server render, hydration) a same-size placeholder

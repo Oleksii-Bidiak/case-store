@@ -19,7 +19,7 @@ import { JsonLd } from "@/shared/ui";
 import { SITE_URL, dict } from "@/shared/config";
 
 /**
- * `/devices/<модель>` — «Все для iPhone 15 Pro», the model hub (TASK-1954).
+ * `/devices/<модель>` — «Усе для iPhone 15 Pro», the model hub (TASK-1954).
  *
  * ── ISR, and nothing personal in it ─────────────────────────────────────────
  * Every hub is rendered on its first visit and cached (`generateStaticParams`

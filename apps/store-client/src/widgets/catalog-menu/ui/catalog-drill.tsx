@@ -209,7 +209,7 @@ export function CatalogDrill({ onNavigate }: CatalogDrillProps) {
 }
 
 /**
- * Level 1's first block: «Все для …» in the active device's family tone and
+ * Level 1's first block: «Усе для …» in the active device's family tone and
  * the way to the other devices — or, with none saved, the dashed «Оберіть
  * свій пристрій». The list is browser-local: until it is read, a box of the
  * pick button's height holds the place so the roots do not jump.

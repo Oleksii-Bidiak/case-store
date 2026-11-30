@@ -21,7 +21,7 @@ export const devicePagesDict = {
   formatCount,
   productCount,
 
-  // ── TASK-1954: «Все для <модель>» — the model hub `/devices/<модель>` ──
+  // ── TASK-1954: «Усе для <модель>» — the model hub `/devices/<модель>` ──
   hub: {
     crumbHome: "Головна",
     crumbDevices: "Пристрої",

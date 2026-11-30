@@ -83,7 +83,7 @@ export function fittingDevices<D extends Pick<MyDevice, "modelId">>(
   return devices.filter((d) => compatibleDeviceModelIds.includes(d.modelId));
 }
 
-/** «Все для <модель>» — the device hub (TASK-1954). */
+/** «Усе для <модель>» — the device hub (TASK-1954). */
 export function deviceHubHref(slug: string): string {
   return `/devices/${encodeURIComponent(slug)}`;
 }
