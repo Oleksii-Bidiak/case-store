@@ -444,9 +444,9 @@ export const dict = {
 
     widePromo: {
       eyebrow: "Тиждень Apple",
-      title: "Аксесуари для iPhone з вигодою до 30%",
+      title: "Аксесуари для iPhone",
       subtitle:
-        "Оригінальні чохли, зарядки та захист + подарунок до кожного замовлення.",
+        "Оригінальні чохли, зарядки та захист — підбір за вашою моделлю.",
       cta: "Дивитись пропозицію",
       href: "/products",
     },
@@ -548,7 +548,7 @@ export const dict = {
     badge: "ПРАВОВИЙ ДОКУМЕНТ",
     // "{updatedPrefix} {date}" → "Чинна редакція від 12 червня 2026".
     updatedPrefix: "Чинна редакція від",
-    print: "Завантажити PDF",
+    print: "Друк / зберегти як PDF",
     tocHeading: "Зміст документа",
     tocAria: "Зміст документа",
     contactHeading: "Залишились питання?",
@@ -902,7 +902,7 @@ export const dict = {
     allCategories: "Усі категорії",
   },
 
-  // TASK-167-N — Акції (promo) page. Hero copy + countdown are static marketing
+  // TASK-167-N — Акції (promo) page. Hero copy is static marketing
   // content; coupons are static curated codes (no public discount-list API —
   // TASK-179); deals read real on-sale products; the subscribe form is a stub.
   promo: {
@@ -910,17 +910,9 @@ export const dict = {
     breadcrumb: "Акції",
     hero: {
       badge: "Гарячий тиждень",
-      heading: "Знижки до −40% на техніку",
-      subtitle:
-        "Найкращі ціни сезону на смартфони, ноутбуки та аудіо. Встигніть — пропозиція діє обмежений час.",
+      heading: "Знижки на аксесуари",
+      subtitle: "Актуальні знижки й промокоди тижня.",
       cta: "До знижок",
-    },
-    countdown: {
-      aria: "До кінця акції залишилось",
-      days: "днів",
-      hours: "год",
-      minutes: "хв",
-      seconds: "сек",
     },
     couponsHeading: "Промокоди тижня",
     couponCopyAria: (code: string) => `Скопіювати промокод ${code}`,
@@ -1232,7 +1224,7 @@ export const dict = {
         text: "За тарифом перевізника · 1–2 дні",
       },
       warranty: {
-        title: "Офіційна гарантія 12 міс.",
+        title: "Офіційна гарантія",
         // TASK-1639 — the admin-managed store name, passed down by the PDP.
         text: (siteName: string) => `Сервісне обслуговування ${siteName}`,
       },
@@ -1241,22 +1233,16 @@ export const dict = {
     // "Доставка й оплата" tab — static delivery methods (curated copy).
     deliveryOptions: [
       {
-        title: "Нова Пошта — відділення / поштомат",
-        text: "1–2 робочі дні по Україні",
-        price: "від 70 ₴",
+        title: "Нова Пошта",
+        text: "За тарифами перевізника",
+        price: "",
         free: false,
       },
       {
-        title: "Курʼєр додому",
-        text: "Доставка день у день по місту",
-        price: "90 ₴",
+        title: "Інші способи доставки",
+        text: "Доступні способи й точна вартість — під час оформлення",
+        price: "",
         free: false,
-      },
-      {
-        title: "Самовивіз із магазину",
-        text: "Готово до видачі за 1 годину",
-        price: "Безкоштовно",
-        free: true,
       },
     ],
     // Full-screen gallery lightbox (TASK-416).
@@ -1796,7 +1782,7 @@ export const dict = {
       courierRemaining: "До безкоштовної доставки кур'єром ще",
       courierProgressAria: "До безкоштовної доставки",
       courierFree: (threshold: string) =>
-        `Доставка кур'єром безкоштовна — сума замовлення понад ${threshold}`,
+        `Доставка кур'єром безкоштовна — сума замовлення від ${threshold}`,
       otherAddressLabel: "Адреса або спосіб доставки",
       otherAddressPlaceholder: "напр. Укрпошта, індекс 88000, вул. Корзо, 5",
       otherAddressHint:
@@ -2249,7 +2235,7 @@ export const dict = {
           desc: "Коли товар з обраного дешевшає",
         },
       ],
-      notifStub: "Налаштування сповіщень зберігаються лише в цьому браузері.",
+      notifStub: "Налаштування сповіщень поки не зберігаються.",
       // Generic placeholder sections (no backend yet)
       comingSoonTitle: "Розділ у розробці",
       purchasesBody:
@@ -2536,7 +2522,7 @@ export const dict = {
       // /account banner
       bannerUnverifiedTitle: "Адресу не підтверджено",
       bannerUnverifiedBody:
-        "Підтвердіть електронну пошту, щоб отримувати листи про статус замовлень.",
+        "Підтвердіть пошту — тоді ваші відгуки враховуватимуться в рейтингу, а замовлення без входу з'являться в кабінеті.",
       bannerVerified: "Адресу підтверджено",
       resend: "Надіслати лист повторно",
       resending: "Надсилаємо…",
@@ -2739,7 +2725,7 @@ export const dict = {
     cartDescription: "Перегляньте та змініть товари у вашому кошику.",
     checkoutTitle: "Оформлення замовлення",
     checkoutDescription: "Завершіть оформлення покупки.",
-    orderTitle: (ref: string) => `Замовлення ${ref} підтверджено`,
+    orderTitle: (ref: string) => `Замовлення ${ref} прийнято`,
     // Deliberately carries no order reference: the URL that reaches this page is
     // a bearer token from an email, so the title must stay uninformative to
     // anyone the link is forwarded to (TASK-338).
@@ -2781,7 +2767,7 @@ export const dict = {
       "Схоже, такої сторінки не існує. Скористайтеся пошуком або поверніться на головну.",
     promoTitle: "Акції та знижки",
     promoDescription:
-      "Найкращі ціни сезону — промокоди тижня та товари зі знижкою на смартфони, ноутбуки та аудіо.",
+      "Найкращі ціни сезону — промокоди тижня та товари зі знижкою на аксесуари для телефонів.",
     contactTitle: "Звʼязатися з нами",
     contactDescription: (siteName: string) =>
       `Гаряча лінія, пошта, месенджери та адреса шоуруму — оберіть зручний спосіб звʼязку з ${siteName}.`,
@@ -2838,8 +2824,7 @@ export const dict = {
     /** Empty-state heading + body + CTA (Д3-2: the CTA leads to the active
      *  device's hub when one is saved — `emptyDeviceCta` — else here). */
     emptyHeading: "В обраному поки порожньо",
-    emptyBody:
-      "Натисніть ♡ на картці товару — він з’явиться тут, і ми скажемо, коли він подешевшає.",
+    emptyBody: "Натисніть ♡ на картці товару — він з’явиться тут.",
     emptyCta: "До каталогу",
     emptyDeviceCta: (device: string) => `Усе для ${device}`,
     /** Remove-from-list control on a saved card. */

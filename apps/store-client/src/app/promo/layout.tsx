@@ -18,8 +18,7 @@ import {
  *
  * Why a layout and not a copy of the hero in `loading.tsx`: the frame reads no
  * request data, so it paints for real the moment the route is entered, and it
- * is the same React tree before and after the page lands — the countdown does
- * not restart, the coupons query is not re-mounted, and a filter change on
+ * is the same React tree before and after the page lands — the coupons query is not re-mounted, and a filter change on
  * `?category=` re-renders only the listing under it.
  *
  * The coupons are prefetched here (TASK-869 fix round, the TASK-563 pattern):
