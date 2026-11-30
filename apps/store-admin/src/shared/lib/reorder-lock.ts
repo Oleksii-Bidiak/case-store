@@ -37,6 +37,7 @@ export type ReorderResource =
   | "home-blocks";
 
 const inFlight = new Map<ReorderResource, number>();
+const waiters = new Map<ReorderResource, Array<() => void>>();
 
 /** Mark a reorder PATCH on `resource` as started. Balanced by `endReorder()`. */
 export function beginReorder(resource: ReorderResource): void {
@@ -46,8 +47,14 @@ export function beginReorder(resource: ReorderResource): void {
 /** Mark a reorder PATCH on `resource` as settled (success OR error). */
 export function endReorder(resource: ReorderResource): void {
   const next = (inFlight.get(resource) ?? 0) - 1;
-  if (next <= 0) inFlight.delete(resource);
-  else inFlight.set(resource, next);
+  if (next > 0) {
+    inFlight.set(resource, next);
+    return;
+  }
+  inFlight.delete(resource);
+  const pending = waiters.get(resource);
+  waiters.delete(resource);
+  pending?.forEach((resolve) => resolve());
 }
 
 /** True while at least one reorder PATCH on `resource` is in flight. */
@@ -55,7 +62,22 @@ export function isReorderInFlight(resource: ReorderResource): boolean {
   return (inFlight.get(resource) ?? 0) > 0;
 }
 
+/**
+ * Resolves once no reorder PATCH on `resource` is in flight — at once when none
+ * is. TASK-2673: a row action that must re-read the list after its own write
+ * waits for the move instead of skipping the re-read (which would leave the
+ * row on the version the action replaced).
+ */
+export function whenReorderSettled(resource: ReorderResource): Promise<void> {
+  if (!isReorderInFlight(resource)) return Promise.resolve();
+  return new Promise((resolve) => {
+    waiters.set(resource, [...(waiters.get(resource) ?? []), resolve]);
+  });
+}
+
 /** Test-only escape hatch: drop any leaked counts between cases. */
 export function resetReorderLock(): void {
   inFlight.clear();
+  waiters.forEach((pending) => pending.forEach((resolve) => resolve()));
+  waiters.clear();
 }

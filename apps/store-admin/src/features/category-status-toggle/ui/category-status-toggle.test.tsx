@@ -10,6 +10,11 @@ import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { toast } from "@/shared/ui/toast";
 import { getCategoryControllerGetAdminTreeQueryKey } from "@/entities/category";
+import {
+  beginReorder,
+  endReorder,
+  resetReorderLock,
+} from "@/shared/lib/reorder-lock";
 import { CategoryStatusToggle } from "./category-status-toggle";
 
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -277,5 +282,47 @@ describe("CategoryStatusToggle — the row's version (TASK-2673)", () => {
     await waitFor(() => expect(deactivateButton()).toBeDisabled());
     releaseTree();
     await waitFor(() => expect(deactivateButton()).toBeEnabled());
+  });
+
+  it("during a tree move the re-read waits for the move, then runs — never skipped", async () => {
+    server.use(
+      http.patch("*/api/admin/categories/:id/deactivate", ({ params }) =>
+        HttpResponse.json({ data: { id: params.id, isActive: false } }),
+      ),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    });
+    const invalidate = jest.spyOn(queryClient, "invalidateQueries");
+    beginReorder("categories");
+    try {
+      renderWithProviders(
+        <CategoryStatusToggle categoryId={ID} updatedAt={AT} isActive />,
+        { queryClient },
+      );
+
+      await userEvent.click(deactivateButton());
+
+      // The write landed, but the move is still saving: no re-read yet, and
+      // the row stays disabled — its version is the one the toggle replaced.
+      await waitFor(() => expect(deactivateButton()).toBeDisabled());
+      expect(invalidate).not.toHaveBeenCalledWith({
+        queryKey: getCategoryControllerGetAdminTreeQueryKey(),
+      });
+
+      endReorder("categories");
+
+      await waitFor(() =>
+        expect(invalidate).toHaveBeenCalledWith({
+          queryKey: getCategoryControllerGetAdminTreeQueryKey(),
+        }),
+      );
+      await waitFor(() => expect(deactivateButton()).toBeEnabled());
+    } finally {
+      resetReorderLock();
+    }
   });
 });

@@ -4,7 +4,7 @@ import { useRef, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { StatusToggleButton } from "@/shared/ui/status-toggle-button";
 import { dict } from "@/shared/config";
-import { isReorderInFlight } from "@/shared/lib/reorder-lock";
+import { whenReorderSettled } from "@/shared/lib/reorder-lock";
 import { isStaleWriteError } from "@/shared/lib";
 import { toast } from "@/shared/ui/toast";
 import {
@@ -69,15 +69,18 @@ export function useCategoryStatusToggle({
   const activate = useAdminCategoryControllerActivate();
   const deactivate = useAdminCategoryControllerDeactivate();
 
-  const refetchTree = (): Promise<void> | undefined => {
+  const refetchTree = async (): Promise<void> => {
     // §3.11: NOTHING invalidates the admin-tree query key today, so a
     // status toggle would leave the treegrid stale until a hard reload.
-    // Suppressed while a reorder PATCH is in flight: refetching mid-move
+    // Deferred while a reorder PATCH is in flight: refetching mid-move
     // pulls the PRE-move server tree in under the optimistic override.
+    // TASK-2673: deferred, not skipped — skipping left the row on the
+    // version its own toggle replaced (a false 409 on the next click) and
+    // a stale toast claiming a re-read that never happened.
     // Keyed by resource (TASK-295): a banner or brand reorder elsewhere in
-    // the app must NOT suppress the category tree's invalidation.
-    if (isReorderInFlight("categories")) return undefined;
-    return queryClient.invalidateQueries({
+    // the app must NOT defer the category tree's invalidation.
+    await whenReorderSettled("categories");
+    await queryClient.invalidateQueries({
       queryKey: getCategoryControllerGetAdminTreeQueryKey(),
     });
   };
