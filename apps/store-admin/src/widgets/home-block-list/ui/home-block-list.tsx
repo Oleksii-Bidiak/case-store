@@ -81,7 +81,7 @@ import {
   type SortableListRow,
 } from "@/shared/lib/list-reorder";
 import { applyIntent } from "@/shared/lib/sortable-tree";
-import { apiErrorCode } from "@/shared/lib";
+import { apiErrorCode, isStaleWriteError } from "@/shared/lib";
 import { cn } from "@/shared/lib/utils";
 import {
   Badge,
@@ -188,15 +188,30 @@ function HomeBlockView({ previewAction }: HomeBlockListProps) {
         : old,
     );
 
+  /**
+   * TASK-2673 (forms.md Rule 8d): a stale 409 means a colleague changed the block
+   * since the list was read — no draft to keep, so re-read the list and say so.
+   */
+  const onStatusError = (error: unknown) => {
+    if (isStaleWriteError(error)) {
+      void queryClient.invalidateQueries({ queryKey: listKey });
+      toast.error(d.toastStatusStale);
+      return;
+    }
+    toast.error(d.toastStatusFailed);
+  };
+
+  // Both directions send the row's version as the list showed it; `putBlock`
+  // keeps the cache on the server's new version for the next click.
   const showBlock = (block: HomeBlockEntity, quiet = false) =>
     publish.mutate(
-      { id: block.id },
+      { id: block.id, data: { expectedUpdatedAt: block.updatedAt } },
       {
         onSuccess: (response) => {
           putBlock(response.data);
           if (!quiet) toast.success(d.toastShown(homeBlockLabel(block)));
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: onStatusError,
       },
     );
 
@@ -206,16 +221,25 @@ function HomeBlockView({ previewAction }: HomeBlockListProps) {
       return;
     }
     unpublish.mutate(
-      { id: block.id },
+      { id: block.id, data: { expectedUpdatedAt: block.updatedAt } },
       {
         onSuccess: (response) => {
           putBlock(response.data);
           // ДН-4.3: hiding is one click away from a wrong click — offer it back.
+          // The undo re-reads the row from the cache at click time: the copy
+          // captured before the hide carries the version the hide replaced, and
+          // would always be refused as stale.
           toast.undo(d.toastHidden(homeBlockLabel(block)), {
-            onUndo: () => showBlock(block, true),
+            onUndo: () => {
+              const current =
+                queryClient
+                  .getQueryData<AdminHomeBlockListResponse>(listKey)
+                  ?.data.find((b) => b.id === block.id) ?? response.data;
+              showBlock(current, true);
+            },
           });
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: onStatusError,
       },
     );
   };

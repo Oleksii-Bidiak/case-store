@@ -437,6 +437,128 @@ describe("HomeBlockList — «Показується»", () => {
       expect(toggled).toEqual([`unpublish:${HERO}`, `publish:${RECENT}`]),
     );
   });
+
+  /* TASK-2673 (forms.md Rule 8d): every toggle sends the row's version. */
+
+  const HIDDEN_AT = "2026-10-05T00:00:00.000Z";
+
+  /** A server that answers a hide with a NEW version and enforces it. */
+  function versionedToggles() {
+    const sent: Array<{ action: string; body: unknown }> = [];
+    server.use(
+      http.patch(
+        "*/api/admin/home-blocks/:id/:action",
+        async ({ params, request }) => {
+          const action = String(params.action);
+          const body = (await request.json()) as { expectedUpdatedAt?: string };
+          sent.push({ action, body });
+          const found = blocks().find((b) => b.id === params.id)!;
+          if (action === "unpublish") {
+            return HttpResponse.json({
+              data: { ...found, status: "DRAFT", updatedAt: HIDDEN_AT },
+            });
+          }
+          // The undo after a hide must carry the hide's version.
+          const current =
+            found.status === "DRAFT" ? found.updatedAt : HIDDEN_AT;
+          if (body.expectedUpdatedAt !== current) {
+            return HttpResponse.json(
+              { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          return HttpResponse.json({
+            data: { ...found, status: "PUBLISHED" },
+          });
+        },
+      ),
+    );
+    return sent;
+  }
+
+  it("hide and show send the row's updatedAt", async () => {
+    const sent = versionedToggles();
+    await renderScreen();
+
+    await userEvent.click(
+      screen.getByRole("switch", { name: d.toggleAria(dict.homeBlocks.hero) }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await userEvent.click(
+      screen.getByRole("switch", {
+        name: d.toggleAria(dict.homeBlocks.recentlyViewed),
+      }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent).toEqual([
+      {
+        action: "unpublish",
+        body: { expectedUpdatedAt: "2026-10-01T00:00:00.000Z" },
+      },
+      {
+        action: "publish",
+        body: { expectedUpdatedAt: "2026-10-01T00:00:00.000Z" },
+      },
+    ]);
+  });
+
+  it("«Скасувати» after a hide sends the version the hide answered with — no false 409", async () => {
+    const sent = versionedToggles();
+    await renderScreen();
+
+    await userEvent.click(
+      screen.getByRole("switch", { name: d.toggleAria(dict.homeBlocks.hero) }),
+    );
+    await waitFor(() => expect(toast.undo).toHaveBeenCalled());
+    const [, options] = (toast.undo as jest.Mock).mock.calls[0] as [
+      string,
+      { onUndo: () => void },
+    ];
+    act(() => options.onUndo());
+
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({
+      action: "publish",
+      body: { expectedUpdatedAt: HIDDEN_AT },
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("switch", {
+          name: d.toggleAria(dict.homeBlocks.hero),
+        }),
+      ).toBeChecked(),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("a stale toggle says so and re-reads the list", async () => {
+    let lists = 0;
+    server.use(
+      http.get("*/api/admin/home-blocks", () => {
+        lists += 1;
+        return HttpResponse.json({ data: blocks() });
+      }),
+      http.patch("*/api/admin/home-blocks/:id/:action", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    await renderScreen();
+    const before = lists;
+
+    await userEvent.click(
+      screen.getByRole("switch", { name: d.toggleAria(dict.homeBlocks.hero) }),
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(d.toastStatusStale),
+    );
+    await waitFor(() => expect(lists).toBeGreaterThan(before));
+    expect(toast.error).not.toHaveBeenCalledWith(d.toastStatusFailed);
+  });
 });
 
 describe("HomeBlockList — removing", () => {

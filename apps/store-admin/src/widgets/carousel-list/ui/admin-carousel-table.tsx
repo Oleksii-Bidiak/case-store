@@ -46,7 +46,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import { toast } from "@/shared/ui/toast";
-import { formatDate } from "@/shared/lib";
+import { formatDate, isStaleWriteError, replaceListItem } from "@/shared/lib";
 import { cn } from "@/shared/lib/utils";
 import {
   getAdminCarouselControllerFindAllQueryKey,
@@ -217,14 +217,28 @@ function AdminCarouselView() {
   const handleToggle = (carousel: CarouselEntity) => {
     const isPublished = carousel.status === "PUBLISHED";
     const mutation = isPublished ? unpublish : publish;
+    // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it; the
+    // response goes into the cache so a second click sends the new version.
     mutation.mutate(
-      { id: carousel.id },
+      { id: carousel.id, data: { expectedUpdatedAt: carousel.updatedAt } },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          replaceListItem(
+            queryClient,
+            getAdminCarouselControllerFindAllQueryKey(),
+            response.data,
+          );
           void invalidateList();
           toast.success(isPublished ? d.toastUnpublished : d.toastPublished);
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(d.toastStatusStale);
+            return;
+          }
+          toast.error(d.toastStatusFailed);
+        },
       },
     );
   };

@@ -52,6 +52,9 @@ export {
 // R2 (TASK-2047): the order money journal is integer kopecks — format and parse
 // them without a float ever touching the amount. Pure, safe in this barrel.
 export { formatKop, kopToInput, parseKop } from "./money-kop";
+// TASK-2673: a row action's response into every cached page of its list. Pure
+// (type-only import of react-query), safe in this barrel.
+export { replaceListItem } from "./replace-list-item";
 
 // NOTE: `use-debounced-callback` is intentionally NOT re-exported here. It is a
 // "use client" hook; adding a client module to this barrel (which server

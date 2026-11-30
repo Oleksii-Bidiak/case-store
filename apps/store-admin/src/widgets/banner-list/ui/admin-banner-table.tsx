@@ -55,7 +55,7 @@ import {
   useSortableListGrid,
   type SortableListRow,
 } from "@/shared/lib/list-reorder";
-import { isStaleWriteError } from "@/shared/lib";
+import { isStaleWriteError, replaceListItem } from "@/shared/lib";
 import { useNow } from "@/shared/lib/use-now";
 import {
   Badge,
@@ -208,15 +208,28 @@ function AdminBannerView() {
   const handleToggle = (banner: BannerEntity) => {
     const isPublished = banner.status === "PUBLISHED";
     const mutation = isPublished ? unpublish : publish;
+    // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it; the
+    // response goes into the cache so a second click sends the new version.
     mutation.mutate(
-      { id: banner.id },
+      { id: banner.id, data: { expectedUpdatedAt: banner.updatedAt } },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          replaceListItem(
+            queryClient,
+            getAdminBannerControllerFindAllQueryKey(),
+            response.data,
+          );
           void invalidateList();
           toast.success(isPublished ? d.toastUnpublished : d.toastPublished);
         },
-        onError: (error) =>
-          toast.error(bannerWriteErrorMessage(error) ?? d.toastStatusFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(d.toastMoveStale);
+            return;
+          }
+          toast.error(bannerWriteErrorMessage(error) ?? d.toastStatusFailed);
+        },
       },
     );
   };

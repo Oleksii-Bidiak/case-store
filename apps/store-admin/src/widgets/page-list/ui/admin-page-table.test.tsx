@@ -22,6 +22,7 @@ import { PERM } from "@/entities/permission";
 import { dict, STOREFRONT_URL } from "@/shared/config";
 import { formatDateTime } from "@/shared/lib";
 import { resetReorderLock } from "@/shared/lib/reorder-lock";
+import { toast } from "@/shared/ui/toast";
 import { AdminPageTable } from "./admin-page-table";
 import {
   PAGE_COLUMNS_WIDTH_BUDGET,
@@ -420,6 +421,123 @@ describe("AdminPageTable — row «⋯» (СР1, СР6)", () => {
       within(menu).getByRole("menuitem", { name: d.publish }),
     );
     await waitFor(() => expect(published).toBe(B));
+  });
+
+  // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it.
+  it("sends the row's updatedAt with publish and unpublish", async () => {
+    mockReorder();
+    const sent: Array<{ route: string; body: unknown }> = [];
+    server.use(
+      http.patch(
+        "*/api/admin/pages/:id/:action",
+        async ({ params, request }) => {
+          sent.push({
+            route: `${String(params.id)}/${String(params.action)}`,
+            body: await request.json(),
+          });
+          const row = listResponse().data.find((p) => p.id === params.id);
+          return HttpResponse.json({ data: row });
+        },
+      ),
+    );
+    await renderGrid();
+
+    await userEvent.click(
+      within(await openRowMenu(B)).getByRole("menuitem", { name: d.publish }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await userEvent.click(
+      within(await openRowMenu(A)).getByRole("menuitem", {
+        name: d.unpublish,
+      }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent).toEqual([
+      {
+        route: `${B}/publish`,
+        body: { expectedUpdatedAt: "2026-06-01T10:00:00.000Z" },
+      },
+      {
+        route: `${A}/unpublish`,
+        body: { expectedUpdatedAt: "2026-06-01T10:00:00.000Z" },
+      },
+    ]);
+  });
+
+  it("a stale publish says so and re-reads the list", async () => {
+    mockReorder();
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    server.use(
+      http.patch("*/api/admin/pages/:id/publish", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    await renderGrid();
+    const before = listCalls;
+
+    await userEvent.click(
+      within(await openRowMenu(B)).getByRole("menuitem", { name: d.publish }),
+    );
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith(d.toastStatusStale));
+    await waitFor(() => expect(listCalls).toBeGreaterThan(before));
+    expect(error).not.toHaveBeenCalledWith(d.toastStatusFailed);
+    error.mockRestore();
+  });
+
+  it("a second toggle before the refetch lands sends the version from the first response", async () => {
+    const V2 = "2026-06-02T10:00:00.000Z";
+    // The refetch after the first toggle never lands during the test: only the
+    // cache write from the publish response can carry the new version.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gets = 0;
+    const bodiesSent: unknown[] = [];
+    server.use(
+      http.get("*/api/admin/pages", async () => {
+        gets += 1;
+        if (gets > 1) await gate;
+        return HttpResponse.json(listResponse());
+      }),
+      http.patch("*/api/admin/pages/:id/publish", async ({ request }) => {
+        bodiesSent.push(await request.json());
+        const draft = listResponse().data[1];
+        return HttpResponse.json({
+          data: {
+            ...draft,
+            status: "PUBLISHED",
+            isActive: true,
+            publishedAt: V2,
+            updatedAt: V2,
+          },
+        });
+      }),
+      http.patch("*/api/admin/pages/:id/unpublish", async ({ request }) => {
+        bodiesSent.push(await request.json());
+        return HttpResponse.json({ data: listResponse().data[1] });
+      }),
+    );
+    await renderGrid();
+
+    await userEvent.click(
+      within(await openRowMenu(B)).getByRole("menuitem", { name: d.publish }),
+    );
+    await waitFor(() => expect(bodiesSent).toHaveLength(1));
+    // The row now reads as published — from the cache write, not a refetch.
+    const menu = await openRowMenu(B);
+    await userEvent.click(
+      await within(menu).findByRole("menuitem", { name: d.unpublish }),
+    );
+    await waitFor(() => expect(bodiesSent).toHaveLength(2));
+
+    expect(bodiesSent[1]).toEqual({ expectedUpdatedAt: V2 });
+    release();
   });
 
   it("without pages:write: no «Додати», no handles, «Переглянути» + site link only", async () => {

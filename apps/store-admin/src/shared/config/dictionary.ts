@@ -2649,6 +2649,9 @@ export const dict = {
       `Перевірте ${countLabel(count, ["поле", "поля", "полів"])}: ${fields}. Сторінку не збережено.`,
     formErrorsBar: (count: number) =>
       `Не збережено: ${countLabel(count, ["поле", "поля", "полів"])} з помилками`,
+    // TASK-2673: a stale 409 on publish / unpublish from the list (Rule 8d).
+    toastStatusStale:
+      "Сторінку щойно змінив інший співробітник — список оновлено",
   },
 
   pageForm: {
@@ -2815,6 +2818,8 @@ export const dict = {
     deleteAction: "Видалити статтю",
     slugChangeTitle: "Змінити адресу статті?",
     slugChangeAction: "Змінити адресу",
+    // TASK-2673: a stale 409 on publish / unpublish from the list (Rule 8d).
+    toastStatusStale: "Допис щойно змінив інший співробітник — список оновлено",
   },
 
   blogPostForm: {
@@ -7494,6 +7499,9 @@ export const dict = {
     // ДН-4.11: the info row above the list — drawn only with the column.
     homeIntro:
       "Карусель — це набір товарів. Де її показати, вирішується на екрані «Головна»: окремим рядком або вкладкою в блоці. Розділів «Вкладка в блоці «Популярне»» і «Окремий рядок» більше немає — їх замінила колонка «На головній».",
+    // TASK-2673: a stale 409 on publish / unpublish from the list (Rule 8d).
+    toastStatusStale:
+      "Карусель щойно змінив інший співробітник — список оновлено",
   },
 
   // --- Recommendation carousel form (TASK-139) --------------------------------
@@ -8921,6 +8929,8 @@ export const dict = {
     schemaFooter: "Футер · контакти",
     schemaHint:
       "Номер = місце у списку. Закреслені блоки сховано; пунктир — заплановано.",
+    // TASK-2673: a stale 409 on publish / unpublish from the list (Rule 8d).
+    toastStatusStale: "Блок щойно змінив інший співробітник — список оновлено",
   },
 
   // --- «Додати блок» / edit a block / schedule it (plan 186, TASK-662, ДН-4.5–4.6)
