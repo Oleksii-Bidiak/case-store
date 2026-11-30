@@ -14,6 +14,8 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
+import type { MailRenderOptions } from './mail-render-options';
 
 /**
  * JSON-safe payload for an account-locked notice, as stored in a `NotificationOutbox`
@@ -27,63 +29,45 @@ export interface AccountLockedMailPayload {
   supportUrl: string;
 }
 
-/** Escape the few characters that are unsafe in interpolated HTML text. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function renderHtml(payload: AccountLockedMailPayload): string {
+function renderHtml(payload: AccountLockedMailPayload, options: MailRenderOptions): string {
   const url = escapeHtml(payload.supportUrl);
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Вхід до облікового запису недоступний</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Вхід до акаунта недоступний</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Щойно було виконано спробу входу до вашого облікового запису з правильним паролем,
-      але зараз доступ до нього закрито. Тому вхід не відбувся.
+      Хтось щойно ввів правильний пароль від вашого акаунта, але доступ до нього закрито,
+      тому вхід не відбувся.
     </p>
     <p style="margin:0 0 16px;color:#475569;">
       Щоб зʼясувати причину та відновити доступ, звертайтеся до нашої підтримки — ми
       допоможемо.
     </p>
-    <p style="margin:24px 0;">
-      <a href="${url}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;">
-        Звʼязатися з підтримкою
-      </a>
-    </p>
+    ${renderButton(url, 'Звʼязатися з підтримкою', { spacing: '24px 0' })}
     <p style="margin:0 0 16px;color:#475569;">
       Або скопіюйте це посилання у браузер:<br />
       <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>
     </p>
     <p style="margin:16px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо цю спробу входу робили не ви — ваш пароль може бути відомий стороннім особам.
+      Якщо це були не ви — ваш пароль може бути відомий стороннім особам.
       Не використовуйте його на інших сайтах і повідомте підтримку.
-    </p>
-  </div>
-</body>
-</html>`;
+    </p>`,
+    options,
+  );
 }
 
 function renderText(payload: AccountLockedMailPayload): string {
   return [
-    'Вхід до облікового запису недоступний',
+    'Вхід до акаунта недоступний',
     '',
-    'Щойно було виконано спробу входу до вашого облікового запису з правильним',
-    'паролем, але зараз доступ до нього закрито. Тому вхід не відбувся.',
+    'Хтось щойно ввів правильний пароль від вашого акаунта, але доступ до нього',
+    'закрито, тому вхід не відбувся.',
     '',
     'Щоб зʼясувати причину та відновити доступ, звертайтеся до нашої підтримки:',
     '',
     payload.supportUrl,
     '',
-    'Якщо цю спробу входу робили не ви — ваш пароль може бути відомий стороннім',
-    'особам. Не використовуйте його на інших сайтах і повідомте підтримку.',
+    'Якщо це були не ви — ваш пароль може бути відомий стороннім особам.',
+    'Не використовуйте його на інших сайтах і повідомте підтримку.',
   ].join('\n');
 }
 
@@ -91,10 +75,13 @@ function renderText(payload: AccountLockedMailPayload): string {
  * Build the account-locked notice email parts (subject, HTML, plain text) from a
  * plain payload object.
  */
-export function buildAccountLockedEmail(payload: AccountLockedMailPayload): MailTemplate {
+export function buildAccountLockedEmail(
+  payload: AccountLockedMailPayload,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
-    subject: 'Вхід до облікового запису недоступний',
-    html: renderHtml(payload),
-    text: renderText(payload),
+    subject: 'Вхід до акаунта недоступний',
+    html: renderHtml(payload, options),
+    text: renderTextLayout(renderText(payload), options),
   };
 }

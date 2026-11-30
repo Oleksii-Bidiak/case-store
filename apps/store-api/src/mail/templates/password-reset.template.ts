@@ -8,6 +8,8 @@
  */
 
 import type { MailTemplate } from './order-confirmation.template';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
+import type { MailRenderOptions } from './mail-render-options';
 
 /**
  * JSON-safe payload for a password-reset email, as stored in a `NotificationOutbox` row.
@@ -23,34 +25,17 @@ export interface PasswordResetMailPayload {
   expiresInHuman: string;
 }
 
-/** Escape the few characters that are unsafe in interpolated HTML text. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function renderHtml(payload: PasswordResetMailPayload): string {
+function renderHtml(payload: PasswordResetMailPayload, options: MailRenderOptions): string {
   const url = escapeHtml(payload.resetUrl);
   const expires = escapeHtml(payload.expiresInHuman);
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Скидання пароля</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Відновлення пароля</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Ми отримали запит на скидання пароля для вашого облікового запису. Натисніть
+      Ми отримали запит на скидання пароля для вашого акаунта. Натисніть
       кнопку нижче, щоб установити новий пароль.
     </p>
-    <p style="margin:24px 0;">
-      <a href="${url}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;">
-        Скинути пароль
-      </a>
-    </p>
+    ${renderButton(url, 'Задати новий пароль', { spacing: '24px 0' })}
     <p style="margin:0 0 16px;color:#475569;">
       Або скопіюйте це посилання у браузер:<br />
       <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>
@@ -58,17 +43,16 @@ function renderHtml(payload: PasswordResetMailPayload): string {
     <p style="margin:16px 0 0;color:#94a3b8;font-size:13px;">
       Посилання дійсне ${expires}. Якщо ви не надсилали цей запит, просто
       проігноруйте цей лист — ваш пароль залишиться незмінним.
-    </p>
-  </div>
-</body>
-</html>`;
+    </p>`,
+    options,
+  );
 }
 
 function renderText(payload: PasswordResetMailPayload): string {
   return [
-    'Скидання пароля',
+    'Відновлення пароля',
     '',
-    'Ми отримали запит на скидання пароля для вашого облікового запису.',
+    'Ми отримали запит на скидання пароля для вашого акаунта.',
     'Перейдіть за посиланням нижче, щоб установити новий пароль:',
     '',
     payload.resetUrl,
@@ -82,10 +66,13 @@ function renderText(payload: PasswordResetMailPayload): string {
  * Build the password-reset email parts (subject, HTML, plain text) from a plain
  * payload object.
  */
-export function buildPasswordResetEmail(payload: PasswordResetMailPayload): MailTemplate {
+export function buildPasswordResetEmail(
+  payload: PasswordResetMailPayload,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
-    subject: 'Скидання пароля',
-    html: renderHtml(payload),
-    text: renderText(payload),
+    subject: 'Відновлення пароля',
+    html: renderHtml(payload, options),
+    text: renderTextLayout(renderText(payload), options),
   };
 }

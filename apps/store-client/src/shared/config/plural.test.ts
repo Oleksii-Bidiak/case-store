@@ -41,4 +41,17 @@ describe("pluralUk", () => {
     expect(dict.orderHistory.itemCount(2)).toBe("2 товари");
     expect(dict.orderHistory.itemCount(5)).toBe("5 товарів");
   });
+
+  // TASK-2646: the rating aria read «на основі 1 відгуків» before.
+  it.each([
+    [1, "1 відгук"],
+    [3, "3 відгуки"],
+    [5, "5 відгуків"],
+    [11, "11 відгуків"],
+    [21, "21 відгук"],
+  ])("declines the review count in the rating aria: %i", (n, words) => {
+    expect(dict.product.ratingAria(4.5, n)).toBe(
+      `Рейтинг 4.5 з 5 на основі ${words}`,
+    );
+  });
 });

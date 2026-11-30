@@ -471,6 +471,57 @@ describe('validateEnv — TOTP_ENCRYPTION_KEY treats empty as unset', () => {
 });
 
 /**
+ * TASK-2647. Same compose shape as TOTP_ENCRYPTION_KEY above (`${MAIL_REPLY_TO:-}`
+ * → ""), so empty must mean "no Reply-To" rather than a boot failure; a value
+ * someone did set must be an address, or every reply would go nowhere.
+ */
+describe('validateEnv — MAIL_REPLY_TO', () => {
+  const base = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
+    JWT_SECRET: 'a'.repeat(32),
+    JWT_REFRESH_SECRET: 'b'.repeat(32),
+    CSRF_SECRET: 'c'.repeat(32),
+    CORS_ORIGINS: 'https://shop.example.com',
+    STORE_CLIENT_URL: 'https://shop.example.com',
+    ...PROD_REVALIDATION,
+    ...PROD_ADMIN_ORIGIN,
+  };
+
+  it.each([
+    ['absent', undefined],
+    ['empty', ''],
+    ['blank', '  '],
+  ])('accepts it %s', (_label, value) => {
+    expect(() => validateEnv({ ...base, MAIL_REPLY_TO: value })).not.toThrow();
+  });
+
+  it('accepts an address', () => {
+    expect(validateEnv({ ...base, MAIL_REPLY_TO: 'orders@client.example' }).MAIL_REPLY_TO).toBe(
+      'orders@client.example',
+    );
+  });
+
+  it('rejects a value that is not an address', () => {
+    expect(() => validateEnv({ ...base, MAIL_REPLY_TO: 'orders.client.example' })).toThrow(
+      /MAIL_REPLY_TO/,
+    );
+  });
+
+  // The value goes into a mail header: exactly one bare address, nothing that
+  // could add a recipient or a header line. Pinned so an `@IsEmail` option
+  // change (e.g. allowing display names) cannot loosen it silently.
+  it.each([
+    ['a list of addresses', 'orders@client.example, boss@client.example'],
+    ['a header injection', 'orders@client.example\r\nBcc: x@evil.example'],
+    ['a display name', 'Shop <orders@client.example>'],
+    ['surrounding spaces', ' orders@client.example '],
+  ])('rejects %s', (_label, value) => {
+    expect(() => validateEnv({ ...base, MAIL_REPLY_TO: value })).toThrow(/MAIL_REPLY_TO/);
+  });
+});
+
+/**
  * TASK-758 — the API image-host allow-list for rich text. It mirrors the
  * storefront's NEXT_PUBLIC_IMAGE_HOSTS (compose passes that same value), so it
  * takes the same shape: bare hostnames, comma-separated. A scheme or a wildcard

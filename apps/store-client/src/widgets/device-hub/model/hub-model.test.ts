@@ -69,7 +69,7 @@ describe("hub copy", () => {
     expect(deviceHubTrail("iPhone 15 Pro")).toEqual([
       { name: "Головна", path: "/" },
       { name: "Пристрої", path: "/devices" },
-      { name: "Все для iPhone 15 Pro" },
+      { name: "Усе для iPhone 15 Pro" },
     ]);
   });
 
@@ -77,7 +77,7 @@ describe("hub copy", () => {
     expect(deviceHubTrail("iPhone 15 Pro", null)).toEqual([
       { name: "Головна", path: "/" },
       { name: "Пристрої" },
-      { name: "Все для iPhone 15 Pro" },
+      { name: "Усе для iPhone 15 Pro" },
     ]);
   });
 
@@ -85,7 +85,7 @@ describe("hub copy", () => {
     expect(deviceHubTrail("iPhone 15 Pro", "/devices")).toEqual([
       { name: "Головна", path: "/" },
       { name: "Пристрої", path: "/devices" },
-      { name: "Все для iPhone 15 Pro" },
+      { name: "Усе для iPhone 15 Pro" },
     ]);
   });
 });

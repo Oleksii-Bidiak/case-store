@@ -14,6 +14,8 @@
  */
 
 import type { MailTemplate } from './order-shipped.template';
+import type { MailRenderOptions } from './mail-render-options';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
 /** Plain data object consumed by {@link buildOrderPaymentExpiredEmail}. */
 export interface OrderPaymentExpiredParams {
@@ -23,7 +25,7 @@ export interface OrderPaymentExpiredParams {
     /** What was in the order; `url` is the storefront product page when known. */
     items: Array<{ name: string; quantity: number; url?: string }>;
   };
-  /** Absolute storefront link behind «Оформити знову»; absent → no button. */
+  /** Absolute storefront link behind «До каталогу» (TASK-2649: it is the catalog, the cart is not restored); absent → no button. */
   reorderUrl?: string;
 }
 
@@ -36,15 +38,6 @@ const ORDER_NUMBER_LENGTH = 8;
 
 function orderNumber(id: string): string {
   return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 const LEAD = 'оплату не отримано, тому замовлення скасовано, а товар повернуто в продаж.';
@@ -63,33 +56,32 @@ function renderItemsHtml(items: OrderPaymentExpiredParams['order']['items']): st
   return `<ul style="margin:16px 0 0;padding-left:20px;color:#334155;">\n${rows}\n</ul>`;
 }
 
-function renderHtml(params: OrderPaymentExpiredParams): string {
+const REPLY_NOTE = 'Якщо ви вже оплатили, просто дайте відповідь на цей лист — ми розберемося.';
+
+function renderHtml(params: OrderPaymentExpiredParams, options: MailRenderOptions): string {
+  const replyNote = options.canReply
+    ? `
+    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
+      ${REPLY_NOTE}
+    </p>`
+    : '';
   const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
   const button = params.reorderUrl
-    ? `<p style="margin:24px 0 0;">
-  <a href="${escapeHtml(params.reorderUrl)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Оформити знову</a>
-</p>`
+    ? `${renderButton(escapeHtml(params.reorderUrl), 'До каталогу', { spacing: '24px 0 0' })}`
     : '';
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Оплату не отримано${greetingName}</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Оплату не отримано${greetingName}</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Замовлення <strong>#${orderNumber(params.order.id)}</strong>: ${LEAD}
     </p>
     ${renderItemsHtml(params.order.items)}
-    ${button}
-    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо ви вже оплатили, просто дайте відповідь на цей лист — ми розберемося.
-    </p>
-  </div>
-</body>
-</html>`;
+    ${button}${replyNote}`,
+    options,
+  );
 }
 
-function renderText(params: OrderPaymentExpiredParams): string {
+function renderText(params: OrderPaymentExpiredParams, options: MailRenderOptions): string {
   const greetingName = params.customerName ? `, ${params.customerName}` : '';
   const sections = [
     `Оплату не отримано${greetingName}`,
@@ -100,18 +92,24 @@ function renderText(params: OrderPaymentExpiredParams): string {
     sections.push('', ...params.order.items.map((item) => `${item.name} × ${item.quantity}`));
   }
   if (params.reorderUrl) {
-    sections.push('', `Оформити знову: ${params.reorderUrl}`);
+    sections.push('', `До каталогу: ${params.reorderUrl}`);
   }
 
-  sections.push('', 'Якщо ви вже оплатили, просто дайте відповідь на цей лист — ми розберемося.');
+  if (options.canReply) sections.push('', REPLY_NOTE);
   return sections.join('\n');
 }
 
-/** Build the «оплату не отримано» email parts (subject, HTML, plain text). */
-export function buildOrderPaymentExpiredEmail(params: OrderPaymentExpiredParams): MailTemplate {
+/**
+ * Build the «оплату не отримано» email parts (subject, HTML, plain text).
+ * `options` carries send-time config (TASK-2647).
+ */
+export function buildOrderPaymentExpiredEmail(
+  params: OrderPaymentExpiredParams,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
     subject: `Замовлення #${orderNumber(params.order.id)} скасовано: оплату не отримано`,
-    html: renderHtml(params),
-    text: renderText(params),
+    html: renderHtml(params, options),
+    text: renderTextLayout(renderText(params, options), options),
   };
 }

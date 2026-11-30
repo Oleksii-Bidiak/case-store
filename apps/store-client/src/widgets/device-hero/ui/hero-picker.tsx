@@ -46,7 +46,7 @@ const TILE =
 
 /**
  * State A of the homepage first block — no saved device yet: the page h1
- * «Для якого пристрою шукаєте?», the model search and the popular model
+ * «Аксесуари, що точно підійдуть до вашого пристрою», the model search and the popular model
  * tiles in their family tones (5 + «Усі моделі» on a phone, 7 + 1 from 768).
  * Two columns (5/12 text, 7/12 tiles) from 1024.
  */

@@ -4,7 +4,7 @@ import { dict } from "@/shared/config";
 import { LegalPrinterIcon } from "./legal-icons";
 
 /**
- * LegalDocActions — the "Завантажити PDF" button. Opens the browser print
+ * LegalDocActions — the "Друк / зберегти як PDF" button. Opens the browser print
  * dialog (users save-as-PDF from there). Hidden when printing.
  */
 export function LegalDocActions() {

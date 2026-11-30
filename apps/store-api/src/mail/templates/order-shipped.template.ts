@@ -18,6 +18,9 @@
  * same wording as the Telegram notice.
  */
 
+import type { MailRenderOptions } from './mail-render-options';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
+
 /** The rendered email parts handed to the transport. */
 export interface MailTemplate {
   subject: string;
@@ -63,16 +66,6 @@ function orderNumber(id: string): string {
   return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
 }
 
-/** Escape the few characters that are unsafe in interpolated HTML text. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 /**
  * Public Nova Poshta tracking page for a waybill.
  *
@@ -97,13 +90,11 @@ function renderTrackingHtml(trackingNumber?: string | null): string {
   const safe = escapeHtml(trackingNumber);
   const url = novaPoshtaTrackingUrl(trackingNumber);
   const number = `<p style="margin:16px 0 0;color:#334155;">
-  Номер накладної: <strong>${safe}</strong>
+  ТТН: <strong>${safe}</strong>
 </p>`;
   if (!url) return number;
   return `${number}
-<p style="margin:16px 0 0;">
-  <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Відстежити посилку</a>
-</p>`;
+${renderButton(escapeHtml(url), 'Відстежити посилку', { spacing: '16px 0 0' })}`;
 }
 
 function renderStatusLinkHtml(orderStatusUrl?: string): string {
@@ -119,30 +110,36 @@ function isPickup(params: OrderShippedParams): boolean {
 }
 
 const PICKUP_BRING_NUMBER = 'Візьміть із собою номер замовлення.';
+const PICKUP_REPLY_NOTE =
+  'Якщо у вас є запитання щодо отримання, просто дайте відповідь на цей лист.';
+const PARCEL_REPLY_NOTE =
+  'Якщо у вас є запитання щодо доставки, просто дайте відповідь на цей лист.';
 
-function renderPickupHtml(params: OrderShippedParams): string {
-  const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
+/** The closing «reply to this letter» line — only when a reply reaches someone (TASK-2647). */
+function replyNoteHtml(note: string, options: MailRenderOptions): string {
+  if (!options.canReply) return '';
+  return `
+    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
+      ${note}
+    </p>`;
+}
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення готове до видачі${greetingName}!</h1>
+function renderPickupHtml(params: OrderShippedParams, options: MailRenderOptions): string {
+  const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
+
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення готове до видачі${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Замовлення <strong>#${orderNumber(params.order.id)}</strong> чекає на вас у пункті самовивозу.
     </p>
     <p style="margin:16px 0 0;color:#334155;">${PICKUP_BRING_NUMBER}</p>
-    ${renderStatusLinkHtml(params.orderStatusUrl)}
-    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо у вас є запитання щодо отримання, просто дайте відповідь на цей лист.
-    </p>
-  </div>
-</body>
-</html>`;
+    ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PICKUP_REPLY_NOTE, options)}`,
+    options,
+  );
 }
 
-function renderPickupText(params: OrderShippedParams): string {
-  const greetingName = params.customerName ? ` ${params.customerName}` : '';
+function renderPickupText(params: OrderShippedParams, options: MailRenderOptions): string {
+  const greetingName = params.customerName ? `, ${params.customerName}` : '';
 
   const sections = [
     `Ваше замовлення готове до видачі${greetingName}!`,
@@ -155,33 +152,26 @@ function renderPickupText(params: OrderShippedParams): string {
     sections.push('', `Переглянути замовлення: ${params.orderStatusUrl}`);
   }
 
-  sections.push('', 'Якщо у вас є запитання щодо отримання, просто дайте відповідь на цей лист.');
+  if (options.canReply) sections.push('', PICKUP_REPLY_NOTE);
   return sections.join('\n');
 }
 
-function renderHtml(params: OrderShippedParams): string {
-  const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
+function renderHtml(params: OrderShippedParams, options: MailRenderOptions): string {
+  const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення відправлено${greetingName}!</h1>
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення відправлено${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
       Замовлення <strong>#${orderNumber(params.order.id)}</strong> передано перевізнику.
     </p>
     ${renderTrackingHtml(params.order.trackingNumber)}
-    ${renderStatusLinkHtml(params.orderStatusUrl)}
-    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо у вас є запитання щодо доставки, просто дайте відповідь на цей лист.
-    </p>
-  </div>
-</body>
-</html>`;
+    ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PARCEL_REPLY_NOTE, options)}`,
+    options,
+  );
 }
 
-function renderText(params: OrderShippedParams): string {
-  const greetingName = params.customerName ? ` ${params.customerName}` : '';
+function renderText(params: OrderShippedParams, options: MailRenderOptions): string {
+  const greetingName = params.customerName ? `, ${params.customerName}` : '';
 
   const sections = [
     `Ваше замовлення відправлено${greetingName}!`,
@@ -190,7 +180,7 @@ function renderText(params: OrderShippedParams): string {
 
   if (params.order.trackingNumber) {
     const url = novaPoshtaTrackingUrl(params.order.trackingNumber);
-    sections.push('', `Номер накладної: ${params.order.trackingNumber}`);
+    sections.push('', `ТТН: ${params.order.trackingNumber}`);
     if (url) sections.push(`Відстежити: ${url}`);
   }
 
@@ -198,24 +188,28 @@ function renderText(params: OrderShippedParams): string {
     sections.push('', `Переглянути замовлення: ${params.orderStatusUrl}`);
   }
 
-  sections.push('', 'Якщо у вас є запитання щодо доставки, просто дайте відповідь на цей лист.');
+  if (options.canReply) sections.push('', PARCEL_REPLY_NOTE);
   return sections.join('\n');
 }
 
 /**
- * Build the shipped-notice email parts (subject, HTML, plain text).
+ * Build the shipped-notice email parts (subject, HTML, plain text). `options`
+ * carries send-time config (TASK-2647).
  */
-export function buildOrderShippedEmail(params: OrderShippedParams): MailTemplate {
+export function buildOrderShippedEmail(
+  params: OrderShippedParams,
+  options: MailRenderOptions = {},
+): MailTemplate {
   if (isPickup(params)) {
     return {
       subject: `Замовлення #${orderNumber(params.order.id)} готове до видачі`,
-      html: renderPickupHtml(params),
-      text: renderPickupText(params),
+      html: renderPickupHtml(params, options),
+      text: renderTextLayout(renderPickupText(params, options), options),
     };
   }
   return {
     subject: `Замовлення #${orderNumber(params.order.id)} відправлено`,
-    html: renderHtml(params),
-    text: renderText(params),
+    html: renderHtml(params, options),
+    text: renderTextLayout(renderText(params, options), options),
   };
 }

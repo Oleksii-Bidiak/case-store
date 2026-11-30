@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { dict, H1_CLASS, H2_CLASS } from "@/shared/config";
-import { PromoCountdown } from "./promo-countdown";
 import { PromoCoupons } from "./promo-coupons";
 import { PromoNewsletter } from "./promo-newsletter";
 
@@ -27,10 +26,10 @@ interface PromoViewProps {
 
 /**
  * PromoView — the Акції (promo) page from the Promo.dc.html import: a gradient
- * hero with a live countdown, the weekly coupon tickets, the on-sale catalogue
+ * hero, the weekly coupon tickets, the on-sale catalogue
  * (the `deals` slot, under its own heading and the hero CTA's `#deals` anchor)
  * and a subscribe block. Server component shell; the interactive parts
- * (countdown, copy, subscribe) are client sub-widgets.
+ * (copy, subscribe) are client sub-widgets.
  */
 export function PromoView({ deals }: PromoViewProps) {
   const d = dict.promo;
@@ -77,7 +76,6 @@ export function PromoView({ deals }: PromoViewProps) {
               {d.hero.cta}
               <ArrowRight className="size-[18px]" aria-hidden="true" />
             </a>
-            <PromoCountdown />
           </div>
         </div>
         <span

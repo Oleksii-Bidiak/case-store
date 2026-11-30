@@ -379,7 +379,7 @@ blog posts; the status of brands, add-on services, device brands and models, cat
 and discounts (on and off); review approve / reject; banner and FAQ moves; the contact-message and
 pickup-point status. The product edit page's publish panel moves the open form's token with it
 (`followVersion`), so the operator's own toggle does not make their draft stale. Bulk actions of the
-registries send ids only, without versions (TASK-2694).
+registries send ids only, without versions (TASK-2702).
 
 ---
 

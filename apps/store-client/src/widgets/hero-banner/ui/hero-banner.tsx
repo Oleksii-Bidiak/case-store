@@ -17,7 +17,7 @@ interface HeroBannerProps {
  * section below carries category access).
  *
  * Since TASK-1952 it is the SECOND block of the first screen: the device
- * picker («Для якого пристрою шукаєте?», `widgets/device-hero`) comes first
+ * picker («Аксесуари, що точно підійдуть до вашого пристрою», `widgets/device-hero`) comes first
  * and holds the page h1, so the slide titles here are h2. The page composes
  * the two (FSD: no widget → widget import). Stays a Server Component; the
  * slider opts into "use client" itself.

@@ -75,14 +75,14 @@ describe("hub device state", () => {
     };
     expect(hubKickerText({ kind: "none" }, model)).toBe("Apple · iPhone 15");
     expect(hubKickerText({ kind: "active", device }, model)).toBe(
-      "Apple · ваш активний пристрій",
+      "Apple · ваш обраний пристрій",
     );
     expect(
       hubKickerText(
         { kind: "active", device: { ...device, label: "Мама" } },
         model,
       ),
-    ).toBe("Ваш активний · Мама");
+    ).toBe("Ваш обраний · Мама");
     expect(
       hubKickerText(
         { kind: "saved", device: { ...device, label: "Мама" } },
@@ -108,17 +108,17 @@ describe("hub device state", () => {
     );
 
     expect(readMyDevices()[0].modelId).toBe("m-15pro");
-    const pill = screen.getByText("Ваш активний пристрій");
+    const pill = screen.getByText("Ваш обраний пристрій");
     expect(pill).toHaveFocus();
     expect(
       screen.queryByRole("button", { name: "Додати до моїх пристроїв" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText("Apple · ваш активний пристрій"),
+      screen.getByText("Apple · ваш обраний пристрій"),
     ).toBeInTheDocument();
   });
 
-  it("offers «Показувати для нього» for a saved, inactive model", async () => {
+  it("offers «Підбирати під нього» for a saved, inactive model", async () => {
     const user = userEvent.setup();
     act(() => {
       save("m-15pro", "iphone-15-pro");
@@ -127,10 +127,10 @@ describe("hub device state", () => {
     render(<DeviceHubActions model={model} />);
 
     await user.click(
-      screen.getByRole("button", { name: "Показувати для нього" }),
+      screen.getByRole("button", { name: "Підбирати під нього" }),
     );
     expect(readMyDevices()[0].modelId).toBe("m-15pro");
-    expect(screen.getByText("Ваш активний пристрій")).toBeInTheDocument();
+    expect(screen.getByText("Ваш обраний пристрій")).toBeInTheDocument();
   });
 
   it("follows a model picked through «Інша модель» to its hub", async () => {

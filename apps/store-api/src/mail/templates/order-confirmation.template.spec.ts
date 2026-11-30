@@ -68,15 +68,15 @@ describe('buildOrderConfirmationEmail', () => {
 
     it('is written in Ukrainian', () => {
       const { subject } = buildOrderConfirmationEmail(baseParams());
-      expect(subject).toContain('підтверджено');
+      expect(subject).toContain('прийнято');
     });
   });
 
   describe('Ukrainian localization', () => {
-    it('renders the heading and order-received copy in Ukrainian', () => {
+    it('renders the heading and order-accepted copy in Ukrainian', () => {
       const { html, text } = buildOrderConfirmationEmail(baseParams());
       expect(html).toContain('Дякуємо за ваше замовлення');
-      expect(html).toContain('отримано');
+      expect(html).toContain('прийнято');
       expect(text).toContain('Дякуємо за ваше замовлення');
     });
 
@@ -186,6 +186,13 @@ describe('buildOrderConfirmationEmail', () => {
       expect(text).toContain('Dmytro');
     });
 
+    // TASK-2649 E1: a vocative is set off with a comma.
+    it('sets the name off with a comma', () => {
+      const { html, text } = buildOrderConfirmationEmail(baseParams({ customerName: 'Дмитро' }));
+      expect(html).toContain('Дякуємо за ваше замовлення, Дмитро!');
+      expect(text.split('\n')[0]).toBe('Дякуємо за ваше замовлення, Дмитро!');
+    });
+
     it('falls back to a generic greeting when no customer name is given', () => {
       const params = baseParams();
       delete params.customerName;
@@ -212,6 +219,15 @@ describe('buildOrderConfirmationEmail', () => {
       // The plain-text part matters most here: a client that strips HTML is
       // exactly the one whose reader is most likely to lose the link.
       expect(text).toContain(LOOKUP_URL);
+    });
+
+    // TASK-2649 C2: the bare URL is the link text; unbroken it scrolled a 360 px phone sideways.
+    it('lets the printed URL wrap on a narrow screen', () => {
+      const { html } = buildOrderConfirmationEmail(baseParams({ orderLookupUrl: LOOKUP_URL }));
+
+      expect(html).toContain(
+        `<a href="${LOOKUP_URL}" style="color:#0f172a;word-break:break-all;">${LOOKUP_URL}</a>`,
+      );
     });
 
     it('is sent to ACCOUNT buyers too — there is no token link for them', () => {
@@ -392,7 +408,7 @@ describe('buildOrderConfirmationEmail', () => {
       );
       expect(html).toContain('background:#f1f5f9;');
       expect(html).toContain(
-        'Зателефонуємо, коли замовлення буде готове до видачі. Візьміть із собою номер замовлення.',
+        'Напишемо, коли замовлення буде готове до видачі. Візьміть із собою номер замовлення.',
       );
       expect(html).toContain('>Безкоштовно</td>');
       expect(text).toContain(
@@ -404,7 +420,7 @@ describe('buildOrderConfirmationEmail', () => {
           '+380 44 123 45 67',
           'Отримувач: Олена Коваль, +380 50 123 4567',
           'Мапа: https://maps.google.com/?q=Хрещатик+22',
-          'Зателефонуємо, коли замовлення буде готове до видачі. Візьміть із собою номер замовлення.',
+          'Напишемо, коли замовлення буде готове до видачі. Візьміть із собою номер замовлення.',
         ].join('\n'),
       );
       expect(text).toContain('Доставка: Безкоштовно');

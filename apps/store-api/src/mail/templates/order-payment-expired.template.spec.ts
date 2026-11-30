@@ -47,8 +47,8 @@ describe('buildOrderPaymentExpiredEmail', () => {
     const { html, text } = buildOrderPaymentExpiredEmail(baseParams());
 
     expect(html).toContain('href="https://shop.test/catalog"');
-    expect(html).toContain('Оформити знову');
-    expect(text).toContain('Оформити знову: https://shop.test/catalog');
+    expect(html).toContain('До каталогу');
+    expect(text).toContain('До каталогу: https://shop.test/catalog');
   });
 
   it('lists what was in the order, linking the items it can', () => {
@@ -69,8 +69,8 @@ describe('buildOrderPaymentExpiredEmail', () => {
   it('drops the button when the storefront address is unknown', () => {
     const { html, text } = buildOrderPaymentExpiredEmail(baseParams({ reorderUrl: undefined }));
 
-    expect(html).not.toContain('Оформити знову');
-    expect(text).not.toContain('Оформити знову');
+    expect(html).not.toContain('До каталогу');
+    expect(text).not.toContain('До каталогу');
   });
 
   it('keeps the plain-text body free of markup', () => {

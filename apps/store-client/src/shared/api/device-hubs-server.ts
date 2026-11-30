@@ -9,7 +9,7 @@ import { serverFetch, type ServerFetchInit } from "@/shared/api/server-fetch";
 
 /**
  * Server-only, ISR-tagged reads for the model hub `/devices/<модель>`
- * («Все для iPhone 15 Pro», TASK-1954).
+ * («Усе для iPhone 15 Pro», TASK-1954).
  *
  * Why a tagged `fetch` and not the Orval axios client: the hub page is ISR and
  * bakes the model's products — prices, stock — into its HTML. Axios bypasses

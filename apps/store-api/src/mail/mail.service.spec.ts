@@ -196,3 +196,168 @@ describe('MailService', () => {
     });
   });
 });
+
+/**
+ * TASK-2647: the letters are sent from `no-reply@…`, a subdomain without MX, so a
+ * reply to them is lost. `MAIL_REPLY_TO` routes replies to a real mailbox; without
+ * it no header is set and no letter asks the buyer to reply.
+ */
+describe('MailService — Reply-To (TASK-2647)', () => {
+  const REPLY_TO = 'orders@client.example';
+  const REPLY_PHRASE = 'відповідь на цей лист';
+  let sendMail: jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    sendMail = jest.fn().mockResolvedValue({ messageId: 'abc' });
+    createTransportMock.mockReturnValue({ sendMail } as never);
+  });
+
+  const service = (extra: Record<string, unknown> = {}): MailService =>
+    new MailService(makeConfig({ ...enabledConfig(), ...extra }), makeLogger());
+
+  /** Every sender with the smallest payload it renders; the flag marks the four that ask for a reply. */
+  const senders: Array<[string, boolean, (s: MailService) => Promise<void>]> = [
+    ['order confirmation', true, (s) => s.sendOrderConfirmation({ to: 'c@example.com', order })],
+    [
+      'order shipped',
+      true,
+      (s) =>
+        s.sendOrderShippedPayload({
+          to: 'c@example.com',
+          order: { id: 'order-1', trackingNumber: '20450000000001' },
+        }),
+    ],
+    [
+      'order ready for pickup',
+      true,
+      (s) =>
+        s.sendOrderShippedPayload({
+          to: 'c@example.com',
+          order: { id: 'order-1', deliveryMethod: 'PICKUP' },
+        }),
+    ],
+    [
+      'payment expired',
+      true,
+      (s) =>
+        s.sendOrderPaymentExpiredPayload({
+          to: 'c@example.com',
+          order: { id: 'order-1', items: [{ name: 'Case', quantity: 1 }] },
+        }),
+    ],
+    [
+      'order replaced',
+      true,
+      (s) =>
+        s.sendOrderReplacedPayload({
+          to: 'c@example.com',
+          oldOrderId: 'old-1',
+          newOrderId: 'new-1',
+        }),
+    ],
+    [
+      'password reset',
+      false,
+      (s) =>
+        s.sendPasswordResetPayload({
+          to: 'c@example.com',
+          resetUrl: 'https://x.test/r',
+          expiresInHuman: '1 годину',
+        }),
+    ],
+    [
+      'account locked',
+      false,
+      (s) =>
+        s.sendAccountLockedPayload({ to: 'c@example.com', supportUrl: 'https://x.test/contact' }),
+    ],
+    [
+      'email verification',
+      false,
+      (s) =>
+        s.sendEmailVerificationPayload({
+          to: 'c@example.com',
+          verifyUrl: 'https://x.test/v',
+          expiresInHuman: '24 години',
+        }),
+    ],
+    [
+      'account setup',
+      false,
+      (s) =>
+        s.sendAccountSetupPayload({
+          to: 'c@example.com',
+          setupUrl: 'https://x.test/s',
+          expiresInHuman: '24 години',
+        }),
+    ],
+    [
+      'email change confirm',
+      false,
+      (s) =>
+        s.sendEmailChangeConfirmPayload({
+          to: 'c@example.com',
+          confirmUrl: 'https://x.test/c',
+          expiresInHuman: '24 години',
+        }),
+    ],
+    [
+      'email change notice',
+      false,
+      (s) =>
+        s.sendEmailChangeNoticePayload({
+          to: 'c@example.com',
+          newEmail: 'n@example.com',
+          revertUrl: 'https://x.test/rv',
+          revertExpiresInHuman: '7 днів',
+        }),
+    ],
+  ];
+
+  it.each(senders)('%s: sets Reply-To when MAIL_REPLY_TO is set', async (_name, _asks, send) => {
+    await send(service({ MAIL_REPLY_TO: REPLY_TO }));
+
+    expect(sendMail.mock.calls[0][0].replyTo).toBe(REPLY_TO);
+  });
+
+  it.each(senders)('%s: trims MAIL_REPLY_TO', async (_name, _asks, send) => {
+    await send(service({ MAIL_REPLY_TO: `  ${REPLY_TO}  ` }));
+
+    expect(sendMail.mock.calls[0][0].replyTo).toBe(REPLY_TO);
+  });
+
+  it.each([
+    ['unset', undefined],
+    ['empty (compose passes "")', ''],
+    ['blank', '   '],
+  ])('sets no Reply-To at all when MAIL_REPLY_TO is %s', async (_label, value) => {
+    for (const [, , send] of senders) await send(service({ MAIL_REPLY_TO: value }));
+
+    expect(sendMail).toHaveBeenCalledTimes(senders.length);
+    for (const [message] of sendMail.mock.calls) expect(message).not.toHaveProperty('replyTo');
+  });
+
+  it.each(senders.filter(([, asks]) => asks))(
+    '%s: asks the buyer to reply only when replies have somewhere to go',
+    async (_name, _asks, send) => {
+      await send(service({ MAIL_REPLY_TO: REPLY_TO }));
+      await send(service());
+
+      const [withReplyTo, without] = sendMail.mock.calls.map(([message]) => message);
+      expect(withReplyTo.html).toContain(REPLY_PHRASE);
+      expect(withReplyTo.text).toContain(REPLY_PHRASE);
+      expect(without.html).not.toContain(REPLY_PHRASE);
+      expect(without.text).not.toContain(REPLY_PHRASE);
+    },
+  );
+
+  // TASK-2649 A1: the header carries the display name of MAIL_FROM.
+  it.each(senders)('%s: opens with the shop name from MAIL_FROM', async (_name, _asks, send) => {
+    await send(service());
+
+    const [message] = sendMail.mock.calls[0];
+    expect(message.html).toContain('>CaseStore</p>');
+    expect(message.text.startsWith('CaseStore\n\n')).toBe(true);
+  });
+});

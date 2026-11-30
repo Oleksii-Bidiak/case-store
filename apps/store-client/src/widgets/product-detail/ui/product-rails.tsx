@@ -13,7 +13,7 @@ import { ProductRail } from "./product-rail";
  * The PDP's two rails (Product mockup §6.9).
  *
  * 1. The device rail. With an active device: «Для вашого пристрою» (or «Для
- *    пристрою · Мама»), «Ще для iPhone 15 Pro», «Все для iPhone 15 Pro →» —
+ *    пристрою · Мама»), «Ще для iPhone 15 Pro», «Усе для iPhone 15 Pro →» —
  *    in-stock products for THAT device, whatever this product fits. Without
  *    one: «Часто беруть разом», «До цього товару беруть», by the product's
  *    first compatible model (the rail the server prefetches). The device is

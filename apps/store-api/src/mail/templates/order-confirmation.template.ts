@@ -6,6 +6,8 @@
  * trivially unit-testable (no DI container) and free of any transport concern.
  */
 import type { DeliveryMethod } from '@prisma/client';
+import type { MailRenderOptions } from './mail-render-options';
+import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
 /**
  * Snapshotted shipping address as stored on the order. Mirrors `AddressDto`:
@@ -123,16 +125,6 @@ export function orderNumber(id: string): string {
   return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
 }
 
-/** Escape the few characters that are unsafe in interpolated HTML text. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 /**
  * Money the way the storefront and the admin panel render it (TASK-801):
  * uk-UA grouping, comma decimals, trailing zeros dropped, a literal "₴" —
@@ -248,7 +240,7 @@ function shippingCostKind(
 
 const PENDING_TOTAL_NOTE = 'Без доставки — її вартість уточнить оператор, коли зателефонує.';
 const PICKUP_NOTE =
-  'Зателефонуємо, коли замовлення буде готове до видачі. Візьміть із собою номер замовлення.';
+  'Напишемо, коли замовлення буде готове до видачі. Візьміть із собою номер замовлення.';
 const OTHER_NOTE =
   'Вартість доставки уточнить оператор, коли зателефонує підтвердити замовлення. Її додадуть до суми при отриманні.';
 
@@ -411,9 +403,7 @@ function renderStatusLinkHtml(orderStatusUrl?: string, orderLookupUrl?: string):
   const keepNote = orderLookupUrl
     ? 'Збережіть цей лист — за посиланням замовлення відкривається одразу, без номера й телефону.'
     : 'Збережіть цей лист — це єдиний спосіб відкрити ваше замовлення без реєстрації.';
-  return `<p style="margin:24px 0 0;text-align:center;">
-  <a href="${href}" style="display:inline-block;padding:12px 24px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Переглянути статус замовлення</a>
-</p>
+  return `${renderButton(href, 'Переглянути статус замовлення', { spacing: '24px 0 0', align: 'center' })}
 <p style="margin:12px 0 0;color:#94a3b8;font-size:13px;text-align:center;">
   ${keepNote}
 </p>`;
@@ -433,21 +423,26 @@ function renderLookupLinkHtml(orderLookupUrl?: string): string {
   const href = escapeHtml(orderLookupUrl);
   return `<p style="margin:16px 0 0;color:#64748b;font-size:13px;text-align:center;">
   Загубили цей лист? Статус завжди можна перевірити за номером замовлення й телефоном:
-  <a href="${href}" style="color:#0f172a;">${href}</a>
+  <a href="${href}" style="color:#0f172a;word-break:break-all;">${href}</a>
 </p>`;
 }
 
-function renderHtml(params: OrderConfirmationParams): string {
-  const { order } = params;
-  const greetingName = params.customerName ? ` ${escapeHtml(params.customerName)}` : '';
+const REPLY_NOTE = 'Якщо у вас є запитання щодо замовлення, просто дайте відповідь на цей лист.';
 
-  return `<!DOCTYPE html>
-<html lang="uk">
-<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;">
-  <div style="max-width:600px;margin:0 auto;background:#ffffff;padding:32px;border-radius:12px;">
-    <h1 style="margin:0 0 8px;font-size:22px;">Дякуємо за ваше замовлення${greetingName}!</h1>
+function renderHtml(params: OrderConfirmationParams, options: MailRenderOptions): string {
+  const { order } = params;
+  const replyNote = options.canReply
+    ? `
+    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
+      ${REPLY_NOTE}
+    </p>`
+    : '';
+  const greetingName = params.customerName ? `, ${escapeHtml(params.customerName)}` : '';
+
+  return renderLayout(
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Дякуємо за ваше замовлення${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Ваше замовлення <strong>#${orderNumber(order.id)}</strong> отримано та обробляється.
+      Ваше замовлення <strong>#${orderNumber(order.id)}</strong> прийнято та обробляється.
     </p>
     <table style="width:100%;border-collapse:collapse;margin-top:16px;">
       <thead>
@@ -468,13 +463,9 @@ ${renderTotalsHtml(order)}
     </table>
     ${renderDeliveryHtml(order)}
     ${renderStatusLinkHtml(params.orderStatusUrl, params.orderLookupUrl)}
-    ${renderLookupLinkHtml(params.orderLookupUrl)}
-    <p style="margin:24px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо у вас є запитання щодо замовлення, просто дайте відповідь на цей лист.
-    </p>
-  </div>
-</body>
-</html>`;
+    ${renderLookupLinkHtml(params.orderLookupUrl)}${replyNote}`,
+    options,
+  );
 }
 
 // ─── Plain-text rendering ────────────────────────────────────────────────────
@@ -520,13 +511,13 @@ function renderDeliveryText(order: OrderConfirmationParams['order']): string[] {
   return lines;
 }
 
-function renderText(params: OrderConfirmationParams): string {
+function renderText(params: OrderConfirmationParams, options: MailRenderOptions): string {
   const { order } = params;
-  const greetingName = params.customerName ? ` ${params.customerName}` : '';
+  const greetingName = params.customerName ? `, ${params.customerName}` : '';
 
   const sections = [
     `Дякуємо за ваше замовлення${greetingName}!`,
-    `Ваше замовлення #${orderNumber(order.id)} отримано та обробляється.`,
+    `Ваше замовлення #${orderNumber(order.id)} прийнято та обробляється.`,
     '',
     'Товари:',
     renderItemsText(order.items),
@@ -560,18 +551,21 @@ function renderText(params: OrderConfirmationParams): string {
     );
   }
 
-  sections.push('', 'Якщо у вас є запитання щодо замовлення, просто дайте відповідь на цей лист.');
+  if (options.canReply) sections.push('', REPLY_NOTE);
   return sections.join('\n');
 }
 
 /**
  * Build the order-confirmation email parts (subject, HTML, plain text) from a
- * plain order data object.
+ * plain order data object. `options` carries send-time config (TASK-2647).
  */
-export function buildOrderConfirmationEmail(params: OrderConfirmationParams): MailTemplate {
+export function buildOrderConfirmationEmail(
+  params: OrderConfirmationParams,
+  options: MailRenderOptions = {},
+): MailTemplate {
   return {
-    subject: `Замовлення #${orderNumber(params.order.id)} підтверджено`,
-    html: renderHtml(params),
-    text: renderText(params),
+    subject: `Замовлення #${orderNumber(params.order.id)} прийнято`,
+    html: renderHtml(params, options),
+    text: renderTextLayout(renderText(params, options), options),
   };
 }

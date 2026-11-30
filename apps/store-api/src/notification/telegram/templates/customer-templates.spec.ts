@@ -100,13 +100,15 @@ describe('Telegram customer messages (TASK-680)', () => {
       expect(text).not.toMatch(/undefined|null/);
     });
 
-    it('promises a call, not a parcel, for a PICKUP order — like the letter', () => {
+    // TASK-2649: nobody calls — the «готове до видачі» notice is what reaches the buyer.
+    it('promises a notice, not a call or a parcel, for a PICKUP order', () => {
       const text = renderOrderConfirmation(
         row('order-confirmation', { ...payload, deliveryMethod: 'PICKUP', status: null }),
         withoutStore,
       );
 
-      expect(text).toContain('Зателефонуємо, коли замовлення буде готове до видачі.');
+      expect(text).toContain('Ми повідомимо, коли замовлення буде готове до видачі.');
+      expect(text).not.toContain('Зателефонуємо');
       expect(text).not.toContain('посилка');
     });
 

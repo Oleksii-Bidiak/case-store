@@ -15,7 +15,7 @@ export const QUICK_CATEGORY_COUNT = 4;
 /** Products the panel hands to its picks slot. */
 export const HERO_PICK_COUNT = 3;
 
-/** The model hub — «Все для <модель>» (TASK-1954). */
+/** The model hub — «Усе для <модель>» (TASK-1954). */
 export function deviceHubHref(slug: string): string {
   return `/devices/${encodeURIComponent(slug)}`;
 }

@@ -104,7 +104,7 @@ function SavedDevice({
   device: MyDevice;
   enabled: boolean;
   onClose: () => void;
-  /** Focus «Все для …» on mount — the chip that had focus is gone. */
+  /** Focus «Усе для …» on mount — the chip that had focus is gone. */
   autoFocusCta: boolean;
 }) {
   const tone = getDeviceFamilyTone(device.family);

@@ -53,7 +53,7 @@ interface HeroDevicePanelProps {
 /**
  * State B of the homepage first block — a device is saved: the ACTIVE
  * device's panel in its family tone. Kicker, the device as the page h1, how
- * much fits, «Все для …» to its hub (the one primary), its biggest
+ * much fits, «Усе для …» to its hub (the one primary), its biggest
  * categories, then the other saved devices (one tap switches) and «Інший
  * пристрій». The product rail is a slot: the cards' buy / wishlist actions
  * are a widget of their own, so the page composes them (FSD: no widget →

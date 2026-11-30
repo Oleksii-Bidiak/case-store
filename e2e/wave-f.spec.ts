@@ -179,7 +179,7 @@ test.describe("TASK-1997: several pickup points", () => {
     const main = page.getByRole("main");
     await main
       .getByRole("radiogroup", { name: "Спосіб доставки" })
-      .getByRole("radio", { name: /Самовивіз з магазину/ })
+      .getByRole("radio", { name: /Самовивіз із магазину/ })
       .check();
 
     const points = main.getByRole("radiogroup", { name: "Пункт самовивозу" });

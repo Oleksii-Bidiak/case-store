@@ -26,7 +26,7 @@ describe('buildPasswordResetEmail', () => {
   it('is written in Ukrainian', () => {
     const { subject, html } = buildPasswordResetEmail(basePayload());
 
-    expect(subject).toContain('Скидання пароля');
+    expect(subject).toContain('Відновлення пароля');
     expect(html).toContain('lang="uk"');
     expect(html).not.toContain('lang="en"');
   });

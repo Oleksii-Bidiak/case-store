@@ -63,7 +63,7 @@ export function labelSuggestions(
   return out;
 }
 
-/** The model hub of a device — «Все для iPhone 15 Pro» (TASK-1954). */
+/** The model hub of a device — «Усе для iPhone 15 Pro» (TASK-1954). */
 export function myDeviceHubPath(slug: string): string {
   return `/devices/${encodeURIComponent(slug)}`;
 }

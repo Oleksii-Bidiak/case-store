@@ -125,41 +125,41 @@ describe("MyDevicesManager — with devices", () => {
     render(<MyDevicesManager shell="page" />);
 
     const active = card("iPhone 15 Pro");
-    expect(within(active).getByText("Активний")).toBeInTheDocument();
+    expect(within(active).getByText("Обрано")).toBeInTheDocument();
     expect(
       within(active).getByText("Apple · 128 товарів підходить"),
     ).toBeInTheDocument();
     expect(
-      within(active).queryByRole("button", { name: /Показувати для/ }),
+      within(active).queryByRole("button", { name: /Підбирати під/ }),
     ).not.toBeInTheDocument();
     expect(
-      within(active).getByRole("link", { name: /Все для iPhone 15 Pro/ }),
+      within(active).getByRole("link", { name: /Усе для iPhone 15 Pro/ }),
     ).toHaveAttribute("href", "/devices/iphone-15-pro");
 
     const other = card("iPhone 13");
-    expect(within(other).queryByText("Активний")).not.toBeInTheDocument();
+    expect(within(other).queryByText("Обрано")).not.toBeInTheDocument();
     expect(
       within(other).getByText("Apple · 52 товари підходить"),
     ).toBeInTheDocument();
   });
 
-  it("makes a device active with «Показувати для нього» and focuses its hub link", async () => {
+  it("makes a device active with «Підбирати під нього» and focuses its hub link", async () => {
     save(WATCH, IPHONE_15_PRO);
     render(<MyDevicesManager shell="page" />);
 
     await userEvent.click(
       within(card("Apple Watch Series 10 46 мм")).getByRole("button", {
-        name: "Показувати для Apple Watch Series 10 46 мм",
+        name: "Підбирати під Apple Watch Series 10 46 мм",
       }),
     );
     expect(readMyDevices()[0].modelId).toBe("m-watch");
     const watch = card("Apple Watch Series 10 46 мм");
-    expect(within(watch).getByText("Активний")).toBeInTheDocument();
+    expect(within(watch).getByText("Обрано")).toBeInTheDocument();
     expect(
-      within(watch).getByRole("link", { name: /Все для Apple Watch/ }),
+      within(watch).getByRole("link", { name: /Усе для Apple Watch/ }),
     ).toHaveFocus();
     expect(
-      within(card("iPhone 15 Pro")).queryByText("Активний"),
+      within(card("iPhone 15 Pro")).queryByText("Обрано"),
     ).not.toBeInTheDocument();
   });
 
@@ -326,7 +326,7 @@ describe("MyDevicesManager — settings", () => {
     render(<MyDevicesManager shell="page" />);
 
     const compat = screen.getByRole("switch", {
-      name: "У каталозі — лише сумісне з активним пристроєм",
+      name: "У каталозі показувати лише те, що підходить",
     });
     const all = screen.getByRole("switch", {
       name: "Показувати товари для всіх моїх пристроїв",
@@ -335,7 +335,7 @@ describe("MyDevicesManager — settings", () => {
     expect(all).toHaveAttribute("aria-checked", "false");
     expect(all).toBeEnabled();
     expect(all).toHaveAccessibleDescription(
-      "Зараз — лише для активного. Увімкніть, щоб бачити товари для всієї родини одразу.",
+      "Зараз — лише для обраного. Увімкніть, щоб бачити товари для всієї родини одразу.",
     );
   });
 
@@ -360,7 +360,7 @@ describe("MyDevicesManager — settings", () => {
     save(IPHONE_15_PRO);
     render(<MyDevicesManager shell="page" />);
     const compat = screen.getByRole("switch", {
-      name: "У каталозі — лише сумісне з активним пристроєм",
+      name: "У каталозі показувати лише те, що підходить",
     });
     const all = screen.getByRole("switch", {
       name: "Показувати товари для всіх моїх пристроїв",

@@ -44,8 +44,8 @@ function FamilyGlyph({
 
 /**
  * One saved device (MyDevices.dc.html `.md-card`): the family-toned band with
- * the model and how many products fit, then «Показувати для нього» (not on
- * the active one), «Все для <модель> →», and «Підписати» / «Забути» — or the
+ * the model and how many products fit, then «Підбирати під нього» (not on
+ * the active one), «Усе для <модель> →», and «Підписати» / «Забути» — or the
  * inline label editor while editing.
  */
 export function MyDeviceCard({

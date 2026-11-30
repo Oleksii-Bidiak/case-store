@@ -24,7 +24,7 @@ const DIM = "text-footer-foreground/70";
  * live in localStorage (plan SД3 — no cookie, so the cached HTML carries no
  * personal content). The server and the hydration render draw the no-device
  * row invisibly to hold its height; once the store is read it shows the active
- * device with «Все для …» → its hub and «Мої пристрої» → /devices, or the
+ * device with «Усе для …» → its hub and «Мої пристрої» → /devices, or the
  * «Обрати пристрій» button that opens the one site-wide picker (TASK-2070).
  */
 export function FooterDeviceRow() {

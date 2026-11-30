@@ -41,12 +41,20 @@ describe('buildOrderShippedEmail', () => {
     expect(buildOrderShippedEmail(baseParams()).subject).toBe('Замовлення #550E8400 відправлено');
   });
 
+  // TASK-2649 E1: «відправлено Олена!» read as «sent to Olena».
+  it('sets the buyer name off with a comma', () => {
+    const { html, text } = buildOrderShippedEmail(baseParams());
+
+    expect(html).toContain('Ваше замовлення відправлено, Олена!');
+    expect(text.split('\n')[0]).toBe('Ваше замовлення відправлено, Олена!');
+  });
+
   it('links the waybill to NP tracking in both the HTML and the text part', () => {
     const { html, text } = buildOrderShippedEmail(baseParams());
 
     expect(html).toContain('<strong>20450000000001</strong>');
     expect(html).toContain('href="https://novaposhta.ua/tracking/20450000000001"');
-    expect(text).toContain('Номер накладної: 20450000000001');
+    expect(text).toContain('ТТН: 20450000000001');
     expect(text).toContain('Відстежити: https://novaposhta.ua/tracking/20450000000001');
   });
 
@@ -66,7 +74,7 @@ describe('buildOrderShippedEmail', () => {
     );
 
     expect(html).toContain('<strong>ТТН уточнюється</strong>');
-    expect(text).toContain('Номер накладної: ТТН уточнюється');
+    expect(text).toContain('ТТН: ТТН уточнюється');
     for (const body of [html, text]) {
       expect(body).not.toContain('novaposhta.ua');
       expect(body).not.toContain('Відстежити');
@@ -77,7 +85,7 @@ describe('buildOrderShippedEmail', () => {
     const { html, text } = buildOrderShippedEmail(baseParams({ trackingNumber: null }));
 
     for (const body of [html, text]) {
-      expect(body).not.toContain('Номер накладної');
+      expect(body).not.toContain('ТТН');
       expect(body).not.toContain('novaposhta.ua');
     }
     expect(text).toContain('Переглянути замовлення: https://shop.test/orders/status');
@@ -114,8 +122,9 @@ describe('buildOrderShippedEmail — pickup', () => {
     const { subject, html, text } = pickup();
 
     expect(subject).toBe('Замовлення #550E8400 готове до видачі');
-    expect(html).toContain('Ваше замовлення готове до видачі Олена!');
-    expect(text.split('\n')[0]).toBe('Ваше замовлення готове до видачі Олена!');
+    // TASK-2649 E1: the comma — without it the line read as «handed over to Olena».
+    expect(html).toContain('Ваше замовлення готове до видачі, Олена!');
+    expect(text.split('\n')[0]).toBe('Ваше замовлення готове до видачі, Олена!');
   });
 
   it('asks the buyer to bring the order number', () => {
@@ -127,7 +136,7 @@ describe('buildOrderShippedEmail — pickup', () => {
 
   it('carries no waybill and no tracking link, even if one was typed in', () => {
     for (const body of [pickup().html, pickup().text]) {
-      expect(body).not.toContain('Номер накладної');
+      expect(body).not.toContain('ТТН');
       expect(body).not.toContain('novaposhta.ua');
       expect(body).not.toContain('Відстежити');
       expect(body).not.toContain('перевізнику');
