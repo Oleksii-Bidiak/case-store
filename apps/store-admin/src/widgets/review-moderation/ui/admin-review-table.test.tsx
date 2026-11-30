@@ -11,6 +11,7 @@ import { WithAuth } from "@/entities/session/model/auth-context.fixture";
 import { PERM } from "@/entities/permission";
 import { countLabel } from "@/shared/lib";
 import { dict } from "@/shared/config";
+import { toast } from "@/shared/ui/toast";
 import { AdminReviewTable } from "./admin-review-table";
 
 // next/navigation is unavailable under jsdom — mock the router + URL state.
@@ -65,6 +66,8 @@ function makeReviewRow(overrides: Record<string, unknown> = {}) {
     // TASK-2537: the reply's own lock token.
     replyVersion: "0".repeat(64),
     createdAt: "2026-06-01T10:00:00.000Z",
+    // TASK-2673: the row's version, sent with approve / reject.
+    updatedAt: "2026-06-01T10:00:00.000Z",
     userEmail: "olena@example.com",
     productName: "iPhone 15 Pro Case",
     productSku: "CASE-IP15P-BLK",
@@ -311,6 +314,129 @@ describe("AdminReviewTable — row actions (В1/В2)", () => {
 
     await waitFor(() => expect(rejected).toBe("review-uuid-1"));
     expect(deleted).toBe(false);
+  });
+
+  // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it.
+  it("sends the row's updatedAt with approve and reject", async () => {
+    const sent: Array<{ action: string; body: unknown }> = [];
+    mockSearchParamsRef.current = new URLSearchParams("status=all");
+    stubReviews([
+      makeReviewRow(),
+      makeReviewRow({
+        id: "review-uuid-2",
+        productName: "Screen Protector",
+        userEmail: "ivan@example.com",
+        updatedAt: "2026-06-03T10:00:00.000Z",
+      }),
+    ]);
+    server.use(
+      http.patch(
+        "*/api/admin/reviews/:id/:action",
+        async ({ params, request }) => {
+          sent.push({
+            action: `${String(params.id)}/${String(params.action)}`,
+            body: await request.json(),
+          });
+          return HttpResponse.json({ data: makeReviewRow() });
+        },
+      ),
+    );
+    renderTable();
+    await screen.findByText("iPhone 15 Pro Case");
+
+    const firstRow = screen
+      .getByText("iPhone 15 Pro Case")
+      .closest("tr") as HTMLElement;
+    await userEvent.click(
+      within(firstRow).getByRole("button", { name: d.approve }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await openRowMenu("Screen Protector", "ivan");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.reject }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent).toEqual([
+      {
+        action: "review-uuid-1/approve",
+        body: { expectedUpdatedAt: "2026-06-01T10:00:00.000Z" },
+      },
+      {
+        action: "review-uuid-2/reject",
+        body: { expectedUpdatedAt: "2026-06-03T10:00:00.000Z" },
+      },
+    ]);
+  });
+
+  it("a stale verdict says so and re-reads the list", async () => {
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    const tableRequests = stubReviews();
+    server.use(
+      http.patch("*/api/admin/reviews/:id/approve", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderTable();
+    await screen.findByText("iPhone 15 Pro Case");
+    const before = tableRequests.length;
+
+    await userEvent.click(screen.getByRole("button", { name: d.approve }));
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith(d.toastStatusStale));
+    await waitFor(() => expect(tableRequests.length).toBeGreaterThan(before));
+    expect(error).not.toHaveBeenCalledWith(d.actionError);
+    error.mockRestore();
+  });
+
+  it("keeps the row's actions disabled until the list refetch after a verdict lands", async () => {
+    // The verdict answers the public review — no version to write into the
+    // cache — so a second click before the refetch would send the old one.
+    const success = jest.spyOn(toast, "success").mockImplementation(() => "");
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let tableGets = 0;
+    server.use(
+      http.get("*/api/admin/reviews", async ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get("limit") === "1") {
+          return HttpResponse.json({
+            data: [],
+            meta: { total: 0, page: 1, limit: 1, totalPages: 1 },
+          });
+        }
+        tableGets += 1;
+        if (tableGets > 1) await gate;
+        return listResponse([makeReviewRow()]);
+      }),
+      http.patch("*/api/admin/reviews/:id/approve", () =>
+        HttpResponse.json({ data: makeReviewRow({ textStatus: "APPROVED" }) }),
+      ),
+    );
+    renderTable();
+    await screen.findByText("iPhone 15 Pro Case");
+
+    await userEvent.click(screen.getByRole("button", { name: d.approve }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith(d.approveSuccess));
+
+    // The write is done, the refetch is not: the row is still locked.
+    expect(screen.getByRole("button", { name: d.approve })).toBeDisabled();
+    await openRowMenu();
+    expect(
+      await screen.findByRole("menuitem", { name: d.reject }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: d.approve })).toBeEnabled(),
+    );
+    success.mockRestore();
   });
 
   it("offers only «Схвалити» on a rejected row — a moderator changing their mind", async () => {

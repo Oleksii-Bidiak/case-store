@@ -408,12 +408,16 @@ describe("BlogPostTable", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("publishes through the API and confirms", async () => {
-      stubPosts([makePostRow("p2", "Draft One", "DRAFT")]);
-      const calls: string[] = [];
+    // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it.
+    it("publishes through the API with the row's updatedAt and confirms", async () => {
+      const DRAFT_AT = "2026-06-03T10:00:00.000Z";
+      stubPosts([
+        { ...makePostRow("p2", "Draft One", "DRAFT"), updatedAt: DRAFT_AT },
+      ]);
+      const bodies: unknown[] = [];
       server.use(
-        http.patch("*/api/admin/blog/posts/p2/publish", ({ request }) => {
-          calls.push(request.url);
+        http.patch("*/api/admin/blog/posts/p2/publish", async ({ request }) => {
+          bodies.push(await request.json());
           return HttpResponse.json({
             data: makePostRow("p2", "Draft One", "PUBLISHED"),
           });
@@ -426,10 +430,131 @@ describe("BlogPostTable", () => {
         within(menu).getByRole("menuitem", { name: d.publish }),
       );
 
-      await waitFor(() => expect(calls).toHaveLength(1));
+      await waitFor(() =>
+        expect(bodies).toEqual([{ expectedUpdatedAt: DRAFT_AT }]),
+      );
       await waitFor(() =>
         expect(toastSuccess).toHaveBeenCalledWith(d.toastPublished),
       );
+    });
+
+    it("unpublishes with the row's updatedAt", async () => {
+      stubPosts([makePostRow("p1", "iPhone 16", "PUBLISHED")]);
+      const bodies: unknown[] = [];
+      server.use(
+        http.patch(
+          "*/api/admin/blog/posts/p1/unpublish",
+          async ({ request }) => {
+            bodies.push(await request.json());
+            return HttpResponse.json({
+              data: makePostRow("p1", "iPhone 16", "DRAFT"),
+            });
+          },
+        ),
+      );
+      renderWithProviders(<BlogPostTable />, { auth: WRITER });
+
+      const menu = await openRowMenu("iPhone 16");
+      await userEvent.click(
+        within(menu).getByRole("menuitem", { name: d.unpublish }),
+      );
+
+      await waitFor(() =>
+        expect(bodies).toEqual([
+          { expectedUpdatedAt: "2026-06-01T10:00:00.000Z" },
+        ]),
+      );
+    });
+
+    it("a stale publish says so and re-reads the list", async () => {
+      const { requests } = stubPosts([makePostRow("p2", "Draft One", "DRAFT")]);
+      server.use(
+        http.patch("*/api/admin/blog/posts/p2/publish", () =>
+          HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          ),
+        ),
+      );
+      renderWithProviders(<BlogPostTable />, { auth: WRITER });
+
+      const menu = await openRowMenu("Draft One");
+      const before = requests.length;
+      await userEvent.click(
+        within(menu).getByRole("menuitem", { name: d.publish }),
+      );
+
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(d.toastStatusStale),
+      );
+      await waitFor(() => expect(requests.length).toBeGreaterThan(before));
+      expect(toastError).not.toHaveBeenCalledWith(d.toastStatusFailed);
+    });
+
+    it("a second toggle before the refetch lands sends the version from the first response", async () => {
+      const V2 = "2026-06-02T10:00:00.000Z";
+      stubPosts([makePostRow("p2", "Draft One", "DRAFT")]);
+      // The refetch after the first toggle never lands during the test: only
+      // the cache write from the publish response can carry the new version.
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let pageGets = 0;
+      const bodies: unknown[] = [];
+      server.use(
+        http.get("*/api/admin/blog/posts", async ({ request }) => {
+          const url = new URL(request.url);
+          if (url.searchParams.get("limit") !== "1") {
+            pageGets += 1;
+            if (pageGets > 1) await gate;
+          }
+          return HttpResponse.json({
+            data: [makePostRow("p2", "Draft One", "DRAFT")],
+            meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+          });
+        }),
+        http.patch("*/api/admin/blog/posts/p2/publish", async ({ request }) => {
+          bodies.push(await request.json());
+          return HttpResponse.json({
+            data: {
+              ...makePostRow("p2", "Draft One", "PUBLISHED"),
+              publishedAt: V2,
+              updatedAt: V2,
+            },
+          });
+        }),
+        http.patch(
+          "*/api/admin/blog/posts/p2/unpublish",
+          async ({ request }) => {
+            bodies.push(await request.json());
+            return HttpResponse.json({
+              data: makePostRow("p2", "Draft One", "DRAFT"),
+            });
+          },
+        ),
+      );
+      renderWithProviders(<BlogPostTable />, { auth: WRITER });
+
+      const menu = await openRowMenu("Draft One");
+      await userEvent.click(
+        within(menu).getByRole("menuitem", { name: d.publish }),
+      );
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      // The row now reads as published — from the cache write, not a refetch.
+      const second = await openRowMenu("Draft One");
+      await userEvent.click(
+        await within(second).findByRole("menuitem", { name: d.unpublish }),
+      );
+      await waitFor(() => expect(bodies).toHaveLength(2));
+
+      expect(bodies).toEqual([
+        { expectedUpdatedAt: "2026-06-01T10:00:00.000Z" },
+        { expectedUpdatedAt: V2 },
+      ]);
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(2));
+      expect(toastError).not.toHaveBeenCalled();
+      release();
     });
 
     it("without blog:write offers only «Відкрити на сайті» and no add/edit link", async () => {

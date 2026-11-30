@@ -531,7 +531,7 @@ describe('PageService', () => {
   describe('publish / unpublish', () => {
     it('publish throws NotFoundException when missing', async () => {
       pageRepositoryMock.findById.mockResolvedValue(null);
-      await expect(service.publish('missing')).rejects.toThrow(NotFoundException);
+      await expect(service.publish('missing', LOADED_AT)).rejects.toThrow(NotFoundException);
     });
 
     it('publish sets the page PUBLISHED and revalidates the storefront', async () => {
@@ -542,8 +542,9 @@ describe('PageService', () => {
         isActive: true,
       });
 
-      const result = await service.publish('page-uuid-2');
+      const result = await service.publish('page-uuid-2', LOADED_AT);
 
+      expect(pageRepositoryMock.publish).toHaveBeenCalledWith('page-uuid-2', LOADED_AT);
       expect(result.status).toBe(PublishStatus.PUBLISHED);
       expect(result.isActive).toBe(true);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(
@@ -559,8 +560,9 @@ describe('PageService', () => {
         isActive: false,
       });
 
-      const result = await service.unpublish('page-uuid-1');
+      const result = await service.unpublish('page-uuid-1', LOADED_AT);
 
+      expect(pageRepositoryMock.unpublish).toHaveBeenCalledWith('page-uuid-1', LOADED_AT);
       expect(result.status).toBe(PublishStatus.DRAFT);
       expect(result.isActive).toBe(false);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(

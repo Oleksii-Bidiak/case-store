@@ -78,7 +78,7 @@ describe('AddonServiceService (TASK-174)', () => {
     it.each([
       ['create', () => addonServiceService.create({ name: 'Warranty', price: 499 })],
       ['update', () => addonServiceService.update('svc-a', { price: 599 }, LOADED_AT)],
-      ['setActive', () => addonServiceService.setActive('svc-a', false)],
+      ['setActive', () => addonServiceService.setActive('svc-a', false, LOADED_AT)],
     ])('purges the storefront add-on tag after %s', async (_name, write) => {
       repository.findById.mockResolvedValue(service);
       repository.create.mockResolvedValue(service);
@@ -88,6 +88,15 @@ describe('AddonServiceService (TASK-174)', () => {
       await write();
 
       expect(revalidation.revalidate).toHaveBeenCalledWith({ tags: [ADDON_SERVICES_TAG] });
+    });
+
+    it('passes the list row’s version to the status toggle (TASK-2673)', async () => {
+      repository.findById.mockResolvedValue(service);
+      repository.setActive.mockResolvedValue(service);
+
+      await addonServiceService.setActive('svc-a', false, LOADED_AT);
+
+      expect(repository.setActive).toHaveBeenCalledWith('svc-a', false, LOADED_AT);
     });
 
     it('does not purge anything when the service does not exist', async () => {
@@ -131,7 +140,7 @@ describe('AddonServiceService (TASK-174)', () => {
       await expect(addonServiceService.update('ghost', { name: 'x' }, LOADED_AT)).rejects.toThrow(
         NotFoundException,
       );
-      await expect(addonServiceService.setActive('ghost', false)).rejects.toThrow(
+      await expect(addonServiceService.setActive('ghost', false, LOADED_AT)).rejects.toThrow(
         NotFoundException,
       );
       expect(repository.update).not.toHaveBeenCalled();

@@ -47,6 +47,7 @@ function stubReads(
 const props = {
   productId: ID,
   isActive: false,
+  updatedAt: "2026-07-01T00:00:00.000Z",
   name: "Чохол",
   categoryId: "cat-1",
   price: "299.00",
@@ -222,5 +223,58 @@ describe("ProductPublishPanel — a hidden category (TASK-2574)", () => {
       expect(screen.getByRole("button", { name: p.unpublish })).toBeEnabled(),
     );
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+});
+
+describe("ProductPublishPanel — the product's version (TASK-2673)", () => {
+  const NEXT_AT = "2026-07-02T00:00:00.000Z";
+
+  it("sends the page's updatedAt and hands the new one to the page", async () => {
+    stubReads([]);
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch(`*/api/products/${ID}/activate`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({
+          data: { id: ID, isActive: true, updatedAt: NEXT_AT },
+        });
+      }),
+    );
+    const onVersionMoved = jest.fn();
+    renderWithProviders(
+      <ProductPublishPanel {...props} onVersionMoved={onVersionMoved} />,
+    );
+    await waitFor(() => expect(publishButton()).toBeEnabled());
+
+    await userEvent.click(publishButton());
+
+    await waitFor(() =>
+      expect(onVersionMoved).toHaveBeenCalledWith(props.updatedAt, NEXT_AT),
+    );
+    expect(bodies).toEqual([{ expectedUpdatedAt: props.updatedAt }]);
+  });
+
+  it("a stale toggle says so and re-reads the verdict; the page keeps its token", async () => {
+    const hits = stubReads([]);
+    server.use(
+      http.patch(`*/api/products/${ID}/activate`, () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    const onVersionMoved = jest.fn();
+    renderWithProviders(
+      <ProductPublishPanel {...props} onVersionMoved={onVersionMoved} />,
+    );
+    await waitFor(() => expect(publishButton()).toBeEnabled());
+
+    await userEvent.click(publishButton());
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(p.toastStale));
+    await waitFor(() => expect(hits.state).toBe(2));
+    expect(toastError).not.toHaveBeenCalledWith(p.toastFailed);
+    expect(onVersionMoved).not.toHaveBeenCalled();
   });
 });

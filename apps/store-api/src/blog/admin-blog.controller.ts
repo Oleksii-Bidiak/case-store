@@ -20,6 +20,7 @@ import {
   ApiProperty,
   ApiExtraModels,
 } from '@nestjs/swagger';
+import { ExpectedUpdatedAtDto } from '../common/concurrency';
 import { BlogService } from './blog.service';
 import {
   CreateBlogPostDto,
@@ -305,9 +306,20 @@ export class AdminBlogController {
   @ApiOperation({ summary: 'Publish a post (admin)' })
   @ApiParam({ name: 'id', description: 'Post UUID' })
   @ApiResponse({ status: 200, description: 'Post published', type: BlogPostResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Post not found' })
-  async publish(@Param('id') id: string): Promise<BlogPostResponseEnvelope> {
-    const data = await this.blogService.publish(id);
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the post’s `updatedAt`: a ' +
+      'colleague edited, published or unpublished it since the list loaded; nothing was ' +
+      'written, reload the list and retry (TASK-2673)',
+  })
+  async publish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<BlogPostResponseEnvelope> {
+    const data = await this.blogService.publish(id, dto.expectedUpdatedAt);
     return { data };
   }
 
@@ -316,9 +328,20 @@ export class AdminBlogController {
   @ApiOperation({ summary: 'Unpublish a post (admin)' })
   @ApiParam({ name: 'id', description: 'Post UUID' })
   @ApiResponse({ status: 200, description: 'Post unpublished', type: BlogPostResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Post not found' })
-  async unpublish(@Param('id') id: string): Promise<BlogPostResponseEnvelope> {
-    const data = await this.blogService.unpublish(id);
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the post’s `updatedAt`: a ' +
+      'colleague edited, published or unpublished it since the list loaded; nothing was ' +
+      'written, reload the list and retry (TASK-2673)',
+  })
+  async unpublish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<BlogPostResponseEnvelope> {
+    const data = await this.blogService.unpublish(id, dto.expectedUpdatedAt);
     return { data };
   }
 

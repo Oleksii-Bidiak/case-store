@@ -20,6 +20,7 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { toast } from "@/shared/ui/toast";
 import { AddonServiceTable } from "./addon-service-table";
 
 const d = dict.addonServices;
@@ -354,7 +355,15 @@ describe("AddonServiceTable", () => {
       );
 
       await waitFor(() =>
-        expect(bodies).toEqual([{ id: "s1", body: { isActive: false } }]),
+        expect(bodies).toEqual([
+          {
+            id: "s1",
+            body: {
+              isActive: false,
+              expectedUpdatedAt: "2026-07-01T00:00:00.000Z",
+            },
+          },
+        ]),
       );
       expect(await screen.findByText(d.statusHiding)).toBeInTheDocument();
 
@@ -406,7 +415,108 @@ describe("AddonServiceTable", () => {
       await userEvent.click(actionsOf("Trade-in"));
       await userEvent.click(screen.getByRole("menuitem", { name: d.activate }));
 
-      await waitFor(() => expect(bodies).toEqual([{ isActive: true }]));
+      await waitFor(() =>
+        expect(bodies).toEqual([
+          { isActive: true, expectedUpdatedAt: "2026-07-01T00:00:00.000Z" },
+        ]),
+      );
+    });
+
+    // TASK-2673 (forms.md Rule 8d).
+    it("a stale toggle says so and re-reads the list", async () => {
+      const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+      const requests = stubServices([makeServiceRow("s2", "Trade-in", false)]);
+      server.use(
+        http.patch("*/api/addon-services/:id/status", () =>
+          HttpResponse.json(
+            { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+            { status: 409 },
+          ),
+        ),
+      );
+
+      renderWithProviders(<AddonServiceTable />, OWNER);
+      await screen.findByText("Trade-in");
+      const before = listRequests(requests).length;
+
+      await userEvent.click(actionsOf("Trade-in"));
+      await userEvent.click(screen.getByRole("menuitem", { name: d.activate }));
+
+      await waitFor(() =>
+        expect(error).toHaveBeenCalledWith(d.toastStatusStale),
+      );
+      expect(listRequests(requests).length).toBeGreaterThan(before);
+      expect(error).not.toHaveBeenCalledWith(d.toastStatusFailed);
+      error.mockRestore();
+    });
+
+    // Unlike the other registries, a toggle here keeps its row pending until the
+    // refetch is in, so the second click can only follow that refetch: the server
+    // stub is stateful and the second body must carry the version the first
+    // write produced.
+    it("a second toggle sends the version the first one returned", async () => {
+      const V2 = "2026-07-02T00:00:00.000Z";
+      const V3 = "2026-07-03T00:00:00.000Z";
+      const original = makeServiceRow("s2", "Trade-in", false);
+      let current = original;
+      const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+      const success = jest.spyOn(toast, "success").mockImplementation(() => "");
+      const bodies: Array<{ isActive: boolean; expectedUpdatedAt: string }> =
+        [];
+      server.use(
+        http.get("*/api/addon-services/admin/list", ({ request }) => {
+          const url = new URL(request.url);
+          const limit = url.searchParams.get("limit") === "1" ? 1 : 20;
+          return HttpResponse.json({
+            data: [current],
+            meta: { total: 1, page: 1, limit, totalPages: 1 },
+          });
+        }),
+        http.patch("*/api/addon-services/:id/status", async ({ request }) => {
+          const body = (await request.json()) as {
+            isActive: boolean;
+            expectedUpdatedAt: string;
+          };
+          bodies.push(body);
+          if (body.expectedUpdatedAt !== current.updatedAt) {
+            return HttpResponse.json(
+              { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+              { status: 409 },
+            );
+          }
+          current = {
+            ...current,
+            isActive: body.isActive,
+            updatedAt: bodies.length === 1 ? V2 : V3,
+          };
+          return HttpResponse.json({ data: current });
+        }),
+      );
+
+      renderWithProviders(<AddonServiceTable />, OWNER);
+      await screen.findByText("Trade-in");
+
+      await userEvent.click(actionsOf("Trade-in"));
+      await userEvent.click(screen.getByRole("menuitem", { name: d.activate }));
+      await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+      await userEvent.click(actionsOf("Trade-in"));
+      await userEvent.click(
+        await screen.findByRole("menuitem", { name: d.hideFromCart }),
+      );
+      const dialog = await screen.findByRole("alertdialog");
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: d.deactivate }),
+      );
+      await waitFor(() => expect(bodies).toHaveLength(2));
+
+      expect(bodies).toEqual([
+        { isActive: true, expectedUpdatedAt: original.updatedAt },
+        { isActive: false, expectedUpdatedAt: V2 },
+      ]);
+      await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+      expect(error).not.toHaveBeenCalled();
+      error.mockRestore();
+      success.mockRestore();
     });
   });
 

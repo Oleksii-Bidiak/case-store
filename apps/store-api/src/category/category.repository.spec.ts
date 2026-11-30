@@ -472,6 +472,47 @@ describe('CategoryRepository — subtree/ancestor traversal (TASK-236)', () => {
     });
   });
 
+  // ─── activate / deactivate (list row, TASK-2673) ───────────────────────────
+
+  describe('activate / deactivate', () => {
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
+    it('writes through the version guard, then recomputes the branch visibility', async () => {
+      txMock.category.updateMany.mockResolvedValue({ count: 1 });
+      txMock.category.findUniqueOrThrow.mockResolvedValue({ id: 'cat-1', isActive: false });
+
+      const result = await repo.deactivate('cat-1', LOADED_AT);
+
+      expect(result).toEqual({ id: 'cat-1', isActive: false });
+      expect(txMock.category.updateMany).toHaveBeenCalledWith({
+        where: { id: 'cat-1', deletedAt: null, updatedAt: new Date(LOADED_AT) },
+        data: { isActive: false },
+      });
+      expect(txMock.category.update).not.toHaveBeenCalled();
+      // The tree lock and the raw recompute: no neighbour's `updatedAt` moves.
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses a stale row with 409 STALE_WRITE before the recompute', async () => {
+      txMock.category.updateMany.mockResolvedValue({ count: 0 });
+      txMock.category.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+      await expect(repo.activate('cat-1', LOADED_AT)).rejects.toMatchObject({
+        response: { error: 'STALE_WRITE' },
+      });
+      // Only the tree lock ran.
+      expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(txMock.category.findUniqueOrThrow).not.toHaveBeenCalled();
+    });
+
+    it('answers CategoryNotFoundError for a row gone meanwhile', async () => {
+      txMock.category.updateMany.mockResolvedValue({ count: 0 });
+      txMock.category.findFirst.mockResolvedValue(null);
+
+      await expect(repo.activate('cat-1', LOADED_AT)).rejects.toBeInstanceOf(CategoryNotFoundError);
+    });
+  });
+
   // ─── setActiveMany (bulk status, TASK-293) ─────────────────────────────────
 
   describe('setActiveMany', () => {

@@ -369,13 +369,16 @@ export class DiscountService {
     return DiscountEntity.fromPrisma(updated);
   }
 
-  /** Admin — soft-deactivate a discount (sets `isActive = false`). */
-  async deactivate(id: string): Promise<DiscountEntity> {
-    const existing = await this.discountRepository.findById(id);
-    if (!existing) {
-      throw new NotFoundException('Discount not found');
-    }
-    const deactivated = await this.discountRepository.softDeactivate(id);
+  /**
+   * Admin — soft-deactivate a discount (sets `isActive = false`). `expectedUpdatedAt` is
+   * the list row's `updatedAt` (TASK-2673): a row that moved on since is refused with 409
+   * STALE_WRITE, a missing one with 404 — both by the guarded write itself.
+   */
+  async deactivate(id: string, expectedUpdatedAt: string): Promise<DiscountEntity> {
+    const deactivated = await this.discountRepository.softDeactivate(
+      id,
+      new Date(expectedUpdatedAt),
+    );
     return DiscountEntity.fromPrisma(deactivated);
   }
 

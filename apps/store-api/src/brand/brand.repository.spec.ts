@@ -221,16 +221,43 @@ describe('BrandRepository', () => {
   });
 
   describe('setActive', () => {
-    it('toggles the active flag', async () => {
-      prismaMock.brand.update.mockResolvedValue({ ...mockBrand, isActive: false });
+    it('toggles the active flag — guarded by the list row’s version (TASK-2673)', async () => {
+      const tx = {
+        brand: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          findFirst: jest.fn(),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ ...mockBrand, isActive: false }),
+        },
+      };
+      prismaMock.$transaction.mockImplementation((cb: (t: typeof tx) => Promise<unknown>) =>
+        cb(tx),
+      );
 
-      const result = await repository.setActive('brand-uuid-1', false);
+      const result = await repository.setActive('brand-uuid-1', false, LOADED_AT);
 
       expect(result.isActive).toBe(false);
-      expect(prismaMock.brand.update).toHaveBeenCalledWith({
-        where: { id: 'brand-uuid-1' },
+      expect(tx.brand.updateMany).toHaveBeenCalledWith({
+        where: { id: 'brand-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: { isActive: false },
       });
+    });
+
+    it('refuses a stale row action with STALE_WRITE', async () => {
+      const tx = {
+        brand: {
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+          findFirst: jest.fn().mockResolvedValue({ updatedAt: new Date() }),
+          findUniqueOrThrow: jest.fn(),
+        },
+      };
+      prismaMock.$transaction.mockImplementation((cb: (t: typeof tx) => Promise<unknown>) =>
+        cb(tx),
+      );
+
+      await expect(repository.setActive('brand-uuid-1', true, LOADED_AT)).rejects.toMatchObject({
+        response: { error: 'STALE_WRITE' },
+      });
+      expect(tx.brand.findUniqueOrThrow).not.toHaveBeenCalled();
     });
   });
 });

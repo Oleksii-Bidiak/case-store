@@ -348,14 +348,19 @@ describe('CarouselRepository', () => {
   });
 
   describe('publish / unpublish', () => {
+    // TASK-2673: guarded by the list row's version, re-read in the transaction.
+    beforeEach(() => {
+      carouselDelegate.updateMany.mockResolvedValue({ count: 1 });
+      carouselDelegate.findUniqueOrThrow.mockResolvedValue(mockCarousel);
+    });
+
     it('publish sets status PUBLISHED, stamps publishedAt, clears scheduledAt', async () => {
-      prismaMock.carousel.update.mockResolvedValue(mockCarousel);
       const now = new Date('2026-07-05T00:00:00.000Z');
 
-      await repository.publish('carousel-uuid-1', now);
+      await repository.publish('carousel-uuid-1', LOADED_AT, now);
 
-      expect(prismaMock.carousel.update).toHaveBeenCalledWith({
-        where: { id: 'carousel-uuid-1' },
+      expect(prismaMock.carousel.updateMany).toHaveBeenCalledWith({
+        where: { id: 'carousel-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: {
           status: PublishStatus.PUBLISHED,
           publishedAt: now,
@@ -365,15 +370,10 @@ describe('CarouselRepository', () => {
     });
 
     it('unpublish sets status DRAFT and clears timestamps', async () => {
-      prismaMock.carousel.update.mockResolvedValue({
-        ...mockCarousel,
-        status: PublishStatus.DRAFT,
-      });
+      await repository.unpublish('carousel-uuid-1', LOADED_AT);
 
-      await repository.unpublish('carousel-uuid-1');
-
-      expect(prismaMock.carousel.update).toHaveBeenCalledWith({
-        where: { id: 'carousel-uuid-1' },
+      expect(prismaMock.carousel.updateMany).toHaveBeenCalledWith({
+        where: { id: 'carousel-uuid-1', updatedAt: new Date(LOADED_AT) },
         data: {
           status: PublishStatus.DRAFT,
           publishedAt: null,

@@ -17,6 +17,7 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { toast } from "@/shared/ui/toast";
 import { resetReorderLock } from "@/shared/lib/reorder-lock";
 import { PERM } from "@/entities/permission";
 import { DeviceBrandTable } from "./device-brand-table";
@@ -424,5 +425,138 @@ describe("DeviceBrandTable — rows and actions (ПР5)", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
     ).toEqual([dict.common.view]);
+  });
+});
+
+describe("DeviceBrandTable — the status toggle sends the row's version (TASK-2673)", () => {
+  const toastError = toast.error as jest.Mock;
+  beforeEach(() => toastError.mockClear());
+
+  async function hideApple() {
+    await userEvent.click(
+      within(rowEl(A)).getByRole("button", {
+        name: dict.devices.brandRowActionsAria("Apple"),
+      }),
+    );
+    const menu = await screen.findByRole("menu");
+    await userEvent.click(
+      within(menu).getByRole("menuitem", { name: dict.devices.deactivate }),
+    );
+  }
+
+  it("sends the brand's updatedAt", async () => {
+    mockReorder();
+    const sent: unknown[] = [];
+    server.use(
+      http.patch(
+        "*/api/admin/devices/brands/:id/deactivate",
+        async ({ request }) => {
+          sent.push(await request.json());
+          return HttpResponse.json({
+            data: { ...listResponse().data[0], isActive: false },
+          });
+        },
+      ),
+    );
+    await renderGrid();
+
+    await hideApple();
+
+    await waitFor(() =>
+      expect(sent).toEqual([{ expectedUpdatedAt: "2026-07-01T00:00:00.000Z" }]),
+    );
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("a stale toggle says so and re-reads the list", async () => {
+    mockReorder();
+    server.use(
+      http.patch("*/api/admin/devices/brands/:id/deactivate", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    await renderGrid();
+    const before = listCalls;
+
+    await hideApple();
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        dict.devices.toastBrandStatusStale,
+      ),
+    );
+    await waitFor(() => expect(listCalls).toBeGreaterThan(before));
+    expect(toastError).not.toHaveBeenCalledWith(dict.devices.toastStatusFailed);
+  });
+
+  it("a second toggle before the refetch lands sends the version from the first response", async () => {
+    const V2 = "2026-07-02T00:00:00.000Z";
+    // The refetch after the first toggle never lands during the test: only the
+    // cache write from the deactivate response can carry the new version.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gets = 0;
+    const sent: Array<{ route: string; body: unknown }> = [];
+    server.use(
+      http.get("*/api/admin/devices/brands", async () => {
+        gets += 1;
+        if (gets > 1) await gate;
+        return HttpResponse.json(listResponse());
+      }),
+      http.patch(
+        "*/api/admin/devices/brands/:id/deactivate",
+        async ({ request }) => {
+          sent.push({ route: "deactivate", body: await request.json() });
+          return HttpResponse.json({
+            data: { ...listResponse().data[0], isActive: false, updatedAt: V2 },
+          });
+        },
+      ),
+      http.patch(
+        "*/api/admin/devices/brands/:id/activate",
+        async ({ request }) => {
+          sent.push({ route: "activate", body: await request.json() });
+          return HttpResponse.json({ data: listResponse().data[0] });
+        },
+      ),
+    );
+    await renderGrid();
+
+    await hideApple();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // The row now reads as hidden — from the cache write, not a refetch.
+    await userEvent.click(
+      within(rowEl(A)).getByRole("button", {
+        name: dict.devices.brandRowActionsAria("Apple"),
+      }),
+    );
+    const menu = await screen.findByRole("menu");
+    await userEvent.click(
+      await within(menu).findByRole("menuitem", {
+        name: dict.devices.activate,
+      }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent).toEqual([
+      {
+        route: "deactivate",
+        body: { expectedUpdatedAt: "2026-07-01T00:00:00.000Z" },
+      },
+      { route: "activate", body: { expectedUpdatedAt: V2 } },
+    ]);
+    // Let the second response settle before asserting no error toast.
+    await waitFor(() =>
+      expect(
+        within(rowEl(A)).getByText(dict.devices.statusActive),
+      ).toBeInTheDocument(),
+    );
+    expect(toastError).not.toHaveBeenCalled();
+    release();
   });
 });

@@ -166,15 +166,44 @@ describe('DiscountRepository', () => {
   });
 
   describe('softDeactivate', () => {
-    it('sets isActive to false', async () => {
-      prismaMock.discount.update.mockResolvedValue({ id: 'd1', isActive: false });
+    const loadedAt = new Date('2026-11-29T08:00:00.123Z');
+    const tx = {
+      discount: {
+        updateMany: jest.fn(),
+        findFirst: jest.fn(),
+        findUniqueOrThrow: jest.fn(),
+      },
+    };
 
-      await repository.softDeactivate('d1');
+    beforeEach(() => {
+      prismaMock.$transaction.mockImplementation((fn: (client: typeof tx) => unknown) => fn(tx));
+    });
 
-      expect(prismaMock.discount.update).toHaveBeenCalledWith({
-        where: { id: 'd1' },
+    it('sets isActive to false only on the version the list row loaded (TASK-2673)', async () => {
+      tx.discount.updateMany.mockResolvedValue({ count: 1 });
+      tx.discount.findUniqueOrThrow.mockResolvedValue({ id: 'd1', isActive: false });
+
+      const result = await repository.softDeactivate('d1', loadedAt);
+
+      expect(tx.discount.updateMany).toHaveBeenCalledWith({
+        where: { id: 'd1', updatedAt: loadedAt },
         data: { isActive: false },
       });
+      expect(result).toEqual({ id: 'd1', isActive: false });
+    });
+
+    it('refuses a row that moved on with 409 STALE_WRITE, a missing one with 404', async () => {
+      tx.discount.updateMany.mockResolvedValue({ count: 0 });
+      tx.discount.findFirst.mockResolvedValueOnce({ updatedAt: new Date() });
+      await expect(repository.softDeactivate('d1', loadedAt)).rejects.toMatchObject({
+        status: 409,
+      });
+
+      tx.discount.findFirst.mockResolvedValueOnce(null);
+      await expect(repository.softDeactivate('d1', loadedAt)).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(tx.discount.findUniqueOrThrow).not.toHaveBeenCalled();
     });
   });
 

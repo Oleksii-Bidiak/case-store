@@ -370,14 +370,20 @@ describe("AdminBannerTable — row actions (TASK-1073)", () => {
     };
   }
 
-  it("unpublishes a live banner from «⋯»", async () => {
+  // TASK-2673 (forms.md Rule 8d): both directions send the row's version.
+  it("unpublishes a live banner from «⋯» with the row's updatedAt", async () => {
     stubBanners([hero()]);
     const calls: string[] = [];
+    const bodies: unknown[] = [];
     server.use(
-      http.patch("*/api/admin/banners/:id/unpublish", ({ params }) => {
-        calls.push(String(params.id));
-        return HttpResponse.json({ data: { ...hero(), status: "DRAFT" } });
-      }),
+      http.patch(
+        "*/api/admin/banners/:id/unpublish",
+        async ({ params, request }) => {
+          calls.push(String(params.id));
+          bodies.push(await request.json());
+          return HttpResponse.json({ data: { ...hero(), status: "DRAFT" } });
+        },
+      ),
     );
     renderTable();
 
@@ -387,16 +393,25 @@ describe("AdminBannerTable — row actions (TASK-1073)", () => {
     );
 
     await waitFor(() => expect(calls).toEqual([HERO]));
+    expect(bodies).toEqual([{ expectedUpdatedAt: hero().updatedAt }]);
   });
 
-  it("publishes a draft from «⋯»", async () => {
-    stubBanners([{ ...hero(), status: "DRAFT", publishedAt: null }]);
+  it("publishes a draft from «⋯» with the row's updatedAt", async () => {
+    const DRAFT_AT = "2026-07-05T00:00:00.000Z";
+    stubBanners([
+      { ...hero(), status: "DRAFT", publishedAt: null, updatedAt: DRAFT_AT },
+    ]);
     const calls: string[] = [];
+    const bodies: unknown[] = [];
     server.use(
-      http.patch("*/api/admin/banners/:id/publish", ({ params }) => {
-        calls.push(String(params.id));
-        return HttpResponse.json({ data: hero() });
-      }),
+      http.patch(
+        "*/api/admin/banners/:id/publish",
+        async ({ params, request }) => {
+          calls.push(String(params.id));
+          bodies.push(await request.json());
+          return HttpResponse.json({ data: hero() });
+        },
+      ),
     );
     renderTable();
 
@@ -406,6 +421,95 @@ describe("AdminBannerTable — row actions (TASK-1073)", () => {
     );
 
     await waitFor(() => expect(calls).toEqual([HERO]));
+    expect(bodies).toEqual([{ expectedUpdatedAt: DRAFT_AT }]);
+  });
+
+  it("a stale unpublish says so and re-reads the list", async () => {
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    let lists = 0;
+    server.use(
+      http.get("*/api/admin/banners", () => {
+        lists += 1;
+        return HttpResponse.json({ data: [hero()] });
+      }),
+      http.patch("*/api/admin/banners/:id/unpublish", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderTable();
+
+    await openRowMenu("Аксесуари");
+    const before = lists;
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.unpublish }),
+    );
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith(d.toastMoveStale));
+    await waitFor(() => expect(lists).toBeGreaterThan(before));
+    expect(error).not.toHaveBeenCalledWith(d.toastStatusFailed);
+    error.mockRestore();
+  });
+
+  it("a second toggle before the refetch lands sends the version from the first response", async () => {
+    const V2 = "2026-07-06T00:00:00.000Z";
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    const success = jest.spyOn(toast, "success").mockImplementation(() => "");
+    // The refetch after the first toggle never lands during the test: only the
+    // cache write from the unpublish response can carry the new version.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gets = 0;
+    const bodiesSent: unknown[] = [];
+    server.use(
+      http.get("*/api/admin/banners", async () => {
+        gets += 1;
+        if (gets > 1) await gate;
+        return HttpResponse.json({ data: [hero()] });
+      }),
+      http.patch("*/api/admin/banners/:id/unpublish", async ({ request }) => {
+        bodiesSent.push(await request.json());
+        return HttpResponse.json({
+          data: {
+            ...hero(),
+            status: "DRAFT",
+            publishedAt: null,
+            updatedAt: V2,
+          },
+        });
+      }),
+      http.patch("*/api/admin/banners/:id/publish", async ({ request }) => {
+        bodiesSent.push(await request.json());
+        return HttpResponse.json({ data: hero() });
+      }),
+    );
+    renderTable();
+
+    await openRowMenu("Аксесуари");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.unpublish }),
+    );
+    await waitFor(() => expect(bodiesSent).toHaveLength(1));
+    // The row now reads as a draft — from the cache write, not a refetch.
+    await openRowMenu("Аксесуари");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: d.publish }),
+    );
+    await waitFor(() => expect(bodiesSent).toHaveLength(2));
+
+    expect(bodiesSent).toEqual([
+      { expectedUpdatedAt: hero().updatedAt },
+      { expectedUpdatedAt: V2 },
+    ]);
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+    success.mockRestore();
+    release();
   });
 
   it("«Дублювати» creates a DRAFT copy in the same placement through the create endpoint", async () => {

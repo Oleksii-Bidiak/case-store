@@ -18,6 +18,7 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict, STOREFRONT_URL } from "@/shared/config";
+import { toast } from "@/shared/ui/toast";
 import { PERM } from "@/entities/permission";
 import { DeviceModelTable } from "./device-model-table";
 
@@ -61,6 +62,7 @@ function makeModelRow(
     metaTitle: null,
     metaDescription: null,
     description: null,
+    updatedAt: "2026-07-01T00:00:00.000Z",
   };
 }
 
@@ -398,11 +400,18 @@ describe("DeviceModelTable — rows and «⋯» (ПР1, ПР2, ПР10)", () => {
   it("shows a hidden model again straight away, and links no site catalog for it", async () => {
     stubModels([makeModelRow("m2", "Redmi Note 13", { isActive: false })]);
     const calls: string[] = [];
+    const bodies: unknown[] = [];
     server.use(
-      http.patch("*/api/admin/devices/models/m2/activate", () => {
-        calls.push("activate");
-        return HttpResponse.json({ data: makeModelRow("m2", "Redmi Note 13") });
-      }),
+      http.patch(
+        "*/api/admin/devices/models/m2/activate",
+        async ({ request }) => {
+          calls.push("activate");
+          bodies.push(await request.json());
+          return HttpResponse.json({
+            data: makeModelRow("m2", "Redmi Note 13"),
+          });
+        },
+      ),
     );
     renderWithProviders(<DeviceModelTable />, { auth: WRITER });
 
@@ -414,6 +423,118 @@ describe("DeviceModelTable — rows and «⋯» (ПР1, ПР2, ПР10)", () => {
       within(menu).getByRole("menuitem", { name: d.activate }),
     );
     await waitFor(() => expect(calls).toEqual(["activate"]));
+    // TASK-2673 (forms.md Rule 8d): the row's version rides along.
+    expect(bodies).toEqual([{ expectedUpdatedAt: "2026-07-01T00:00:00.000Z" }]);
+  });
+
+  it("a stale toggle says so and re-reads the list (TASK-2673)", async () => {
+    const toastError = toast.error as jest.Mock;
+    toastError.mockClear();
+    const requests = stubModels([
+      makeModelRow("m2", "Redmi Note 13", { isActive: false }),
+    ]);
+    server.use(
+      http.patch("*/api/admin/devices/models/m2/activate", () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderWithProviders(<DeviceModelTable />, { auth: WRITER });
+
+    const menu = await openRowMenu("Redmi Note 13");
+    const before = requests.length;
+    await userEvent.click(
+      within(menu).getByRole("menuitem", { name: d.activate }),
+    );
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(d.toastModelStatusStale),
+    );
+    await waitFor(() => expect(requests.length).toBeGreaterThan(before));
+    expect(toastError).not.toHaveBeenCalledWith(d.toastStatusFailed);
+  });
+
+  it("a second toggle before the refetch lands sends the version from the first response", async () => {
+    const toastError = toast.error as jest.Mock;
+    toastError.mockClear();
+    const V2 = "2026-07-02T00:00:00.000Z";
+    const original = makeModelRow("m2", "Redmi Note 13", { isActive: false });
+    stubModels([original]);
+    // The refetch after the first toggle never lands during the test: only the
+    // cache write from the activate response can carry the new version.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let pageGets = 0;
+    const sent: Array<{ route: string; body: unknown }> = [];
+    server.use(
+      http.get("*/api/admin/devices/models", async ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("limit") === "1") {
+          return HttpResponse.json({
+            data: [],
+            meta: { total: 1, page: 1, limit: 1, totalPages: 1 },
+          });
+        }
+        pageGets += 1;
+        if (pageGets > 1) await gate;
+        return HttpResponse.json({
+          data: [original],
+          meta: { total: 1, page: 1, limit: 20, totalPages: 1 },
+        });
+      }),
+      http.patch(
+        "*/api/admin/devices/models/m2/activate",
+        async ({ request }) => {
+          sent.push({ route: "activate", body: await request.json() });
+          return HttpResponse.json({
+            data: { ...original, isActive: true, updatedAt: V2 },
+          });
+        },
+      ),
+      http.patch(
+        "*/api/admin/devices/models/m2/deactivate",
+        async ({ request }) => {
+          sent.push({ route: "deactivate", body: await request.json() });
+          return HttpResponse.json({ data: original });
+        },
+      ),
+    );
+    renderWithProviders(<DeviceModelTable />, { auth: WRITER });
+
+    const menu = await openRowMenu("Redmi Note 13");
+    await userEvent.click(
+      within(menu).getByRole("menuitem", { name: d.activate }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // The row now reads as shown — from the cache write, not a refetch.
+    const second = await openRowMenu("Redmi Note 13");
+    await userEvent.click(
+      await within(second).findByRole("menuitem", { name: d.hideModelItem }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: d.hideAction }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent).toEqual([
+      {
+        route: "activate",
+        body: { expectedUpdatedAt: original.updatedAt },
+      },
+      { route: "deactivate", body: { expectedUpdatedAt: V2 } },
+    ]);
+    // Let the second response settle before asserting no error toast.
+    const menuAfter = await openRowMenu("Redmi Note 13");
+    expect(
+      await within(menuAfter).findByRole("menuitem", { name: d.activate }),
+    ).toBeInTheDocument();
+    expect(toastError).not.toHaveBeenCalled();
+    release();
   });
 
   it("leaves a view-only session «Переглянути» and the links", async () => {

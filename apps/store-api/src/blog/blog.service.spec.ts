@@ -314,7 +314,7 @@ describe('BlogService', () => {
       jest.clearAllMocks();
       repositoryMock.findById.mockResolvedValue(mockPost);
       repositoryMock.setPublishState.mockResolvedValue(mockPost);
-      await service.publish('post-1');
+      await service.publish('post-1', LOADED_AT);
       expect(indexerMock.index).toHaveBeenCalledWith('post-1');
 
       jest.clearAllMocks();
@@ -323,7 +323,7 @@ describe('BlogService', () => {
         ...mockPost,
         status: PublishStatus.DRAFT,
       });
-      await service.unpublish('post-1');
+      await service.unpublish('post-1', LOADED_AT);
       expect(indexerMock.remove).toHaveBeenCalledWith('post-1');
 
       jest.clearAllMocks();
@@ -338,7 +338,7 @@ describe('BlogService', () => {
       repositoryMock.findById.mockResolvedValue(mockPost);
       repositoryMock.setPublishState.mockResolvedValue(mockPost);
 
-      await expect(service.publish('post-1')).resolves.toBeInstanceOf(BlogPostEntity);
+      await expect(service.publish('post-1', LOADED_AT)).resolves.toBeInstanceOf(BlogPostEntity);
     });
   });
 
@@ -767,8 +767,13 @@ describe('BlogService', () => {
         status: PublishStatus.PUBLISHED,
       });
 
-      const result = await service.publish('post-2');
+      const result = await service.publish('post-2', LOADED_AT);
 
+      expect(repositoryMock.setPublishState).toHaveBeenCalledWith(
+        'post-2',
+        expect.objectContaining({ status: PublishStatus.PUBLISHED, scheduledAt: null }),
+        LOADED_AT,
+      );
       expect(result.status).toBe(PublishStatus.PUBLISHED);
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(
         expect.objectContaining({ tags: ['blog', 'blog:draft-post'] }),
@@ -782,8 +787,13 @@ describe('BlogService', () => {
         status: PublishStatus.DRAFT,
       });
 
-      const result = await service.unpublish('post-1');
+      const result = await service.unpublish('post-1', LOADED_AT);
 
+      expect(repositoryMock.setPublishState).toHaveBeenCalledWith(
+        'post-1',
+        { status: PublishStatus.DRAFT, publishedAt: null, scheduledAt: null },
+        LOADED_AT,
+      );
       expect(result.status).toBe(PublishStatus.DRAFT);
       expect(revalidationMock.revalidate).toHaveBeenCalled();
     });

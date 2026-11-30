@@ -735,6 +735,9 @@ describe('ReviewController (e2e)', () => {
     });
   });
 
+  /** The `updatedAt` the moderation queue row was loaded with (TASK-2673). */
+  const LOADED_AT = '2026-01-01T00:00:00.000Z';
+
   describe('PATCH /api/admin/reviews/:id/approve', () => {
     it('should return 200 for an ADMIN', async () => {
       const token = generateAccessToken(admin.id, admin.role);
@@ -744,10 +747,11 @@ describe('ReviewController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/admin/reviews/review-e2e-1/approve')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(200);
 
       expect(response.body.data.id).toBe('review-e2e-1');
-      expect(reviewRepositoryMock.approve).toHaveBeenCalledWith('review-e2e-1');
+      expect(reviewRepositoryMock.approve).toHaveBeenCalledWith('review-e2e-1', LOADED_AT);
     });
 
     it('should return 404 for an unknown id', async () => {
@@ -757,7 +761,43 @@ describe('ReviewController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/reviews/missing/approve')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(404);
+    });
+  });
+
+  // TASK-2673: a verdict from a queue row carries the row's version like any edit.
+  describe('PATCH /api/admin/reviews/:id/{approve,reject} — row version', () => {
+    it.each(['approve', 'reject'])(
+      '%s answers 400 naming expectedUpdatedAt when the row sends no version',
+      async (action) => {
+        const token = generateAccessToken(admin.id, admin.role);
+
+        const response = await request(app.getHttpServer())
+          .patch(`/api/admin/reviews/review-e2e-1/${action}`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({})
+          .expect(400);
+
+        expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+        expect(reviewRepositoryMock.findById).not.toHaveBeenCalled();
+        expect(reviewRepositoryMock.approve).not.toHaveBeenCalled();
+        expect(reviewRepositoryMock.rejectText).not.toHaveBeenCalled();
+      },
+    );
+
+    it('answers 409 STALE_WRITE when a colleague moderated the row meanwhile', async () => {
+      const token = generateAccessToken(admin.id, admin.role);
+      reviewRepositoryMock.findById.mockResolvedValue(makeReview());
+      reviewRepositoryMock.rejectText.mockRejectedValue(new StaleWriteException());
+
+      const response = await request(app.getHttpServer())
+        .patch('/api/admin/reviews/review-e2e-1/reject')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
+        .expect(409);
+
+      expect(response.body).toHaveProperty('error', 'STALE_WRITE');
     });
   });
 
@@ -780,9 +820,10 @@ describe('ReviewController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/admin/reviews/review-e2e-1/reject')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(200);
 
-      expect(reviewRepositoryMock.rejectText).toHaveBeenCalledWith('review-e2e-1');
+      expect(reviewRepositoryMock.rejectText).toHaveBeenCalledWith('review-e2e-1', LOADED_AT);
       expect(response.body.data.rating).toBe(5);
       expect(response.body.data.id).toBe('review-e2e-1');
     });
@@ -794,6 +835,7 @@ describe('ReviewController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/reviews/missing/reject')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(404);
     });
 

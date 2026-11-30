@@ -18,6 +18,7 @@ import {
   ApiProperty,
   ApiExtraModels,
 } from '@nestjs/swagger';
+import { ExpectedUpdatedAtQueryDto } from '../common/concurrency';
 import { DiscountService } from './discount.service';
 import { CreateDiscountDto, UpdateDiscountDto, DiscountListQueryDto } from './dto';
 import { DiscountEntity } from './entities';
@@ -53,15 +54,6 @@ class AdminDiscountListResponse {
   meta!: AdminDiscountPaginationMeta;
 }
 
-/** Response envelope for a deactivated discount id. */
-class DiscountDeletedEnvelope {
-  @ApiProperty({
-    description: 'Deactivated discount id',
-    example: { id: '550e8400-e29b-41d4-a716-446655440000' },
-  })
-  data!: { id: string };
-}
-
 /**
  * Admin discount management (ADMIN role required).
  *
@@ -69,7 +61,7 @@ class DiscountDeletedEnvelope {
  *   POST   /api/admin/discounts        — create a code
  *   GET    /api/admin/discounts/:id    — get one
  *   PATCH  /api/admin/discounts/:id    — update
- *   DELETE /api/admin/discounts/:id    — soft-deactivate
+ *   DELETE /api/admin/discounts/:id    — soft-deactivate (`?expectedUpdatedAt=`, TASK-2673)
  */
 @ApiTags('Discounts')
 @ApiExtraModels(
@@ -77,7 +69,6 @@ class DiscountDeletedEnvelope {
   DiscountResponseEnvelope,
   AdminDiscountListResponse,
   AdminDiscountPaginationMeta,
-  DiscountDeletedEnvelope,
 )
 @Controller('admin/discounts')
 @UseGuards(PermissionGuard)
@@ -161,11 +152,26 @@ export class AdminDiscountController {
     operationId: 'adminDeactivateDiscount',
   })
   @ApiParam({ name: 'id', description: 'Discount UUID' })
-  @ApiResponse({ status: 200, description: 'Discount deactivated', type: DiscountDeletedEnvelope })
+  @ApiResponse({
+    status: 200,
+    description: 'Discount deactivated — the discount as stored, with its new `updatedAt`',
+    type: DiscountResponseEnvelope,
+  })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Discount not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the discount’s `updatedAt`: a ' +
+      'colleague edited or toggled it since the list loaded; nothing was written, reload ' +
+      'the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
-  async deactivate(@Param('id') id: string): Promise<DiscountDeletedEnvelope> {
-    const discount = await this.discountService.deactivate(id);
-    return { data: { id: discount.id } };
+  async deactivate(
+    @Param('id') id: string,
+    @Query() query: ExpectedUpdatedAtQueryDto,
+  ): Promise<DiscountResponseEnvelope> {
+    const discount = await this.discountService.deactivate(id, query.expectedUpdatedAt);
+    return { data: discount };
   }
 }

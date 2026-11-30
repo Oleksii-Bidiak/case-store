@@ -138,6 +138,63 @@ describe('blog admin edits — a stale save never overwrites a newer one (integr
     });
   });
 
+  // ─── PATCH /admin/blog/posts/:id/publish | /unpublish (TASK-2673) ─────────────
+
+  describe('post publish / unpublish from the list row', () => {
+    const load = async () => iso((await blog.findByIdAdmin(postId)).updatedAt);
+    const statusOf = async () =>
+      (await prisma.blogPost.findUniqueOrThrow({ where: { id: postId } })).status;
+
+    it('refuses B’s publish over A’s unpublish — 409 STALE_WRITE, the post stays a draft', async () => {
+      const version = await load();
+
+      await blog.unpublish(postId, version);
+      const caught = await blog.publish(postId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      expect(await statusOf()).toBe(PublishStatus.DRAFT);
+    });
+
+    it('refuses B’s unpublish over A’s publish — 409 STALE_WRITE, the post stays live', async () => {
+      await prisma.blogPost.update({
+        where: { id: postId },
+        data: { status: PublishStatus.DRAFT, publishedAt: null },
+      });
+      const version = await load();
+
+      await blog.publish(postId, version);
+      const caught = await blog.unpublish(postId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      expect(await statusOf()).toBe(PublishStatus.PUBLISHED);
+    });
+
+    it('lets a row action from the current version through; a re-publish keeps publishedAt', async () => {
+      const before = await prisma.blogPost.findUniqueOrThrow({ where: { id: postId } });
+      const version = iso(before.updatedAt);
+
+      const again = await blog.publish(postId, version);
+      expect(again.status).toBe(PublishStatus.PUBLISHED);
+      expect(iso(again.updatedAt)).not.toBe(version);
+      expect(again.publishedAt && iso(again.publishedAt)).toBe(before.publishedAt?.toISOString());
+
+      const hidden = await blog.unpublish(postId, iso(again.updatedAt));
+      expect(hidden.status).toBe(PublishStatus.DRAFT);
+      const row = await prisma.blogPost.findUniqueOrThrow({ where: { id: postId } });
+      expect(iso(hidden.updatedAt)).toBe(iso(row.updatedAt));
+    });
+
+    it('a post deleted meanwhile is a 404, not a 409', async () => {
+      const version = await load();
+      await prisma.blogPost.delete({ where: { id: postId } });
+
+      const caught = await blog.unpublish(postId, version).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(404);
+    });
+  });
+
   // ─── PUT /admin/blog/categories/:id ───────────────────────────────────────────
 
   describe('category', () => {

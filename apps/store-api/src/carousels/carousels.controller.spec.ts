@@ -138,19 +138,29 @@ describe('Carousel controllers', () => {
     it('publish delegates to the service', async () => {
       serviceMock.publish.mockResolvedValue(entity);
 
-      const result = await adminController.publish('carousel-uuid-1');
+      const result = await adminController.publish('carousel-uuid-1', {
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
 
       expect(result).toEqual({ data: entity });
-      expect(serviceMock.publish).toHaveBeenCalledWith('carousel-uuid-1');
+      expect(serviceMock.publish).toHaveBeenCalledWith(
+        'carousel-uuid-1',
+        '2026-01-01T00:00:00.000Z',
+      );
     });
 
     it('unpublish delegates to the service', async () => {
       serviceMock.unpublish.mockResolvedValue({ ...entity, status: PublishStatus.DRAFT });
 
-      const result = await adminController.unpublish('carousel-uuid-1');
+      const result = await adminController.unpublish('carousel-uuid-1', {
+        expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+      });
 
       expect(result.data.status).toBe(PublishStatus.DRAFT);
-      expect(serviceMock.unpublish).toHaveBeenCalledWith('carousel-uuid-1');
+      expect(serviceMock.unpublish).toHaveBeenCalledWith(
+        'carousel-uuid-1',
+        '2026-01-01T00:00:00.000Z',
+      );
     });
 
     it('delete delegates to the service', async () => {

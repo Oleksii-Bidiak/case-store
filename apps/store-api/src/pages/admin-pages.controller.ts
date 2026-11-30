@@ -20,6 +20,7 @@ import {
   ApiProperty,
   ApiExtraModels,
 } from '@nestjs/swagger';
+import { ExpectedUpdatedAtDto } from '../common/concurrency';
 import { PageService } from './pages.service';
 import { CreatePageDto, UpdatePageDto, AdminPageListQueryDto, ReorderPagesDto } from './dto';
 import { PermissionGuard, RequireAnyPermission, RequirePermission } from '../auth/permissions';
@@ -196,10 +197,21 @@ export class AdminPageController {
   @ApiOperation({ summary: 'Publish a page (admin)' })
   @ApiParam({ name: 'id', description: 'Page UUID' })
   @ApiResponse({ status: 200, description: 'Page published', type: PageResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Page not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the page’s `updatedAt`: a ' +
+      'colleague edited, published or unpublished it since the list loaded; nothing was ' +
+      'written, reload the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
-  async publish(@Param('id') id: string): Promise<PageResponseEnvelope> {
-    const page = await this.pageService.publish(id);
+  async publish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<PageResponseEnvelope> {
+    const page = await this.pageService.publish(id, dto.expectedUpdatedAt);
 
     return { data: page };
   }
@@ -209,10 +221,21 @@ export class AdminPageController {
   @ApiOperation({ summary: 'Unpublish a page (admin)' })
   @ApiParam({ name: 'id', description: 'Page UUID' })
   @ApiResponse({ status: 200, description: 'Page unpublished', type: PageResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Page not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the page’s `updatedAt`: a ' +
+      'colleague edited, published or unpublished it since the list loaded; nothing was ' +
+      'written, reload the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
-  async unpublish(@Param('id') id: string): Promise<PageResponseEnvelope> {
-    const page = await this.pageService.unpublish(id);
+  async unpublish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<PageResponseEnvelope> {
+    const page = await this.pageService.unpublish(id, dto.expectedUpdatedAt);
 
     return { data: page };
   }

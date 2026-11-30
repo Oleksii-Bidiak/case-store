@@ -20,6 +20,7 @@ import {
   ApiProperty,
   ApiExtraModels,
 } from '@nestjs/swagger';
+import { ExpectedUpdatedAtDto } from '../common/concurrency';
 import { BannerService } from './banners.service';
 import {
   CreateBannerDto,
@@ -225,11 +226,21 @@ export class AdminBannerController {
   @ApiOperation({ summary: 'Publish a banner (admin)' })
   @ApiParam({ name: 'id', description: 'Banner UUID' })
   @ApiResponse({ status: 200, description: 'Banner published', type: BannerResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Banner not found' })
-  @ApiResponse(PROMO_TILE_LIMIT_409)
+  @ApiResponse({
+    ...PROMO_TILE_LIMIT_409,
+    description:
+      `${PROMO_TILE_LIMIT_409.description}. Also error: STALE_WRITE — expectedUpdatedAt is no ` +
+      'longer the banner’s `updatedAt`: a colleague edited, published or unpublished it ' +
+      'since the list loaded; nothing was written, reload the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
-  async publish(@Param('id') id: string): Promise<BannerResponseEnvelope> {
-    const banner = await this.bannerService.publish(id);
+  async publish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<BannerResponseEnvelope> {
+    const banner = await this.bannerService.publish(id, dto.expectedUpdatedAt);
 
     return { data: banner };
   }
@@ -239,10 +250,21 @@ export class AdminBannerController {
   @ApiOperation({ summary: 'Unpublish a banner (admin)' })
   @ApiParam({ name: 'id', description: 'Banner UUID' })
   @ApiResponse({ status: 200, description: 'Banner unpublished', type: BannerResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Banner not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the banner’s `updatedAt`: a ' +
+      'colleague edited, published or unpublished it since the list loaded; nothing was ' +
+      'written, reload the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
-  async unpublish(@Param('id') id: string): Promise<BannerResponseEnvelope> {
-    const banner = await this.bannerService.unpublish(id);
+  async unpublish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<BannerResponseEnvelope> {
+    const banner = await this.bannerService.unpublish(id, dto.expectedUpdatedAt);
 
     return { data: banner };
   }

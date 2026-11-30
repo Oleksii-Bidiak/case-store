@@ -373,11 +373,35 @@ describe('DeviceService', () => {
     });
   });
 
+  describe('setBrandActive', () => {
+    it('throws NotFoundException for an unknown brand', async () => {
+      deviceRepositoryMock.findBrandById.mockResolvedValue(null);
+
+      await expect(service.setBrandActive('ghost', false, LOADED_AT)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(deviceRepositoryMock.updateBrand).not.toHaveBeenCalled();
+    });
+
+    it('passes the list row’s version to the guarded write (TASK-2673)', async () => {
+      deviceRepositoryMock.findBrandById.mockResolvedValue(mockBrand);
+      deviceRepositoryMock.updateBrand.mockResolvedValue({ ...mockBrand, isActive: false });
+
+      await service.setBrandActive(mockBrand.id, false, LOADED_AT);
+
+      expect(deviceRepositoryMock.updateBrand).toHaveBeenCalledWith(
+        mockBrand.id,
+        { isActive: false },
+        LOADED_AT,
+      );
+    });
+  });
+
   describe('setModelActive', () => {
     it('throws NotFoundException for an unknown model', async () => {
       deviceRepositoryMock.findModelById.mockResolvedValue(null);
 
-      await expect(service.setModelActive('ghost', false)).rejects.toBeInstanceOf(
+      await expect(service.setModelActive('ghost', false, LOADED_AT)).rejects.toBeInstanceOf(
         NotFoundException,
       );
       expect(revalidationMock.revalidate).not.toHaveBeenCalled();
@@ -387,9 +411,16 @@ describe('DeviceService', () => {
       deviceRepositoryMock.findModelById.mockResolvedValue(mockModel);
       deviceRepositoryMock.updateModel.mockResolvedValue({ ...mockModel, isActive: false });
 
-      await service.setModelActive('model-1', false);
+      await service.setModelActive('model-1', false, LOADED_AT);
 
       expect(revalidationMock.revalidate).toHaveBeenCalledWith(DEVICE_HUBS_REVALIDATE_TARGET);
+      // TASK-2673: the list row's version reaches the guarded write.
+      expect(deviceRepositoryMock.updateModel).toHaveBeenCalledWith(
+        'model-1',
+        { isActive: false },
+        undefined,
+        LOADED_AT,
+      );
     });
 
     it('never fails the write when the storefront purge throws', async () => {
@@ -397,7 +428,7 @@ describe('DeviceService', () => {
       deviceRepositoryMock.updateModel.mockResolvedValue(mockModel);
       revalidationMock.revalidate.mockRejectedValueOnce(new Error('storefront down'));
 
-      await expect(service.setModelActive('model-1', true)).resolves.toMatchObject({
+      await expect(service.setModelActive('model-1', true, LOADED_AT)).resolves.toMatchObject({
         id: 'model-1',
       });
     });

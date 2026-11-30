@@ -138,11 +138,16 @@ export class AddonServiceService {
   /**
    * Toggle a service's availability. Reversible: no `deletedAt` tombstone —
    * add-on services are admin content, not audit-tracked user data (same call as
-   * `Brand`).
+   * `Brand`). 409 STALE_WRITE when `expectedUpdatedAt` — the list row's `updatedAt` — is
+   * no longer current (TASK-2673).
    */
-  async setActive(id: string, isActive: boolean): Promise<AddonServiceEntity> {
+  async setActive(
+    id: string,
+    isActive: boolean,
+    expectedUpdatedAt: string,
+  ): Promise<AddonServiceEntity> {
     await this.findById(id);
-    const service = await this.addonServiceRepository.setActive(id, isActive);
+    const service = await this.addonServiceRepository.setActive(id, isActive, expectedUpdatedAt);
     await this.revalidation.revalidate({ tags: [ADDON_SERVICES_TAG] });
     return AddonServiceEntity.fromPrisma(service);
   }

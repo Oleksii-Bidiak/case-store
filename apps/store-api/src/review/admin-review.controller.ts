@@ -31,6 +31,13 @@ import {
 import { AdminReviewQueryDto, BulkReviewModerationDto, CreateReviewReplyDto } from './dto';
 import { PermissionGuard, RequirePermission } from '../auth/permissions';
 import { CurrentUser } from '../auth';
+import { ExpectedUpdatedAtDto } from '../common/concurrency';
+
+/** The 409 of a verdict given from a queue row that moved on (TASK-2673). */
+const STALE_VERDICT_DESCRIPTION =
+  'error: STALE_WRITE — expectedUpdatedAt is no longer the review’s `updatedAt`: a ' +
+  'colleague moderated it (or hid its author) since the queue loaded; nothing was ' +
+  'written, reload the list and retry (TASK-2673)';
 
 /**
  * Pagination metadata for the admin moderation queue.
@@ -317,10 +324,15 @@ export class AdminReviewController {
   })
   @ApiParam({ name: 'id', description: 'Review UUID' })
   @ApiResponse({ status: 200, description: 'Review approved', type: AdminReviewResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   @ApiResponse({ status: 404, description: 'Review not found' })
-  async approve(@Param('id') id: string): Promise<AdminReviewResponseEnvelope> {
-    const review = await this.reviewService.approveReview(id);
+  @ApiResponse({ status: 409, description: STALE_VERDICT_DESCRIPTION })
+  async approve(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<AdminReviewResponseEnvelope> {
+    const review = await this.reviewService.approveReview(id, dto.expectedUpdatedAt);
     return { data: review };
   }
 
@@ -350,10 +362,15 @@ export class AdminReviewController {
     description: 'Review text rejected; the rating is untouched',
     type: AdminReviewResponseEnvelope,
   })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   @ApiResponse({ status: 404, description: 'Review not found' })
-  async reject(@Param('id') id: string): Promise<AdminReviewResponseEnvelope> {
-    const review = await this.reviewService.rejectReview(id);
+  @ApiResponse({ status: 409, description: STALE_VERDICT_DESCRIPTION })
+  async reject(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<AdminReviewResponseEnvelope> {
+    const review = await this.reviewService.rejectReview(id, dto.expectedUpdatedAt);
     return { data: review };
   }
 

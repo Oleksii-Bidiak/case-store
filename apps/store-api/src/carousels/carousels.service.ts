@@ -250,22 +250,25 @@ export class CarouselService {
   }
 
   /**
-   * Publish a carousel (status = PUBLISHED). Throws NotFoundException when missing.
+   * Publish a carousel (status = PUBLISHED). Throws NotFoundException when missing, and
+   * 409 STALE_WRITE when `expectedUpdatedAt` — the list row's `updatedAt` — is no longer
+   * current (TASK-2673).
    */
-  async publish(id: string): Promise<CarouselEntity> {
+  async publish(id: string, expectedUpdatedAt: string): Promise<CarouselEntity> {
     await this.ensureExists(id);
-    const carousel = await this.carouselRepository.publish(id);
+    const carousel = await this.carouselRepository.publish(id, expectedUpdatedAt);
     const entity = CarouselEntity.fromPrisma(carousel);
     await this.notifyRevalidation();
     return entity;
   }
 
   /**
-   * Unpublish a carousel (status = DRAFT). Throws NotFoundException when missing.
+   * Unpublish a carousel (status = DRAFT). Throws NotFoundException when missing, and
+   * 409 STALE_WRITE for a stale `expectedUpdatedAt` (TASK-2673).
    */
-  async unpublish(id: string): Promise<CarouselEntity> {
+  async unpublish(id: string, expectedUpdatedAt: string): Promise<CarouselEntity> {
     await this.ensureExists(id);
-    const carousel = await this.carouselRepository.unpublish(id);
+    const carousel = await this.carouselRepository.unpublish(id, expectedUpdatedAt);
     const entity = CarouselEntity.fromPrisma(carousel);
     // Purge the now-stale published copy from the storefront cache.
     await this.notifyRevalidation();

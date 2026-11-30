@@ -976,6 +976,8 @@ export const dict = {
     // left it (or was deleted) is dropped, and the bar says so once.
     selectionPruned: (count: number) =>
       `${countLabel(count, ["товар", "товари", "товарів"])} більше не ${pluralUk(count, ["підходить", "підходять", "підходять"])} під фільтр або ${pluralUk(count, ["видалений", "видалені", "видалені"])} — ${pluralUk(count, ["його", "їх", "їх"])} знято з вибору`,
+    // TASK-2673: a stale 409 on the status toggle from the list (Rule 8d).
+    rowStatusStale: "Товар щойно змінив інший співробітник — список оновлено",
   },
 
   // TASK-360: supplier-catalogue import.
@@ -1222,6 +1224,8 @@ export const dict = {
     hiddenByCategoryTail: " прихована",
     hiddenByCategoryLinkAria: (name: string) =>
       `Відкрити категорію «${name}» для редагування`,
+    // TASK-2673: a stale 409 on publish / unpublish from the edit page (Rule 8d).
+    toastStale: "Товар щойно змінив інший співробітник — дані оновлено",
   },
 
   productForm: {
@@ -1771,6 +1775,11 @@ export const dict = {
       createForbiddenHint:
         "Це може працівник із правом «Категорії» — попросіть власника.",
     },
+    // TASK-2673: the tree's status toggle — a stale 409 (Rule 8d) and any
+    // other failure (it used to fail silently).
+    toastStatusStale:
+      "Категорію щойно змінив інший співробітник — список оновлено",
+    toastStatusFailed: "Не вдалося змінити статус категорії",
   },
 
   categoryForm: {
@@ -2006,6 +2015,11 @@ export const dict = {
     chipBrandUnknown: "невідомий",
     asideCompatProducts: "Сумісних товарів",
     asidePages: "Сторінок на сайті",
+    // TASK-2673: a stale 409 on the status toggle from the list (Rule 8d).
+    toastBrandStatusStale:
+      "Бренд щойно змінив інший співробітник — список оновлено",
+    toastModelStatusStale:
+      "Модель щойно змінив інший співробітник — список оновлено",
   },
 
   deviceBrandForm: {
@@ -2649,6 +2663,9 @@ export const dict = {
       `Перевірте ${countLabel(count, ["поле", "поля", "полів"])}: ${fields}. Сторінку не збережено.`,
     formErrorsBar: (count: number) =>
       `Не збережено: ${countLabel(count, ["поле", "поля", "полів"])} з помилками`,
+    // TASK-2673: a stale 409 on publish / unpublish from the list (Rule 8d).
+    toastStatusStale:
+      "Сторінку щойно змінив інший співробітник — список оновлено",
   },
 
   pageForm: {
@@ -2815,6 +2832,8 @@ export const dict = {
     deleteAction: "Видалити статтю",
     slugChangeTitle: "Змінити адресу статті?",
     slugChangeAction: "Змінити адресу",
+    // TASK-2673: a stale 409 on publish / unpublish from the list (Rule 8d).
+    toastStatusStale: "Допис щойно змінив інший співробітник — список оновлено",
   },
 
   blogPostForm: {
@@ -3341,6 +3360,8 @@ export const dict = {
     asideProducts: "Товарів",
     asideUpdated: "Змінено",
     technicalTitle: "Технічне: ID бренду",
+    // TASK-2673: a stale 409 on the status toggle from the list (Rule 8d).
+    toastStatusStale: "Бренд щойно змінив інший співробітник — список оновлено",
   },
 
   brandForm: {
@@ -3459,6 +3480,9 @@ export const dict = {
     emptyStatusTitle: (shown: boolean) =>
       shown ? "Немає послуг, що показуються" : "Немає прихованих послуг",
     emptyReset: "Показати всі",
+    // TASK-2673: a stale 409 on the status toggle from the list (Rule 8d).
+    toastStatusStale:
+      "Послугу щойно змінив інший співробітник — список оновлено",
   },
 
   addonServiceForm: {
@@ -4452,6 +4476,9 @@ export const dict = {
     emptyAbuse: "За цим сигналом відгуків не знайдено.",
     emptyHiddenAuthors: "Прихованих авторів немає.",
     emptyAll: "Відгуків ще немає.",
+    // TASK-2673
+    toastStatusStale:
+      "Відгук щойно змінив інший співробітник — список оновлено",
   },
 
   // --- Contact messages (TASK-177) --------------------------------------------
@@ -7494,6 +7521,9 @@ export const dict = {
     // ДН-4.11: the info row above the list — drawn only with the column.
     homeIntro:
       "Карусель — це набір товарів. Де її показати, вирішується на екрані «Головна»: окремим рядком або вкладкою в блоці. Розділів «Вкладка в блоці «Популярне»» і «Окремий рядок» більше немає — їх замінила колонка «На головній».",
+    // TASK-2673: a stale 409 on publish / unpublish from the list (Rule 8d).
+    toastStatusStale:
+      "Карусель щойно змінив інший співробітник — список оновлено",
   },
 
   // --- Recommendation carousel form (TASK-139) --------------------------------
@@ -8921,6 +8951,8 @@ export const dict = {
     schemaFooter: "Футер · контакти",
     schemaHint:
       "Номер = місце у списку. Закреслені блоки сховано; пунктир — заплановано.",
+    // TASK-2673: a stale 409 on publish / unpublish from the list (Rule 8d).
+    toastStatusStale: "Блок щойно змінив інший співробітник — список оновлено",
   },
 
   // --- «Додати блок» / edit a block / schedule it (plan 186, TASK-662, ДН-4.5–4.6)

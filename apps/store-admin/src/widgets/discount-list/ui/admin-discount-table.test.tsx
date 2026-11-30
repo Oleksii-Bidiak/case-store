@@ -293,7 +293,10 @@ describe("AdminDiscountTable — «⋯» (ПК1, ПК6)", () => {
     server.use(
       http.delete("*/api/admin/discounts/d1", () => {
         deletes.push("d1");
-        return HttpResponse.json({ data: { id: "d1", isActive: false } });
+        // TASK-2673: the DELETE answers the full discount.
+        return HttpResponse.json({
+          data: makeDiscountRow("d1", "SUMMER500", { isActive: false }),
+        });
       }),
     );
     renderWithProviders(<AdminDiscountTable />, { auth: WRITER });

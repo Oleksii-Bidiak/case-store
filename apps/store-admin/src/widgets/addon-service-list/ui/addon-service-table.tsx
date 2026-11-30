@@ -29,7 +29,7 @@ import {
   type RegistryCardParts,
   type RowActionItem,
 } from "@/shared/ui";
-import { countLabel } from "@/shared/lib";
+import { countLabel, isStaleWriteError, replaceListItem } from "@/shared/lib";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { dict } from "@/shared/config";
 import {
@@ -169,14 +169,30 @@ function AddonServiceView({ dialog }: AddonServiceTableProps) {
   const toggle = async (service: AddonServiceEntity) => {
     markPending(service.id, true);
     try {
-      await setStatus.mutateAsync({
+      // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it;
+      // the response goes into the cache so a second click sends the new one.
+      const response = await setStatus.mutateAsync({
         id: service.id,
-        data: { isActive: !service.isActive },
+        data: {
+          isActive: !service.isActive,
+          expectedUpdatedAt: service.updatedAt,
+        },
       });
+      replaceListItem(
+        queryClient,
+        getAddonServiceControllerAdminFindAllQueryKey(),
+        { ...service, ...response.data },
+      );
       await invalidateList();
       toast.success(service.isActive ? d.toastDeactivated : d.toastActivated);
-    } catch {
-      toast.error(d.toastStatusFailed);
+    } catch (error) {
+      if (isStaleWriteError(error)) {
+        // The row stays pending until the fresh list is in.
+        await invalidateList();
+        toast.error(d.toastStatusStale);
+      } else {
+        toast.error(d.toastStatusFailed);
+      }
     } finally {
       markPending(service.id, false);
     }

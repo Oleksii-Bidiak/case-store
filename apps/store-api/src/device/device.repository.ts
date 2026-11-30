@@ -346,17 +346,14 @@ export class DeviceRepository {
    * Update a device brand. `expectedUpdatedAt` (TASK-2537) is the `updatedAt` the edit
    * form loaded: the write goes through {@link guardedUpdate}, so of two tabs the later
    * save is refused with 409 STALE_WRITE, and the in-transaction re-read echoes the
-   * version THIS write produced. `null` is the status toggle, which has no form behind it:
-   * the plain update.
+   * version THIS write produced. The status toggle sends the list row's `updatedAt` the
+   * same way (TASK-2673).
    */
   updateBrand(
     id: string,
     data: UpdateDeviceBrandInput,
-    expectedUpdatedAt: string | null,
+    expectedUpdatedAt: string,
   ): Promise<DeviceBrand> {
-    if (expectedUpdatedAt === null) {
-      return this.prisma.deviceBrand.update({ where: { id }, data });
-    }
     return this.prisma.$transaction(async (tx) => {
       await guardedUpdate(tx.deviceBrand, { id, expectedUpdatedAt }, data, {
         notFound: () => new NotFoundException('Device brand not found'),
@@ -565,26 +562,19 @@ export class DeviceRepository {
    * through {@link guardedUpdate} first in the transaction, so of two tabs the later save
    * is refused with 409 STALE_WRITE and no redirect is recorded. The returned row (brand
    * name included) is re-read in the same transaction, so the echo carries the version
-   * THIS write produced. `null` is the status toggle, which has no form behind it: one
-   * plain write.
+   * THIS write produced. The status toggle sends the list row's `updatedAt` the same way
+   * (TASK-2673).
    */
   updateModel(
     id: string,
     data: UpdateDeviceModelInput,
     slugRename: DeviceModelSlugRename | undefined,
-    expectedUpdatedAt: string | null,
+    expectedUpdatedAt: string,
   ): Promise<DeviceModelWithBrand> {
-    if (expectedUpdatedAt === null && !slugRename) {
-      return this.prisma.deviceModel.update({ where: { id }, data, include: MODEL_BRAND_NAME });
-    }
     return this.prisma.$transaction(async (tx) => {
-      if (expectedUpdatedAt === null) {
-        await tx.deviceModel.update({ where: { id }, data });
-      } else {
-        await guardedUpdate(tx.deviceModel, { id, expectedUpdatedAt }, data, {
-          notFound: () => new NotFoundException('Device model not found'),
-        });
-      }
+      await guardedUpdate(tx.deviceModel, { id, expectedUpdatedAt }, data, {
+        notFound: () => new NotFoundException('Device model not found'),
+      });
       const model = await tx.deviceModel.findUniqueOrThrow({
         where: { id },
         include: MODEL_BRAND_NAME,

@@ -292,6 +292,36 @@ describe('Carousels (e2e)', () => {
 
   // ─── PUT /api/admin/carousels/:id/items (TASK-2537) ─────────────────────────
 
+  // ─── PATCH /api/admin/carousels/:id/publish (TASK-2673) ─────────────────────────
+
+  describe('PATCH /api/admin/carousels/:id/publish', () => {
+    it('returns 400 naming expectedUpdatedAt when the row sends no version', async () => {
+      const token = generateAccessToken('admin-e2e-1', 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .patch(`/api/admin/carousels/${railId}/publish`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
+
+      expect(JSON.stringify(response.body.message)).toContain('expectedUpdatedAt');
+      expect(carouselRepositoryMock.publish).not.toHaveBeenCalled();
+    });
+
+    it('forwards the row version to the guarded write', async () => {
+      const token = generateAccessToken('admin-e2e-1', 'ADMIN');
+      carouselRepositoryMock.findById.mockResolvedValue(railCarousel);
+      carouselRepositoryMock.publish.mockResolvedValue(railCarousel);
+
+      await request(app.getHttpServer())
+        .patch(`/api/admin/carousels/${railId}/publish`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
+        .expect(200);
+
+      expect(carouselRepositoryMock.publish).toHaveBeenCalledWith(railId, LOADED_AT);
+    });
+  });
+
   describe('PUT /api/admin/carousels/:id/items', () => {
     it('returns 400 naming expectedVersion when the page sends no list version', async () => {
       const token = generateAccessToken('admin-e2e-1', 'ADMIN');

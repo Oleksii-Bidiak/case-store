@@ -88,6 +88,67 @@ describe('ProductRepository (soft-delete behaviour)', () => {
     );
   });
 
+  // ─── activate / deactivate (list row, TASK-2673) ────────────────────────────
+
+  describe('activate / deactivate', () => {
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
+    const guardedTx = (count: number, existing: unknown = { updatedAt: new Date() }) => {
+      const tx = {
+        product: {
+          updateMany: jest.fn().mockResolvedValue({ count }),
+          findFirst: jest.fn().mockResolvedValue(existing),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'product-1', isActive: false }),
+        },
+      };
+      prismaMock.$transaction.mockImplementationOnce(
+        (cb: (t: never) => Promise<unknown>) => cb(tx as never) as never,
+      );
+      return tx;
+    };
+
+    it('writes through the version guard on the live row', async () => {
+      const tx = guardedTx(1);
+
+      const result = await repository.deactivate('product-1', LOADED_AT);
+
+      expect(result).toEqual({ id: 'product-1', isActive: false });
+      expect(tx.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 'product-1', deletedAt: null, updatedAt: new Date(LOADED_AT) },
+        data: { isActive: false },
+      });
+      expect(prismaMock.product.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a stale row with 409 STALE_WRITE', async () => {
+      const tx = guardedTx(0);
+
+      await expect(repository.activate('product-1', LOADED_AT)).rejects.toMatchObject({
+        response: { error: 'STALE_WRITE' },
+      });
+      expect(tx.product.findUniqueOrThrow).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for a product gone (or soft-deleted) meanwhile', async () => {
+      guardedTx(0, null);
+
+      await expect(repository.activate('product-1', LOADED_AT)).rejects.toMatchObject({
+        status: 404,
+      });
+    });
+
+    it('keeps the plain update for a writer with no loaded row (the catalog import)', async () => {
+      prismaMock.product.update.mockResolvedValue({ id: 'product-1', isActive: false });
+
+      await repository.deactivate('product-1', null);
+
+      expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      expect(prismaMock.product.update).toHaveBeenCalledWith({
+        where: { id: 'product-1' },
+        data: { isActive: false },
+      });
+    });
+  });
+
   // ─── update + slug-redirect recording (TASK-285-G) ──────────────────────────
 
   describe('update (slug rename)', () => {

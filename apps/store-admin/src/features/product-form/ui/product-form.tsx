@@ -269,7 +269,19 @@ interface ProductFormProps {
    * TASK-670 — lets the page's «Подивитись на сайті» ask whether anything is
    * unsaved (the external sections included) and run this form's save.
    */
-  controllerRef?: React.Ref<FormSubmitController>;
+  controllerRef?: React.Ref<ProductFormController>;
+}
+
+/** The page's handle on the form (TASK-670), plus the version hand-off. */
+export interface ProductFormController extends FormSubmitController {
+  /**
+   * TASK-2673: a write outside the form (the publish panel's toggle) moved the
+   * product from version `from` to `to` without touching the form's fields.
+   * A draft started from `from` now holds `to`, so the operator's own toggle
+   * does not make their next «Зберегти» stale. A draft started from any other
+   * version keeps its token — a colleague's change still gets the panel.
+   */
+  followVersion: (from: string, to: string) => void;
 }
 
 /** Empty form baseline used for create mode and as the merge base in edit mode. */
@@ -604,6 +616,13 @@ export function ProductForm({
         landed = result?.complete ?? Boolean(result?.mainSaved);
       }, onInvalid)();
       return landed;
+    },
+    followVersion: (from, to) => {
+      // A clean form sends the cache's version anyway; only a held token
+      // that is exactly the one the outside write replaced moves.
+      if (mainDirty && !stale.conflict && stale.token === from) {
+        stale.rebaseAfterSave(to);
+      }
     },
   }));
 

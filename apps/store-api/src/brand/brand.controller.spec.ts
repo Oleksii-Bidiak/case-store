@@ -128,9 +128,13 @@ describe('AdminBrandController', () => {
     const brand = { id: 'b1', isActive: false };
     serviceMock.setActive.mockResolvedValue(brand);
 
-    const result = await controller.setStatus('b1', { isActive: false });
+    const result = await controller.setStatus('b1', {
+      isActive: false,
+      expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+    });
 
     expect(result).toEqual({ data: brand });
-    expect(serviceMock.setActive).toHaveBeenCalledWith('b1', false);
+    // TASK-2673: the list row's version reaches the service.
+    expect(serviceMock.setActive).toHaveBeenCalledWith('b1', false, '2026-01-01T00:00:00.000Z');
   });
 });

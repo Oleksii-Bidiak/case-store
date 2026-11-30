@@ -274,13 +274,14 @@ export class ReviewService {
    *
    * @throws NotFoundException when no review has the given id.
    */
-  async approveReview(id: string): Promise<ReviewEntity> {
+  async approveReview(id: string, expectedUpdatedAt: string): Promise<ReviewEntity> {
     const existing = await this.reviewRepository.findById(id);
     if (!existing) {
       throw new NotFoundException('Review not found');
     }
 
-    const approved = await this.reviewRepository.approve(id);
+    // TASK-2673: 409 STALE_WRITE when the row moved on since the queue loaded it.
+    const approved = await this.reviewRepository.approve(id, expectedUpdatedAt);
     this.logger.info({ reviewId: id }, 'Review text approved');
     return ReviewEntity.fromPrisma(approved);
   }
@@ -293,13 +294,14 @@ export class ReviewService {
    *
    * @throws NotFoundException when no review has the given id.
    */
-  async rejectReview(id: string): Promise<ReviewEntity> {
+  async rejectReview(id: string, expectedUpdatedAt: string): Promise<ReviewEntity> {
     const existing = await this.reviewRepository.findById(id);
     if (!existing) {
       throw new NotFoundException('Review not found');
     }
 
-    const rejected = await this.reviewRepository.rejectText(id);
+    // TASK-2673: 409 STALE_WRITE when the row moved on since the queue loaded it.
+    const rejected = await this.reviewRepository.rejectText(id, expectedUpdatedAt);
     this.logger.info({ reviewId: id }, 'Review text rejected (rating kept)');
     return ReviewEntity.fromPrisma(rejected);
   }

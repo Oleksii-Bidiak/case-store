@@ -1,13 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useConfirmDialog, type ConfirmOptions } from "@/shared/ui";
 
 /** The slice of an Orval `activate` / `deactivate` mutation this hook drives. */
 export interface ToggleMutation {
   mutate: (
-    variables: { id: string },
-    options: { onSuccess: () => void; onError: () => void },
+    // TASK-2673 (forms.md Rule 8d): the row's version rides along.
+    variables: { id: string; data: { expectedUpdatedAt: string } },
+    options: { onSuccess: () => void; onError: (error: unknown) => void },
   ) => void;
   isPending: boolean;
 }
@@ -15,6 +22,8 @@ export interface ToggleMutation {
 export interface UseStatusToggleConfig {
   id: string;
   isActive: boolean;
+  /** The row's `updatedAt` as the screen shows it (TASK-2673). */
+  expectedUpdatedAt: string;
   /** Omit when the resource has no one-click way back (discounts). */
   activate?: ToggleMutation;
   deactivate: ToggleMutation;
@@ -25,9 +34,14 @@ export interface UseStatusToggleConfig {
   confirmDeactivate?: ConfirmOptions | null;
   /** The operator said no — the caller restores focus (§7.5). */
   onCancel?: () => void;
-  /** Cache work after the server confirms. */
-  onWritten: (nextIsActive: boolean) => void;
-  onFailed?: (nextIsActive: boolean) => void;
+  /**
+   * Cache work after the server confirms. A returned promise keeps the toggle
+   * pending until it settles (TASK-2673): a second click must not send the
+   * version the server has just replaced.
+   */
+  onWritten: (nextIsActive: boolean) => void | Promise<unknown>;
+  /** The write failed; a returned promise keeps the toggle pending as well. */
+  onFailed?: (nextIsActive: boolean, error: unknown) => void | Promise<unknown>;
 }
 
 export interface StatusToggleApi {
@@ -53,14 +67,22 @@ export function useStatusToggle(
   useEffect(() => {
     configRef.current = config;
   });
+  // TASK-2673: from the server's answer until the caller's follow-up (the
+  // refetch that brings the new version) has settled.
+  const [settling, setSettling] = useState(false);
+  const settlingRef = useRef(false);
 
   const isPending =
-    (config.activate?.isPending ?? false) || config.deactivate.isPending;
+    settling ||
+    (config.activate?.isPending ?? false) ||
+    config.deactivate.isPending;
 
   const toggle = useCallback(async () => {
     const current = configRef.current;
     const pending =
-      (current.activate?.isPending ?? false) || current.deactivate.isPending;
+      settlingRef.current ||
+      (current.activate?.isPending ?? false) ||
+      current.deactivate.isPending;
     if (pending) return;
 
     const nextIsActive = !current.isActive;
@@ -75,11 +97,28 @@ export function useStatusToggle(
       }
     }
 
+    const settle = (followUp: void | Promise<unknown>) => {
+      if (!followUp) return;
+      settlingRef.current = true;
+      setSettling(true);
+      void followUp
+        .catch(() => undefined)
+        .finally(() => {
+          settlingRef.current = false;
+          setSettling(false);
+        });
+    };
+
     mutation.mutate(
-      { id: current.id },
+      // The version on screen when the operator clicked.
       {
-        onSuccess: () => configRef.current.onWritten(nextIsActive),
-        onError: () => configRef.current.onFailed?.(nextIsActive),
+        id: current.id,
+        data: { expectedUpdatedAt: current.expectedUpdatedAt },
+      },
+      {
+        onSuccess: () => settle(configRef.current.onWritten(nextIsActive)),
+        onError: (error) =>
+          settle(configRef.current.onFailed?.(nextIsActive, error)),
       },
     );
   }, [confirm]);

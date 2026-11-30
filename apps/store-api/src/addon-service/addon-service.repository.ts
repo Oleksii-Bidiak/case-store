@@ -148,8 +148,13 @@ export class AddonServiceRepository {
     });
   }
 
-  setActive(id: string, isActive: boolean): Promise<AddonService> {
-    return this.prisma.addonService.update({ where: { id }, data: { isActive } });
+  /**
+   * Toggle a service's availability. `expectedUpdatedAt` (TASK-2673) is the `updatedAt`
+   * the list row was loaded with: the same guarded write as {@link update}, so a stale row
+   * action is refused with 409 STALE_WRITE (404 for a service gone meanwhile).
+   */
+  setActive(id: string, isActive: boolean, expectedUpdatedAt: string): Promise<AddonService> {
+    return this.update(id, { isActive }, expectedUpdatedAt);
   }
 
   // ─── Category templates ───────────────────────────────────────────────────

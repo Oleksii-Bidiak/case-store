@@ -32,6 +32,8 @@ export interface CategoryTreeItem extends TreeItem {
   depth: number;
   /** `Category.icon` — a sprite key (TASK-1956); null = the generic folder. */
   icon: string | null;
+  /** The row's version — a status toggle sends it back (TASK-2673). */
+  updatedAt: string;
 }
 
 /** Depth-first flatten of the nested admin tree. */
@@ -54,6 +56,7 @@ export function flattenAdminCategoryTree(
       subtreeProductCount: node.subtreeProductCount,
       depth: node.depth,
       icon: node.icon ?? null,
+      updatedAt: node.updatedAt,
     });
     for (const child of node.children ?? []) {
       visit(child, node.id);

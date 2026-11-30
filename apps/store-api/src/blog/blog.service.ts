@@ -399,29 +399,37 @@ export class BlogService {
     }
   }
 
-  /** Publish a post (status = PUBLISHED). */
-  async publish(id: string): Promise<BlogPostEntity> {
+  /**
+   * Publish a post (status = PUBLISHED). 409 STALE_WRITE when `expectedUpdatedAt` — the
+   * list row's `updatedAt` — is no longer current (TASK-2673); the guard also keeps the
+   * `publishedAt` decided here true to the row it was read from.
+   */
+  async publish(id: string, expectedUpdatedAt: string): Promise<BlogPostEntity> {
     const post = await this.ensurePostExists(id);
     const publishedAt = post.status === PublishStatus.PUBLISHED ? post.publishedAt : new Date();
-    const updated = await this.blogRepository.setPublishState(id, {
-      status: PublishStatus.PUBLISHED,
-      publishedAt: publishedAt ?? new Date(),
-      scheduledAt: null,
-    });
+    const updated = await this.blogRepository.setPublishState(
+      id,
+      {
+        status: PublishStatus.PUBLISHED,
+        publishedAt: publishedAt ?? new Date(),
+        scheduledAt: null,
+      },
+      expectedUpdatedAt,
+    );
     const entity = BlogPostEntity.fromPrisma(updated);
     await this.syncSearchIndex(entity);
     await this.notifyRevalidationForSlug(entity.slug);
     return entity;
   }
 
-  /** Unpublish a post (status = DRAFT). */
-  async unpublish(id: string): Promise<BlogPostEntity> {
+  /** Unpublish a post (status = DRAFT). 409 STALE_WRITE for a stale version (TASK-2673). */
+  async unpublish(id: string, expectedUpdatedAt: string): Promise<BlogPostEntity> {
     await this.ensurePostExists(id);
-    const updated = await this.blogRepository.setPublishState(id, {
-      status: PublishStatus.DRAFT,
-      publishedAt: null,
-      scheduledAt: null,
-    });
+    const updated = await this.blogRepository.setPublishState(
+      id,
+      { status: PublishStatus.DRAFT, publishedAt: null, scheduledAt: null },
+      expectedUpdatedAt,
+    );
     const entity = BlogPostEntity.fromPrisma(updated);
     await this.syncSearchIndex(entity);
     // Purge the now-stale published copy from the storefront cache.

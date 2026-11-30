@@ -397,10 +397,10 @@ describe('CategoryRepository branch visibility (integration, TASK-1032)', () => 
   });
 
   it('the single deactivate / activate toggles cascade too', async () => {
-    await repo.deactivate(rootV);
+    await repo.deactivate(rootV, await loadedAt(prisma, rootV));
     expect((await flags([leafV]))[leafV]).toBe(false);
 
-    await repo.activate(rootV);
+    await repo.activate(rootV, await loadedAt(prisma, rootV));
     expect((await flags([leafV]))[leafV]).toBe(true);
   });
 

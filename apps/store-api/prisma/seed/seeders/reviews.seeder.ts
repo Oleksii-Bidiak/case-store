@@ -502,14 +502,16 @@ async function applyModeration(
       where: {
         userId_productId: { userId: reviewers[0].id, productId: productIdBySlug.get(slug)! },
       },
-      select: { id: true },
+      select: { id: true, updatedAt: true },
     });
     if (!review) throw new Error(`seedReviews: no pool review on ${slug} to moderate`);
-    return review.id;
+    return review;
   };
 
   for (const target of REVIEW_STATES.rejected) {
-    await repository.rejectText(await firstReviewOf(target.slug));
+    // The verdict is guarded by the row's version (TASK-2673) — the one just read.
+    const review = await firstReviewOf(target.slug);
+    await repository.rejectText(review.id, review.updatedAt.toISOString());
   }
 
   const hidden = await repository.hideAuthorReviews(
@@ -524,7 +526,7 @@ async function applyModeration(
     const author = reply.author === 'owner' ? staff.owner : staff.content;
     // The pool review is new on every run, so it has no reply yet (TASK-2537 token).
     await repository.upsertReply(
-      await firstReviewOf(reply.slug),
+      (await firstReviewOf(reply.slug)).id,
       author.id,
       reply.body,
       reviewReplyVersionOf(null),

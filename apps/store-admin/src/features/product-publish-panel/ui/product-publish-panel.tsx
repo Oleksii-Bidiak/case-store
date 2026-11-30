@@ -12,9 +12,11 @@ import {
   useProductControllerActivate,
   useProductControllerDeactivate,
   useProductControllerPublishState,
+  type ProductResponseEnvelope,
 } from "@/entities/product";
 import { PublishBlocker, useProductImageControllerList } from "@/shared/api";
 import { Badge, Button } from "@/shared/ui";
+import { isStaleWriteError } from "@/shared/lib";
 import { dict } from "@/shared/config";
 import {
   buildReadinessChecks,
@@ -25,6 +27,14 @@ import {
 interface ProductPublishPanelProps {
   productId: string;
   isActive: boolean;
+  /** The product's `updatedAt` as the page holds it (TASK-2673, Rule 8d). */
+  updatedAt: string;
+  /**
+   * The toggle moved the product's version from `from` to `to` and changed
+   * nothing else — the page lets the open form follow (TASK-2673), or the
+   * operator's own toggle would make their next «Зберегти» look stale.
+   */
+  onVersionMoved?: (from: string, to: string) => void;
   name: string;
   categoryId: string;
   price: string;
@@ -59,6 +69,8 @@ interface ProductPublishPanelProps {
 export function ProductPublishPanel({
   productId,
   isActive,
+  updatedAt,
+  onVersionMoved,
   name,
   categoryId,
   price,
@@ -112,13 +124,34 @@ export function ProductPublishPanel({
   const handleToggle = () => {
     if (isPending) return;
     const mutation = isActive ? deactivate : activate;
+    const from = updatedAt;
     mutation.mutate(
-      { id: productId },
+      // TASK-2673 (forms.md Rule 8d): the version the page shows.
+      { id: productId, data: { expectedUpdatedAt: from } },
       {
-        onSuccess: () => {
-          void queryClient.invalidateQueries({
-            queryKey: getProductControllerFindByIdQueryKey(productId),
-          });
+        onSuccess: async (response) => {
+          // Only the status and the version move: the detail in the cache
+          // keeps its relations (the answer is not the full detail), and the
+          // form's seed stays untouched (no refetch of the detail).
+          const fresh = response.data;
+          const detailKey = getProductControllerFindByIdQueryKey(productId);
+          // TASK-2673: a detail read already on the wire may have been
+          // answered before this write — landing after it, it would put the
+          // replaced version back and the next toggle would refuse itself.
+          await queryClient.cancelQueries({ queryKey: detailKey });
+          queryClient.setQueryData<ProductResponseEnvelope>(detailKey, (old) =>
+            old
+              ? {
+                  ...old,
+                  data: {
+                    ...old.data,
+                    isActive: fresh.isActive,
+                    updatedAt: fresh.updatedAt,
+                  },
+                }
+              : old,
+          );
+          onVersionMoved?.(from, fresh.updatedAt);
           void queryClient.invalidateQueries({
             queryKey: getProductControllerAdminFindAllQueryKey(),
           });
@@ -129,6 +162,18 @@ export function ProductPublishPanel({
           );
         },
         onError: (error) => {
+          // TASK-2673 (Rule 8d): a colleague changed the product since the
+          // page loaded. The panel holds no draft → a toast; the detail and
+          // the verdict are re-read. An open form keeps its own token and
+          // its draft (Rule 8b) — its next save decides through its panel.
+          if (isStaleWriteError(error)) {
+            void queryClient.invalidateQueries({
+              queryKey: getProductControllerFindByIdQueryKey(productId),
+            });
+            void refetchPublishState();
+            toast.error(dict.productPublish.toastStale);
+            return;
+          }
           // TASK-2573: the server refused because the product is not ready —
           // say what is missing, and re-read the verdict the panel showed.
           const notReady = productNotReadyMessage(error);

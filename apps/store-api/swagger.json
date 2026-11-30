@@ -1304,8 +1304,14 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "404": {
             "description": "Add-on service not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the service’s `updatedAt`: a colleague edited or toggled it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -2191,6 +2197,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Category deactivated",
@@ -2202,11 +2218,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Category not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the category’s `updatedAt`: a colleague edited or toggled it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -2234,6 +2256,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Category activated",
@@ -2245,11 +2277,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Category not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the category’s `updatedAt`: a colleague edited or toggled it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -3786,6 +3824,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Product deactivated",
@@ -3797,11 +3845,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Product not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the product’s `updatedAt`: a colleague edited or toggled it (or a sale moved its stock) since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -3829,6 +3883,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Product activated",
@@ -3841,7 +3905,7 @@
             }
           },
           "400": {
-            "description": "PRODUCT_NOT_READY — the write would show a product that is not ready (no name, category, price above zero or photo); `blockers` lists what is missing (TASK-2573)",
+            "description": "PRODUCT_NOT_READY — the write would show a product that is not ready (no name, category, price above zero or photo); `blockers` lists what is missing (TASK-2573) Also: missing or malformed expectedUpdatedAt (TASK-2673). Readiness is judged on the stored product before the version, so a product that is not ready answers 400 even from a stale row.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3855,6 +3919,9 @@
           },
           "404": {
             "description": "Product not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the product’s `updatedAt`: a colleague edited or toggled it (or a sale moved its stock) since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -4580,11 +4647,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Brand not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the brand’s `updatedAt`: a colleague edited or toggled it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -4963,6 +5036,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Device brand activated",
@@ -4974,8 +5057,14 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "404": {
             "description": "Device brand not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the device brand’s `updatedAt`: a colleague edited or toggled it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -5003,6 +5092,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Device brand deactivated",
@@ -5014,8 +5113,14 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "404": {
             "description": "Device brand not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the device brand’s `updatedAt`: a colleague edited or toggled it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -5261,6 +5366,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Device model activated",
@@ -5272,8 +5387,14 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "404": {
             "description": "Device model not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the device model’s `updatedAt`: a colleague edited or toggled it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -5301,6 +5422,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Device model deactivated",
@@ -5312,8 +5443,14 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "404": {
             "description": "Device model not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the device model’s `updatedAt`: a colleague edited or toggled it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -7673,6 +7810,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Review approved",
@@ -7684,11 +7831,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Review not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the review’s `updatedAt`: a colleague moderated it (or hid its author) since the queue loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -7716,6 +7869,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Review text rejected; the rating is untouched",
@@ -7727,11 +7890,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Review not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the review’s `updatedAt`: a colleague moderated it (or hid its author) since the queue loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -8099,24 +8268,41 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "expectedUpdatedAt",
+            "required": true,
+            "in": "query",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "schema": {
+              "format": "date-time",
+              "example": "2026-11-28T10:15:30.123Z",
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Discount deactivated",
+            "description": "Discount deactivated — the discount as stored, with its new `updatedAt`",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DiscountDeletedEnvelope"
+                  "$ref": "#/components/schemas/DiscountResponseEnvelope"
                 }
               }
             }
+          },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
           },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Discount not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the discount’s `updatedAt`: a colleague edited or toggled it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -10039,6 +10225,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Page published",
@@ -10050,11 +10246,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Page not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the page’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -10082,6 +10284,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Page unpublished",
@@ -10093,11 +10305,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Page not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the page’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -10847,6 +11065,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Post published",
@@ -10858,8 +11086,14 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "404": {
             "description": "Post not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the post’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -10887,6 +11121,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Post unpublished",
@@ -10898,8 +11142,14 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "404": {
             "description": "Post not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the post’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -11294,6 +11544,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Banner published",
@@ -11305,6 +11565,9 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
@@ -11312,7 +11575,7 @@
             "description": "Banner not found"
           },
           "409": {
-            "description": "BANNER_PROMO_TILE_LIMIT — the write would make more than 5 PROMO_TILE banners published or scheduled at once; nothing was written"
+            "description": "BANNER_PROMO_TILE_LIMIT — the write would make more than 5 PROMO_TILE banners published or scheduled at once; nothing was written. Also error: STALE_WRITE — expectedUpdatedAt is no longer the banner’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -11340,6 +11603,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Banner unpublished",
@@ -11351,11 +11624,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Banner not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the banner’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -11708,6 +11987,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Carousel published",
@@ -11719,11 +12008,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Carousel not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the carousel’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -11751,6 +12046,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Carousel unpublished",
@@ -11762,11 +12067,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — admin access required"
           },
           "404": {
             "description": "Carousel not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the carousel’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -12186,6 +12497,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -12197,11 +12518,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — needs home:write"
           },
           "404": {
             "description": "Block not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the block’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -12229,6 +12556,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedUpdatedAtDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -12240,11 +12577,17 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or malformed expectedUpdatedAt (TASK-2673)"
+          },
           "403": {
             "description": "Forbidden — needs home:write"
           },
           "404": {
             "description": "Block not found"
+          },
+          "409": {
+            "description": "error: STALE_WRITE — expectedUpdatedAt is no longer the block’s `updatedAt`: a colleague edited, published or unpublished it since the list loaded; nothing was written, reload the list and retry (TASK-2673)"
           }
         },
         "security": [
@@ -18850,10 +19193,17 @@
             "type": "boolean",
             "description": "New active status for the add-on service",
             "example": false
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
         },
         "required": [
-          "isActive"
+          "isActive",
+          "expectedUpdatedAt"
         ]
       },
       "SetCategoryTemplateDto": {
@@ -20006,6 +20356,20 @@
               }
             ]
           },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "expectedUpdatedAt"
+        ]
+      },
+      "ExpectedUpdatedAtDto": {
+        "type": "object",
+        "properties": {
           "expectedUpdatedAt": {
             "type": "string",
             "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
@@ -22755,10 +23119,17 @@
             "type": "boolean",
             "description": "New active status for the brand",
             "example": false
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The `updatedAt` of the record as it was loaded. If the record changed since, the write is refused with 409 STALE_WRITE.",
+            "example": "2026-11-28T10:15:30.123Z",
+            "format": "date-time"
           }
         },
         "required": [
-          "isActive"
+          "isActive",
+          "expectedUpdatedAt"
         ]
       },
       "DeviceBrandEntity": {
@@ -25407,6 +25778,12 @@
             "description": "Version of the shop reply as loaded (sha256; \"no reply yet\" has its own value). Send it as `expectedReplyVersion` to `POST /admin/reviews/:id/reply`; if a colleague answered or corrected the reply since, that save is refused with 409 STALE_WRITE. Moderating the review does not move it",
             "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "Last update timestamp. Send it as `expectedUpdatedAt` to `PATCH /admin/reviews/:id/approve | reject`; if the review changed since, the verdict is refused with 409 STALE_WRITE",
+            "format": "date-time",
+            "example": "2026-11-28T10:15:30.123Z"
           }
         },
         "required": [
@@ -25425,7 +25802,8 @@
           "userEmail",
           "productName",
           "productSku",
-          "replyVersion"
+          "replyVersion",
+          "updatedAt"
         ]
       },
       "AdminReviewPaginationMeta": {
@@ -25855,21 +26233,6 @@
         "required": [
           "data",
           "meta"
-        ]
-      },
-      "DiscountDeletedEnvelope": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "object",
-            "description": "Deactivated discount id",
-            "example": {
-              "id": "550e8400-e29b-41d4-a716-446655440000"
-            }
-          }
-        },
-        "required": [
-          "data"
         ]
       },
       "CreateDiscountDto": {

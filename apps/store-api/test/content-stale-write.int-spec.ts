@@ -169,6 +169,65 @@ describe('content admin edits — a stale save never overwrites a newer one (int
     });
   });
 
+  // ─── PATCH /admin/pages/:id/publish | /unpublish (TASK-2673) ──────────────────
+
+  describe('page publish / unpublish from the list row', () => {
+    const load = async () => iso((await pages.findByIdAdmin(pageId)).updatedAt);
+    const toDraft = () =>
+      prisma.page.update({
+        where: { id: pageId },
+        data: { status: PublishStatus.DRAFT, publishedAt: null, isActive: false },
+      });
+
+    it('refuses B’s publish over A’s unpublish — 409 STALE_WRITE, the page stays a draft', async () => {
+      const version = await load();
+
+      await pages.unpublish(pageId, version);
+      const caught = await pages.publish(pageId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.page.findUniqueOrThrow({ where: { id: pageId } });
+      expect(row.status).toBe(PublishStatus.DRAFT);
+      expect(row.isActive).toBe(false);
+    });
+
+    it('refuses B’s unpublish over A’s publish — 409 STALE_WRITE, the page stays live', async () => {
+      await toDraft();
+      const version = await load();
+
+      await pages.publish(pageId, version);
+      const caught = await pages.unpublish(pageId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.page.findUniqueOrThrow({ where: { id: pageId } });
+      expect(row.status).toBe(PublishStatus.PUBLISHED);
+      expect(row.isActive).toBe(true);
+    });
+
+    it('lets a row action from the current version through and moves the version on', async () => {
+      const version = await load();
+
+      const hidden = await pages.unpublish(pageId, version);
+      expect(hidden.status).toBe(PublishStatus.DRAFT);
+      expect(iso(hidden.updatedAt)).not.toBe(version);
+
+      const shown = await pages.publish(pageId, iso(hidden.updatedAt));
+      expect(shown.status).toBe(PublishStatus.PUBLISHED);
+      const row = await prisma.page.findUniqueOrThrow({ where: { id: pageId } });
+      expect(iso(shown.updatedAt)).toBe(iso(row.updatedAt));
+    });
+
+    it('a page deleted meanwhile is a 404, not a 409', async () => {
+      const version = await load();
+      await prisma.page.delete({ where: { id: pageId } });
+
+      const caught = await pages.publish(pageId, version).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(404);
+    });
+  });
+
   // ─── PUT /admin/banners/:id ───────────────────────────────────────────────────
 
   describe('banner', () => {
@@ -215,6 +274,64 @@ describe('content admin edits — a stale save never overwrites a newer one (int
       expect(iso(saved.updatedAt)).not.toBe(version);
       const row = await prisma.banner.findUniqueOrThrow({ where: { id: bannerId } });
       expect(iso(saved.updatedAt)).toBe(iso(row.updatedAt));
+    });
+  });
+
+  // ─── PATCH /admin/banners/:id/publish | /unpublish (TASK-2673) ────────────────
+
+  describe('banner publish / unpublish from the list row', () => {
+    const load = async () => iso((await banners.findByIdAdmin(bannerId)).updatedAt);
+    const toLive = () =>
+      prisma.banner.update({
+        where: { id: bannerId },
+        data: { status: PublishStatus.PUBLISHED, publishedAt: new Date() },
+      });
+
+    it('refuses B’s unpublish over A’s publish — 409 STALE_WRITE, the banner stays live', async () => {
+      const version = await load();
+
+      await banners.publish(bannerId, version);
+      const caught = await banners.unpublish(bannerId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.banner.findUniqueOrThrow({ where: { id: bannerId } });
+      expect(row.status).toBe(PublishStatus.PUBLISHED);
+    });
+
+    it('refuses B’s publish over A’s unpublish — 409 STALE_WRITE, the banner stays a draft', async () => {
+      await toLive();
+      const version = await load();
+
+      await banners.unpublish(bannerId, version);
+      const caught = await banners.publish(bannerId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      const row = await prisma.banner.findUniqueOrThrow({ where: { id: bannerId } });
+      expect(row.status).toBe(PublishStatus.DRAFT);
+      expect(row.publishedAt).toBeNull();
+    });
+
+    it('lets a row action from the current version through and moves the version on', async () => {
+      const version = await load();
+
+      const shown = await banners.publish(bannerId, version);
+      expect(shown.status).toBe(PublishStatus.PUBLISHED);
+      expect(iso(shown.updatedAt)).not.toBe(version);
+
+      const hidden = await banners.unpublish(bannerId, iso(shown.updatedAt));
+      expect(hidden.status).toBe(PublishStatus.DRAFT);
+      const row = await prisma.banner.findUniqueOrThrow({ where: { id: bannerId } });
+      expect(iso(hidden.updatedAt)).toBe(iso(row.updatedAt));
+    });
+
+    it('a banner deleted meanwhile is a 404, not a 409', async () => {
+      const version = await load();
+      await prisma.banner.delete({ where: { id: bannerId } });
+
+      const caught = await banners.unpublish(bannerId, version).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(404);
     });
   });
 

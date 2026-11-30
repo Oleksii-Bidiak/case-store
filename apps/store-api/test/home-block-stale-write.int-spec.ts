@@ -182,4 +182,81 @@ describe('home block admin edit — a stale save never overwrites a newer one (i
     expect(caught).toBeInstanceOf(HttpException);
     expect((caught as HttpException).getStatus()).toBe(404);
   });
+
+  // ─── PATCH /admin/home-blocks/:id/publish | /unpublish (TASK-2673) ────────────
+
+  describe('publish / unpublish from the list row', () => {
+    const statusOf = async (id: string) =>
+      (await prisma.homeBlock.findUniqueOrThrow({ where: { id } })).status;
+    const toLive = (id: string) =>
+      prisma.homeBlock.update({
+        where: { id },
+        data: { status: PublishStatus.PUBLISHED, publishedAt: new Date('2026-01-01T00:00:00Z') },
+      });
+
+    it('refuses B’s unpublish over A’s publish — 409 STALE_WRITE, the block stays shown', async () => {
+      const version = await load(carouselBlockId);
+
+      await service.publish(carouselBlockId, version);
+      const caught = await service.unpublish(carouselBlockId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      expect(await statusOf(carouselBlockId)).toBe(PublishStatus.PUBLISHED);
+    });
+
+    it('refuses B’s publish over A’s unpublish — 409 STALE_WRITE, the block stays hidden', async () => {
+      await toLive(carouselBlockId);
+      const version = await load(carouselBlockId);
+
+      await service.unpublish(carouselBlockId, version);
+      const caught = await service.publish(carouselBlockId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      expect(await statusOf(carouselBlockId)).toBe(PublishStatus.DRAFT);
+    });
+
+    it('an already shown block with a stale version is a 409 too, not a silent no-op', async () => {
+      await toLive(carouselBlockId);
+      const version = await load(carouselBlockId);
+
+      await service.update(carouselBlockId, { carouselId: carouselB }, version);
+      const caught = await service.publish(carouselBlockId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+    });
+
+    it('an already shown block with the current version is returned as it is — publishedAt kept', async () => {
+      await toLive(carouselBlockId);
+      const version = await load(carouselBlockId);
+
+      const same = await service.publish(carouselBlockId, version);
+
+      expect(iso(same.updatedAt)).toBe(version);
+      const row = await prisma.homeBlock.findUniqueOrThrow({ where: { id: carouselBlockId } });
+      expect(row.publishedAt?.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+    });
+
+    it('lets a row action from the current version through and moves the version on', async () => {
+      const version = await load(carouselBlockId);
+
+      const shown = await service.publish(carouselBlockId, version);
+      expect(shown.status).toBe(PublishStatus.PUBLISHED);
+      expect(iso(shown.updatedAt)).not.toBe(version);
+
+      const hidden = await service.unpublish(carouselBlockId, iso(shown.updatedAt));
+      expect(hidden.status).toBe(PublishStatus.DRAFT);
+      const row = await prisma.homeBlock.findUniqueOrThrow({ where: { id: carouselBlockId } });
+      expect(iso(hidden.updatedAt)).toBe(iso(row.updatedAt));
+    });
+
+    it('a block deleted meanwhile is a 404, not a 409', async () => {
+      const version = await load(carouselBlockId);
+      await prisma.homeBlock.delete({ where: { id: carouselBlockId } });
+
+      const caught = await service.publish(carouselBlockId, version).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(404);
+    });
+  });
 });

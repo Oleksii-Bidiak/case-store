@@ -301,6 +301,36 @@ describe('HomeBlockRepository (TASK-661)', () => {
     });
   });
 
+  // TASK-2673: the list row's publish / unpublish carry the row's version.
+  it('publishes and unpublishes through the guarded write, re-read in the transaction', async () => {
+    const ROW_AT = '2026-01-01T00:00:00.000Z';
+    const now = new Date('2026-07-05T00:00:00.000Z');
+    homeBlock.updateMany.mockResolvedValue({ count: 1 });
+    homeBlock.findUniqueOrThrow.mockResolvedValue(row);
+
+    await repository.publish('block', ROW_AT, now);
+    await repository.unpublish('block', ROW_AT);
+
+    expect(homeBlock.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'block', updatedAt: new Date(ROW_AT) },
+      data: { status: PublishStatus.PUBLISHED, publishedAt: now, scheduledAt: null },
+    });
+    expect(homeBlock.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'block', updatedAt: new Date(ROW_AT) },
+      data: { status: PublishStatus.DRAFT, publishedAt: null, scheduledAt: null },
+    });
+    expect(homeBlock.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stale publish with 409 STALE_WRITE', async () => {
+    homeBlock.updateMany.mockResolvedValue({ count: 0 });
+    homeBlock.findFirst.mockResolvedValue({ updatedAt: new Date() });
+
+    await expect(repository.publish('block', '2026-01-01T00:00:00.000Z')).rejects.toMatchObject({
+      response: { error: 'STALE_WRITE' },
+    });
+  });
+
   it('purges the homepage tags when the scheduler flips rows', () => {
     expect(repository.revalidateTarget).toEqual({
       tags: ['home-blocks', 'carousels'],

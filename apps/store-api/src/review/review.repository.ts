@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Review, ReviewHiddenReason, ReviewReply, ReviewTextStatus } from '@prisma/client';
-import { assertCollectionVersion } from '../common/concurrency';
+import { assertCollectionVersion, guardedUpdate } from '../common/concurrency';
 import { PrismaService } from '../prisma';
 import { REVIEW_REPLY_LOCK_RESOURCE, reviewReplyItems } from './review-reply-version';
 import {
@@ -492,12 +492,13 @@ export class ReviewRepository {
    * Publish a review's TEXT. Touches nothing else: the rating was already counting
    * (or already gated by the author's unconfirmed email), and approving a sentence
    * is not a statement about either.
+   *
+   * `expectedUpdatedAt` (TASK-2673) is the queue row's `updatedAt`: a row a colleague
+   * moderated (or whose author was hidden) since is refused with 409 STALE_WRITE, a
+   * missing one with 404. See {@link setTextStatus}.
    */
-  approve(id: string): Promise<Review> {
-    return this.prisma.review.update({
-      where: { id },
-      data: { textStatus: ReviewTextStatus.APPROVED },
-    });
+  approve(id: string, expectedUpdatedAt: string): Promise<Review> {
+    return this.setTextStatus(id, ReviewTextStatus.APPROVED, expectedUpdatedAt);
   }
 
   /**
@@ -508,11 +509,34 @@ export class ReviewRepository {
    * visible from the admin panel: the author's rating disappeared from the
    * product's average, and the freed `(userId, productId)` slot let the same person
    * post the same text again — so rejecting abuse was also inviting it back.
+   *
+   * Guarded by `expectedUpdatedAt` like {@link approve} (TASK-2673).
    */
-  rejectText(id: string): Promise<Review> {
-    return this.prisma.review.update({
-      where: { id },
-      data: { textStatus: ReviewTextStatus.REJECTED },
+  rejectText(id: string, expectedUpdatedAt: string): Promise<Review> {
+    return this.setTextStatus(id, ReviewTextStatus.REJECTED, expectedUpdatedAt);
+  }
+
+  /**
+   * The one verdict write behind {@link approve} / {@link rejectText}: through
+   * {@link guardedUpdate}, so two moderators giving opposite verdicts from the same
+   * loaded row cannot silently reverse each other — the later one matches 0 rows.
+   *
+   * Nothing else that writes `reviews` moves `updatedAt` without really changing the row:
+   * there are no vote / helpful counters, and the shop's reply is its own table.
+   */
+  private setTextStatus(
+    id: string,
+    textStatus: ReviewTextStatus,
+    expectedUpdatedAt: string,
+  ): Promise<Review> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(
+        tx.review,
+        { id, expectedUpdatedAt },
+        { textStatus },
+        { notFound: () => new NotFoundException('Review not found') },
+      );
+      return tx.review.findUniqueOrThrow({ where: { id } });
     });
   }
 

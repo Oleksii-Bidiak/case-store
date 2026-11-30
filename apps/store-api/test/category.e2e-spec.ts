@@ -1374,10 +1374,13 @@ describe('CategoryController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/admin/categories/cat-e2e-1/deactivate')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(200);
 
       expect(response.body).toHaveProperty('data');
       expect(response.body.data.isActive).toBe(false);
+      // TASK-2673: the list row's version reaches the guarded write.
+      expect(categoryRepositoryMock.deactivate).toHaveBeenCalledWith('cat-e2e-1', LOADED_AT);
     });
 
     it('should return 404 when deactivating non-existent category', async () => {
@@ -1388,6 +1391,7 @@ describe('CategoryController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/categories/nonexistent-id/deactivate')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(404);
     });
   });
@@ -1425,10 +1429,13 @@ describe('CategoryController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .patch('/api/admin/categories/cat-e2e-1/activate')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(200);
 
       expect(response.body).toHaveProperty('data');
       expect(response.body.data.isActive).toBe(true);
+      // TASK-2673: the list row's version reaches the guarded write.
+      expect(categoryRepositoryMock.activate).toHaveBeenCalledWith('cat-e2e-1', LOADED_AT);
     });
 
     it('should return 404 when activating non-existent category', async () => {
@@ -1439,6 +1446,7 @@ describe('CategoryController (e2e)', () => {
       await request(app.getHttpServer())
         .patch('/api/admin/categories/nonexistent-id/activate')
         .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT })
         .expect(404);
     });
   });

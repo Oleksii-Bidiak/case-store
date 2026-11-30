@@ -23,6 +23,7 @@ function item(
     subtreeProductCount: count,
     depth: parentId ? 2 : 1,
     icon,
+    updatedAt: "2026-07-01T00:00:00.000Z",
   };
 }
 

@@ -89,6 +89,7 @@ import {
   type SortableTreeRowRenderProps,
 } from "@/shared/ui";
 import { cn } from "@/shared/lib/utils";
+import { isStaleWriteError, replaceListItem } from "@/shared/lib";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { dict } from "@/shared/config";
 import { AdminPageTableSkeleton } from "./admin-page-table-skeleton";
@@ -301,16 +302,31 @@ function AdminPageGrid() {
       queryKey: getAdminPageControllerFindAllQueryKey(),
     });
 
+  // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it. The
+  // response goes into the cache at once, so a second click before the refetch
+  // lands carries the new version, not the replaced one (a false 409).
   const handleToggle = (page: PageEntity) => {
     const mutation = page.isActive ? unpublish : publish;
     mutation.mutate(
-      { id: page.id },
+      { id: page.id, data: { expectedUpdatedAt: page.updatedAt } },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          replaceListItem(
+            queryClient,
+            getAdminPageControllerFindAllQueryKey(),
+            response.data,
+          );
           void invalidateList();
           toast.success(page.isActive ? d.toastUnpublished : d.toastPublished);
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(d.toastStatusStale);
+            return;
+          }
+          toast.error(d.toastStatusFailed);
+        },
       },
     );
   };

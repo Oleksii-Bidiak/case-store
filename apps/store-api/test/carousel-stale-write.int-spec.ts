@@ -1,7 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
-import { CarouselSource, Prisma } from '@prisma/client';
+import { CarouselSource, Prisma, PublishStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { CarouselRepository } from '../src/carousels/carousels.repository';
 import { CarouselService } from '../src/carousels/carousels.service';
@@ -136,6 +136,60 @@ describe('carousel admin edits — a stale save never overwrites a newer one (in
       expect(iso(saved.updatedAt)).not.toBe(version);
       const row = await prisma.carousel.findUniqueOrThrow({ where: { id: carouselId } });
       expect(iso(saved.updatedAt)).toBe(iso(row.updatedAt));
+    });
+  });
+
+  // ─── PATCH /admin/carousels/:id/publish | /unpublish (TASK-2673) ──────────────
+
+  describe('publish / unpublish from the list row', () => {
+    const statusOf = async () =>
+      (await prisma.carousel.findUniqueOrThrow({ where: { id: carouselId } })).status;
+
+    it('refuses B’s unpublish over A’s publish — 409 STALE_WRITE, the carousel stays live', async () => {
+      const version = await loadForm();
+
+      await carousels.publish(carouselId, version);
+      const caught = await carousels.unpublish(carouselId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      expect(await statusOf()).toBe(PublishStatus.PUBLISHED);
+    });
+
+    it('refuses B’s publish over A’s unpublish — 409 STALE_WRITE, the carousel stays a draft', async () => {
+      await prisma.carousel.update({
+        where: { id: carouselId },
+        data: { status: PublishStatus.PUBLISHED, publishedAt: new Date() },
+      });
+      const version = await loadForm();
+
+      await carousels.unpublish(carouselId, version);
+      const caught = await carousels.publish(carouselId, version).catch((e: unknown) => e);
+
+      expectStale(caught);
+      expect(await statusOf()).toBe(PublishStatus.DRAFT);
+    });
+
+    it('lets a row action from the current version through and moves the version on', async () => {
+      const version = await loadForm();
+
+      const shown = await carousels.publish(carouselId, version);
+      expect(shown.status).toBe(PublishStatus.PUBLISHED);
+      expect(iso(shown.updatedAt)).not.toBe(version);
+
+      const hidden = await carousels.unpublish(carouselId, iso(shown.updatedAt));
+      expect(hidden.status).toBe(PublishStatus.DRAFT);
+      const row = await prisma.carousel.findUniqueOrThrow({ where: { id: carouselId } });
+      expect(iso(hidden.updatedAt)).toBe(iso(row.updatedAt));
+    });
+
+    it('a carousel deleted meanwhile is a 404, not a 409', async () => {
+      const version = await loadForm();
+      await prisma.carousel.delete({ where: { id: carouselId } });
+
+      const caught = await carousels.publish(carouselId, version).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(404);
     });
   });
 

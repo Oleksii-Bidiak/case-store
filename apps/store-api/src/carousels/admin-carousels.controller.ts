@@ -20,6 +20,7 @@ import {
   ApiProperty,
   ApiExtraModels,
 } from '@nestjs/swagger';
+import { ExpectedUpdatedAtDto } from '../common/concurrency';
 import { CarouselService } from './carousels.service';
 import {
   CreateCarouselDto,
@@ -247,10 +248,21 @@ export class AdminCarouselController {
   @ApiOperation({ summary: 'Publish a carousel (admin)' })
   @ApiParam({ name: 'id', description: 'Carousel UUID' })
   @ApiResponse({ status: 200, description: 'Carousel published', type: CarouselResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Carousel not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the carousel’s `updatedAt`: a ' +
+      'colleague edited, published or unpublished it since the list loaded; nothing was ' +
+      'written, reload the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
-  async publish(@Param('id') id: string): Promise<CarouselResponseEnvelope> {
-    const carousel = await this.carouselService.publish(id);
+  async publish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<CarouselResponseEnvelope> {
+    const carousel = await this.carouselService.publish(id, dto.expectedUpdatedAt);
 
     return { data: carousel };
   }
@@ -260,10 +272,21 @@ export class AdminCarouselController {
   @ApiOperation({ summary: 'Unpublish a carousel (admin)' })
   @ApiParam({ name: 'id', description: 'Carousel UUID' })
   @ApiResponse({ status: 200, description: 'Carousel unpublished', type: CarouselResponseEnvelope })
+  @ApiResponse({ status: 400, description: 'Missing or malformed expectedUpdatedAt (TASK-2673)' })
   @ApiResponse({ status: 404, description: 'Carousel not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: STALE_WRITE — expectedUpdatedAt is no longer the carousel’s `updatedAt`: a ' +
+      'colleague edited, published or unpublished it since the list loaded; nothing was ' +
+      'written, reload the list and retry (TASK-2673)',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
-  async unpublish(@Param('id') id: string): Promise<CarouselResponseEnvelope> {
-    const carousel = await this.carouselService.unpublish(id);
+  async unpublish(
+    @Param('id') id: string,
+    @Body() dto: ExpectedUpdatedAtDto,
+  ): Promise<CarouselResponseEnvelope> {
+    const carousel = await this.carouselService.unpublish(id, dto.expectedUpdatedAt);
 
     return { data: carousel };
   }

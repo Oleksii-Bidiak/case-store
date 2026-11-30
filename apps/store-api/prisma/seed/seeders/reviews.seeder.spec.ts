@@ -65,7 +65,6 @@ describe('seedReviews — the seeded reviewers are confirmed accounts (TASK-588)
   const userUpsert = jest.fn();
   const userFindMany = jest.fn();
   const reviewCreateMany = jest.fn();
-  const reviewUpdate = jest.fn();
   const reviewUpdateMany = jest.fn();
   const replyUpsert = jest.fn();
   const staff = { owner: { id: 'owner-id' }, content: { id: 'content-id' } };
@@ -80,9 +79,11 @@ describe('seedReviews — the seeded reviewers are confirmed accounts (TASK-588)
       findUnique: jest.fn(
         ({ where }: { where: { userId_productId: { userId: string; productId: string } } }) => ({
           id: `${where.userId_productId.userId}|${where.userId_productId.productId}`,
+          updatedAt: new Date(0),
         }),
       ),
-      update: reviewUpdate,
+      // The guarded verdict (TASK-2673) re-reads the row it wrote.
+      findUniqueOrThrow: jest.fn().mockResolvedValue({}),
       updateMany: reviewUpdateMany,
     },
     // TASK-2537: the guarded reply reads the current one under an advisory lock first.
@@ -97,7 +98,6 @@ describe('seedReviews — the seeded reviewers are confirmed accounts (TASK-588)
     prisma.product.findMany.mockResolvedValue(products);
     prisma.review.deleteMany.mockResolvedValue({ count: 0 });
     reviewCreateMany.mockResolvedValue({ count: 0 });
-    reviewUpdate.mockResolvedValue({});
     reviewUpdateMany.mockResolvedValue({ count: 3 });
     replyUpsert.mockResolvedValue({});
     userFindMany.mockResolvedValue(
@@ -175,11 +175,14 @@ describe('seedReviews — the seeded reviewers are confirmed accounts (TASK-588)
     expect(pool.filter((row) => row.textStatus === 'PENDING')).toHaveLength(
       PENDING_REVIEW_TARGETS.length + REVIEW_STATES.rejected.length,
     );
-    const rejected = reviewUpdate.mock.calls.map(
-      (call) => call[0] as { data: { textStatus: string } },
-    );
+    // The verdicts are the updateMany calls that carry a text status (the hide's do not).
+    const rejected = reviewUpdateMany.mock.calls
+      .map((call) => call[0] as { where: { updatedAt?: Date }; data: { textStatus?: string } })
+      .filter((call) => call.data.textStatus !== undefined);
     expect(rejected).toHaveLength(REVIEW_STATES.rejected.length);
     expect(rejected.every((call) => call.data.textStatus === 'REJECTED')).toBe(true);
+    // Each from the version it just read (TASK-2673).
+    expect(rejected.every((call) => call.where.updatedAt?.getTime() === 0)).toBe(true);
   });
 });
 
@@ -211,9 +214,10 @@ describe('seedReviews — moderation and abuse states (TASK-2569)', () => {
       findUnique: jest.fn(
         ({ where }: { where: { userId_productId: { userId: string; productId: string } } }) => ({
           id: `${where.userId_productId.userId}|${where.userId_productId.productId}`,
+          updatedAt: new Date(0),
         }),
       ),
-      update: jest.fn().mockResolvedValue({}),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({}),
       updateMany: reviewUpdateMany,
     },
     // TASK-2537: the guarded reply reads the current one under an advisory lock first.
@@ -261,9 +265,10 @@ describe('seedReviews — moderation and abuse states (TASK-2569)', () => {
 
   it('hides one author the way hideAuthorReviews does — stars off, then MODERATOR', () => {
     const hiddenAuthor = `reviewer${REVIEW_STATES.hiddenAuthorIndex + 1}@store.com`;
-    const writes = reviewUpdateMany.mock.calls.map(
-      (call) => call[0] as { where: { userId: string }; data: Record<string, unknown> },
-    );
+    // The guarded rejections (TASK-2673) go through updateMany too — keyed by id, not author.
+    const writes = reviewUpdateMany.mock.calls
+      .map((call) => call[0] as { where: { userId: string }; data: Record<string, unknown> })
+      .filter((w) => !('textStatus' in w.data));
     expect(writes.every((w) => w.where.userId === hiddenAuthor)).toBe(true);
     expect(writes[0].data).toEqual({ ratingVisible: false });
     expect(writes[1].data).toMatchObject({ hiddenReason: 'MODERATOR' });

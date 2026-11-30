@@ -23,6 +23,7 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { resetReorderLock } from "@/shared/lib/reorder-lock";
+import { toast } from "@/shared/ui/toast";
 import { AdminCarouselTable } from "./admin-carousel-table";
 
 /* ─────────────────────────────── fixtures ──────────────────────────────── */
@@ -264,12 +265,13 @@ describe("AdminCarouselTable — rendering", () => {
 });
 
 describe("AdminCarouselTable — row «⋯» (publish toggle, duplicate, delete)", () => {
-  it("publishes a draft from «⋯» and PATCHes the publish endpoint", async () => {
+  // TASK-2673 (forms.md Rule 8d): both directions send the row's version.
+  it("publishes a draft from «⋯» with the row's updatedAt", async () => {
     mockReorder();
-    let published = false;
+    const sent: unknown[] = [];
     server.use(
-      http.patch(`*/api/admin/carousels/${R2}/publish`, () => {
-        published = true;
+      http.patch(`*/api/admin/carousels/${R2}/publish`, async ({ request }) => {
+        sent.push(await request.json());
         return HttpResponse.json({ data: row(R2) });
       }),
     );
@@ -280,17 +282,22 @@ describe("AdminCarouselTable — row «⋯» (publish toggle, duplicate, delete)
       await screen.findByRole("menuitem", { name: dict.carousels.publish }),
     );
 
-    await waitFor(() => expect(published).toBe(true));
+    await waitFor(() =>
+      expect(sent).toEqual([{ expectedUpdatedAt: row(R2).updatedAt }]),
+    );
   });
 
-  it("unpublishes a published carousel from «⋯»", async () => {
+  it("unpublishes a published carousel from «⋯» with the row's updatedAt", async () => {
     mockReorder();
-    let unpublished = false;
+    const sent: unknown[] = [];
     server.use(
-      http.patch(`*/api/admin/carousels/${R1}/unpublish`, () => {
-        unpublished = true;
-        return HttpResponse.json({ data: row(R1) });
-      }),
+      http.patch(
+        `*/api/admin/carousels/${R1}/unpublish`,
+        async ({ request }) => {
+          sent.push(await request.json());
+          return HttpResponse.json({ data: row(R1) });
+        },
+      ),
     );
     await renderGrids();
 
@@ -299,7 +306,99 @@ describe("AdminCarouselTable — row «⋯» (publish toggle, duplicate, delete)
       await screen.findByRole("menuitem", { name: dict.carousels.unpublish }),
     );
 
-    await waitFor(() => expect(unpublished).toBe(true));
+    await waitFor(() =>
+      expect(sent).toEqual([{ expectedUpdatedAt: row(R1).updatedAt }]),
+    );
+  });
+
+  it("a stale unpublish says so and re-reads the list", async () => {
+    mockReorder();
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    server.use(
+      http.patch(`*/api/admin/carousels/${R1}/unpublish`, () =>
+        HttpResponse.json(
+          { statusCode: 409, error: "STALE_WRITE", message: "Changed" },
+          { status: 409 },
+        ),
+      ),
+    );
+    await renderGrids();
+    const before = listCalls;
+
+    await openRowMenu("Хіти тижня");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: dict.carousels.unpublish }),
+    );
+
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(dict.carousels.toastStatusStale),
+    );
+    await waitFor(() => expect(listCalls).toBeGreaterThan(before));
+    expect(error).not.toHaveBeenCalledWith(dict.carousels.toastStatusFailed);
+    error.mockRestore();
+  });
+
+  it("a second toggle before the refetch lands sends the version from the first response", async () => {
+    const V2 = "2026-07-02T00:00:00.000Z";
+    const error = jest.spyOn(toast, "error").mockImplementation(() => "");
+    const success = jest.spyOn(toast, "success").mockImplementation(() => "");
+    // The refetch after the first toggle never lands during the test: only the
+    // cache write from the publish response can carry the new version.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gets = 0;
+    const sent: unknown[] = [];
+    server.use(
+      http.get("*/api/admin/carousels", async () => {
+        gets += 1;
+        if (gets > 1) await gate;
+        return HttpResponse.json(listResponse());
+      }),
+      http.patch(`*/api/admin/carousels/${R2}/publish`, async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({
+          data: {
+            ...row(R2),
+            sortOrder: 2,
+            status: "PUBLISHED",
+            publishedAt: V2,
+            updatedAt: V2,
+          },
+        });
+      }),
+      http.patch(
+        `*/api/admin/carousels/${R2}/unpublish`,
+        async ({ request }) => {
+          sent.push(await request.json());
+          return HttpResponse.json({ data: row(R2) });
+        },
+      ),
+    );
+    await renderGrids();
+
+    await openRowMenu("Редакція обирає");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: dict.carousels.publish }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // The row now reads as published — from the cache write, not a refetch.
+    await openRowMenu("Редакція обирає");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: dict.carousels.unpublish }),
+    );
+    await waitFor(() => expect(sent).toHaveLength(2));
+
+    expect(sent).toEqual([
+      { expectedUpdatedAt: row(R2).updatedAt },
+      { expectedUpdatedAt: V2 },
+    ]);
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+    success.mockRestore();
+    release();
   });
 
   it("«Дублювати» creates a DRAFT copy and gives a MANUAL copy the same list", async () => {

@@ -27,7 +27,7 @@ import {
   type QuickView,
   type RowActionItem,
 } from "@/shared/ui";
-import { countLabel } from "@/shared/lib";
+import { countLabel, isStaleWriteError, replaceListItem } from "@/shared/lib";
 import { dict, STOREFRONT_URL } from "@/shared/config";
 import {
   ALL_VIEW,
@@ -157,14 +157,28 @@ export function BlogPostTable() {
   const handleToggle = (post: BlogPostEntity) => {
     const isPublished = post.status === "PUBLISHED";
     const mutation = isPublished ? unpublish : publish;
+    // TASK-2673 (forms.md Rule 8d): the row's version as the list showed it; the
+    // response goes into every cached page so a second click sends the new one.
     mutation.mutate(
-      { id: post.id },
+      { id: post.id, data: { expectedUpdatedAt: post.updatedAt } },
       {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          replaceListItem(
+            queryClient,
+            getAdminBlogControllerFindAllQueryKey(),
+            response.data,
+          );
           void invalidateList();
           toast.success(isPublished ? d.toastUnpublished : d.toastPublished);
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: (error) => {
+          if (isStaleWriteError(error)) {
+            void invalidateList();
+            toast.error(d.toastStatusStale);
+            return;
+          }
+          toast.error(d.toastStatusFailed);
+        },
       },
     );
   };

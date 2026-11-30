@@ -102,4 +102,55 @@ describe('DiscountService.update — a stale edit never overwrites a newer one (
 
     expect((caught as HttpException).getStatus()).toBe(404);
   });
+
+  // ─── DELETE /admin/discounts/:id (TASK-2673) ────────────────────────────────
+
+  describe('deactivate from the list row', () => {
+    const stored = () => prisma.discount.findUniqueOrThrow({ where: { id: discountId } });
+
+    it('refuses B’s deactivate over A’s edit — 409 STALE_WRITE, A’s edit stays and the code stays on', async () => {
+      const version = await loadedVersion();
+
+      await service.update(discountId, { value: 20, expectedUpdatedAt: version });
+      const caught = await service.deactivate(discountId, version).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(409);
+      expect((caught as HttpException).getResponse()).toMatchObject({ error: 'STALE_WRITE' });
+      const row = await stored();
+      expect(row.value.toString()).toBe('20');
+      expect(row.isActive).toBe(true);
+    });
+
+    it('refuses B’s deactivate over A’s re-activation — the code A switched on stays on', async () => {
+      await prisma.discount.update({ where: { id: discountId }, data: { isActive: false } });
+      const version = await loadedVersion();
+
+      await service.update(discountId, { isActive: true, expectedUpdatedAt: version });
+      const caught = await service.deactivate(discountId, version).catch((e: unknown) => e);
+
+      expect((caught as HttpException).getStatus()).toBe(409);
+      expect((await stored()).isActive).toBe(true);
+    });
+
+    it('lets a deactivate from the current version through and moves the version on', async () => {
+      const version = await loadedVersion();
+
+      const off = await service.deactivate(discountId, version);
+
+      expect(off.isActive).toBe(false);
+      expect(off.updatedAt.toISOString()).not.toBe(version);
+      expect(off.updatedAt.toISOString()).toBe((await stored()).updatedAt.toISOString());
+    });
+
+    it('answers 404 (not 409) for a code that is gone', async () => {
+      const version = await loadedVersion();
+      await prisma.discount.delete({ where: { id: discountId } });
+
+      const caught = await service.deactivate(discountId, version).catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(404);
+    });
+  });
 });

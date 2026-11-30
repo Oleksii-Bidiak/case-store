@@ -379,16 +379,23 @@ export class BannerRepository implements PublishablePort {
    * Leaving the stored value untouched would let the scheduler take the banner
    * straight back down on its next tick — the operator would click «Опублікувати»
    * and watch it fall back to draft a minute later with no explanation.
+   *
+   * `expectedUpdatedAt` (TASK-2673) is the `updatedAt` the list row was loaded with: the
+   * write goes through {@link guardedUpdate}, so a stale row action is refused with 409
+   * STALE_WRITE (404 for a banner gone meanwhile). That also keeps the caller's
+   * `scheduledUntil` honest — it was derived from the row the guard just confirmed.
    */
-  publish(id: string, now: Date = new Date(), scheduledUntil: Date | null = null): Promise<Banner> {
-    return this.prisma.banner.update({
-      where: { id },
-      data: {
-        status: PublishStatus.PUBLISHED,
-        publishedAt: now,
-        scheduledAt: null,
-        scheduledUntil,
-      },
+  publish(
+    id: string,
+    expectedUpdatedAt: string,
+    now: Date = new Date(),
+    scheduledUntil: Date | null = null,
+  ): Promise<Banner> {
+    return this.guardedPublishState(id, expectedUpdatedAt, {
+      status: PublishStatus.PUBLISHED,
+      publishedAt: now,
+      scheduledAt: null,
+      scheduledUntil,
     });
   }
 
@@ -396,17 +403,26 @@ export class BannerRepository implements PublishablePort {
    * Unpublish a banner — returns it to DRAFT: publishedAt, scheduledAt and the
    * window end (TASK-429) all cleared. A pending "take it down at" instant on a
    * draft is meaningless, and keeping it would re-arm the scheduler against a
-   * banner the operator has already taken down by hand.
+   * banner the operator has already taken down by hand. Guarded by
+   * `expectedUpdatedAt` exactly as {@link publish}.
    */
-  unpublish(id: string): Promise<Banner> {
-    return this.prisma.banner.update({
-      where: { id },
-      data: {
-        status: PublishStatus.DRAFT,
-        publishedAt: null,
-        scheduledAt: null,
-        scheduledUntil: null,
-      },
+  unpublish(id: string, expectedUpdatedAt: string): Promise<Banner> {
+    return this.guardedPublishState(id, expectedUpdatedAt, {
+      status: PublishStatus.DRAFT,
+      publishedAt: null,
+      scheduledAt: null,
+      scheduledUntil: null,
+    });
+  }
+
+  private guardedPublishState(
+    id: string,
+    expectedUpdatedAt: string,
+    data: Prisma.BannerUpdateManyMutationInput,
+  ): Promise<Banner> {
+    return this.prisma.$transaction(async (tx) => {
+      await guardedUpdate(tx.banner, { id, expectedUpdatedAt }, data, { notFound: bannerNotFound });
+      return tx.banner.findUniqueOrThrow({ where: { id } });
     });
   }
 

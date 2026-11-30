@@ -4,7 +4,9 @@ import { useRef, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { StatusToggleButton } from "@/shared/ui/status-toggle-button";
 import { dict } from "@/shared/config";
-import { isReorderInFlight } from "@/shared/lib/reorder-lock";
+import { whenReorderSettled } from "@/shared/lib/reorder-lock";
+import { isStaleWriteError } from "@/shared/lib";
+import { toast } from "@/shared/ui/toast";
 import {
   getAdminCategoryControllerFindAllWithProductCountQueryKey,
   getCategoryControllerGetAdminTreeQueryKey,
@@ -16,6 +18,8 @@ import { useStatusToggle } from "@/features/bulk-status";
 export interface UseCategoryStatusToggleOptions {
   categoryId: string;
   isActive: boolean;
+  /** The category's `updatedAt` as the tree shows it (TASK-2673, Rule 8d). */
+  updatedAt: string;
   /** Row name — only needed for the blast-radius confirmation copy. */
   name?: string;
   /**
@@ -56,6 +60,7 @@ export interface CategoryStatusToggleApi {
 export function useCategoryStatusToggle({
   categoryId,
   isActive,
+  updatedAt,
   name = "",
   descendantCount = 0,
   onCancel,
@@ -64,9 +69,26 @@ export function useCategoryStatusToggle({
   const activate = useAdminCategoryControllerActivate();
   const deactivate = useAdminCategoryControllerDeactivate();
 
+  const refetchTree = async (): Promise<void> => {
+    // §3.11: NOTHING invalidates the admin-tree query key today, so a
+    // status toggle would leave the treegrid stale until a hard reload.
+    // Deferred while a reorder PATCH is in flight: refetching mid-move
+    // pulls the PRE-move server tree in under the optimistic override.
+    // TASK-2673: deferred, not skipped — skipping left the row on the
+    // version its own toggle replaced (a false 409 on the next click) and
+    // a stale toast claiming a re-read that never happened.
+    // Keyed by resource (TASK-295): a banner or brand reorder elsewhere in
+    // the app must NOT defer the category tree's invalidation.
+    await whenReorderSettled("categories");
+    await queryClient.invalidateQueries({
+      queryKey: getCategoryControllerGetAdminTreeQueryKey(),
+    });
+  };
+
   return useStatusToggle({
     id: categoryId,
     isActive,
+    expectedUpdatedAt: updatedAt,
     activate,
     deactivate,
     confirmDeactivate:
@@ -86,17 +108,19 @@ export function useCategoryStatusToggle({
       void queryClient.invalidateQueries({
         queryKey: getAdminCategoryControllerFindAllWithProductCountQueryKey(),
       });
-      // §3.11: NOTHING invalidates the admin-tree query key today, so a
-      // status toggle would leave the treegrid stale until a hard reload.
-      // Suppressed while a reorder PATCH is in flight: refetching mid-move
-      // pulls the PRE-move server tree in under the optimistic override.
-      // Keyed by resource (TASK-295): a banner or brand reorder elsewhere in
-      // the app must NOT suppress the category tree's invalidation.
-      if (!isReorderInFlight("categories")) {
-        void queryClient.invalidateQueries({
-          queryKey: getCategoryControllerGetAdminTreeQueryKey(),
-        });
+      // TASK-2673: awaited — the toggle stays disabled until the tree carries
+      // the new `updatedAt`, so a second click cannot send the replaced one.
+      return refetchTree();
+    },
+    // TASK-2673 (forms.md Rule 8d): a colleague changed the category since the
+    // tree loaded → re-read it and say so. Any other failure says so too — it
+    // used to fail silently.
+    onFailed: (_next, error) => {
+      if (isStaleWriteError(error)) {
+        toast.error(dict.categories.toastStatusStale);
+        return refetchTree();
       }
+      toast.error(dict.categories.toastStatusFailed);
     },
   });
 }
@@ -104,6 +128,7 @@ export function useCategoryStatusToggle({
 export interface CategoryStatusToggleProps {
   categoryId: string;
   isActive: boolean;
+  updatedAt: string;
   name?: string;
   descendantCount?: number;
 }
@@ -115,6 +140,7 @@ export interface CategoryStatusToggleProps {
 export function CategoryStatusToggle({
   categoryId,
   isActive,
+  updatedAt,
   name,
   descendantCount,
 }: CategoryStatusToggleProps) {
@@ -123,6 +149,7 @@ export function CategoryStatusToggle({
   const { toggle, isPending, confirmDialog } = useCategoryStatusToggle({
     categoryId,
     isActive,
+    updatedAt,
     name,
     descendantCount,
     onCancel: () => buttonRef.current?.focus(),

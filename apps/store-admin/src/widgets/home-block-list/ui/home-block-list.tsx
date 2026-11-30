@@ -81,7 +81,8 @@ import {
   type SortableListRow,
 } from "@/shared/lib/list-reorder";
 import { applyIntent } from "@/shared/lib/sortable-tree";
-import { apiErrorCode } from "@/shared/lib";
+import { apiErrorCode, isStaleWriteError } from "@/shared/lib";
+import { isReorderInFlight } from "@/shared/lib/reorder-lock";
 import { cn } from "@/shared/lib/utils";
 import {
   Badge,
@@ -178,7 +179,14 @@ function HomeBlockView({ previewAction }: HomeBlockListProps) {
    * than refetching, so a reorder that is saving at the same moment is not fought by
    * a refetch of the pre-move order.
    */
-  const putBlock = (block: HomeBlockEntity) =>
+  const putBlock = async (block: HomeBlockEntity) => {
+    // TASK-2673: a list read already on the wire may have been answered before
+    // this write — landing after it, it would put the replaced version back
+    // and the next click would refuse itself. Not while a move is saving: the
+    // move's own recovery re-read must not be cancelled.
+    if (!isReorderInFlight("home-blocks")) {
+      await queryClient.cancelQueries({ queryKey: listKey });
+    }
     queryClient.setQueryData<AdminHomeBlockListResponse>(listKey, (old) =>
       old
         ? {
@@ -187,16 +195,32 @@ function HomeBlockView({ previewAction }: HomeBlockListProps) {
           }
         : old,
     );
+  };
 
+  /**
+   * TASK-2673 (forms.md Rule 8d): a stale 409 means a colleague changed the block
+   * since the list was read — no draft to keep, so re-read the list and say so.
+   */
+  const onStatusError = (error: unknown) => {
+    if (isStaleWriteError(error)) {
+      void queryClient.invalidateQueries({ queryKey: listKey });
+      toast.error(d.toastStatusStale);
+      return;
+    }
+    toast.error(d.toastStatusFailed);
+  };
+
+  // Both directions send the row's version as the list showed it; `putBlock`
+  // keeps the cache on the server's new version for the next click.
   const showBlock = (block: HomeBlockEntity, quiet = false) =>
     publish.mutate(
-      { id: block.id },
+      { id: block.id, data: { expectedUpdatedAt: block.updatedAt } },
       {
-        onSuccess: (response) => {
-          putBlock(response.data);
+        onSuccess: async (response) => {
+          await putBlock(response.data);
           if (!quiet) toast.success(d.toastShown(homeBlockLabel(block)));
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: onStatusError,
       },
     );
 
@@ -206,16 +230,21 @@ function HomeBlockView({ previewAction }: HomeBlockListProps) {
       return;
     }
     unpublish.mutate(
-      { id: block.id },
+      { id: block.id, data: { expectedUpdatedAt: block.updatedAt } },
       {
-        onSuccess: (response) => {
-          putBlock(response.data);
+        onSuccess: async (response) => {
+          await putBlock(response.data);
           // ДН-4.3: hiding is one click away from a wrong click — offer it back.
+          // TASK-2673: the undo sends the version the hide answered with — not
+          // `block` (the version the hide replaced, always refused) and not the
+          // cache at click time (a re-read may carry a colleague's later change,
+          // which the undo would then silently publish over).
+          const hidden = response.data;
           toast.undo(d.toastHidden(homeBlockLabel(block)), {
-            onUndo: () => showBlock(block, true),
+            onUndo: () => showBlock(hidden, true),
           });
         },
-        onError: () => toast.error(d.toastStatusFailed),
+        onError: onStatusError,
       },
     );
   };
