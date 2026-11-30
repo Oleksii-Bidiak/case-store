@@ -54,7 +54,7 @@ describe('buildOrderShippedEmail', () => {
 
     expect(html).toContain('<strong>20450000000001</strong>');
     expect(html).toContain('href="https://novaposhta.ua/tracking/20450000000001"');
-    expect(text).toContain('Номер накладної: 20450000000001');
+    expect(text).toContain('ТТН: 20450000000001');
     expect(text).toContain('Відстежити: https://novaposhta.ua/tracking/20450000000001');
   });
 
@@ -74,7 +74,7 @@ describe('buildOrderShippedEmail', () => {
     );
 
     expect(html).toContain('<strong>ТТН уточнюється</strong>');
-    expect(text).toContain('Номер накладної: ТТН уточнюється');
+    expect(text).toContain('ТТН: ТТН уточнюється');
     for (const body of [html, text]) {
       expect(body).not.toContain('novaposhta.ua');
       expect(body).not.toContain('Відстежити');
@@ -85,7 +85,7 @@ describe('buildOrderShippedEmail', () => {
     const { html, text } = buildOrderShippedEmail(baseParams({ trackingNumber: null }));
 
     for (const body of [html, text]) {
-      expect(body).not.toContain('Номер накладної');
+      expect(body).not.toContain('ТТН');
       expect(body).not.toContain('novaposhta.ua');
     }
     expect(text).toContain('Переглянути замовлення: https://shop.test/orders/status');
@@ -136,7 +136,7 @@ describe('buildOrderShippedEmail — pickup', () => {
 
   it('carries no waybill and no tracking link, even if one was typed in', () => {
     for (const body of [pickup().html, pickup().text]) {
-      expect(body).not.toContain('Номер накладної');
+      expect(body).not.toContain('ТТН');
       expect(body).not.toContain('novaposhta.ua');
       expect(body).not.toContain('Відстежити');
       expect(body).not.toContain('перевізнику');

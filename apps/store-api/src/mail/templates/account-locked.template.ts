@@ -33,10 +33,10 @@ function renderHtml(payload: AccountLockedMailPayload, options: MailRenderOption
   const url = escapeHtml(payload.supportUrl);
 
   return renderLayout(
-    `    <h1 style="margin:0 0 8px;font-size:22px;">Вхід до облікового запису недоступний</h1>
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Вхід до акаунта недоступний</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Щойно було виконано спробу входу до вашого облікового запису з правильним паролем,
-      але зараз доступ до нього закрито. Тому вхід не відбувся.
+      Хтось щойно ввів правильний пароль від вашого акаунта, але доступ до нього закрито,
+      тому вхід не відбувся.
     </p>
     <p style="margin:0 0 16px;color:#475569;">
       Щоб зʼясувати причину та відновити доступ, звертайтеся до нашої підтримки — ми
@@ -48,7 +48,7 @@ function renderHtml(payload: AccountLockedMailPayload, options: MailRenderOption
       <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>
     </p>
     <p style="margin:16px 0 0;color:#94a3b8;font-size:13px;">
-      Якщо цю спробу входу робили не ви — ваш пароль може бути відомий стороннім особам.
+      Якщо це були не ви — ваш пароль може бути відомий стороннім особам.
       Не використовуйте його на інших сайтах і повідомте підтримку.
     </p>`,
     options,
@@ -57,17 +57,17 @@ function renderHtml(payload: AccountLockedMailPayload, options: MailRenderOption
 
 function renderText(payload: AccountLockedMailPayload): string {
   return [
-    'Вхід до облікового запису недоступний',
+    'Вхід до акаунта недоступний',
     '',
-    'Щойно було виконано спробу входу до вашого облікового запису з правильним',
-    'паролем, але зараз доступ до нього закрито. Тому вхід не відбувся.',
+    'Хтось щойно ввів правильний пароль від вашого акаунта, але доступ до нього',
+    'закрито, тому вхід не відбувся.',
     '',
     'Щоб зʼясувати причину та відновити доступ, звертайтеся до нашої підтримки:',
     '',
     payload.supportUrl,
     '',
-    'Якщо цю спробу входу робили не ви — ваш пароль може бути відомий стороннім',
-    'особам. Не використовуйте його на інших сайтах і повідомте підтримку.',
+    'Якщо це були не ви — ваш пароль може бути відомий стороннім особам.',
+    'Не використовуйте його на інших сайтах і повідомте підтримку.',
   ].join('\n');
 }
 
@@ -80,7 +80,7 @@ export function buildAccountLockedEmail(
   options: MailRenderOptions = {},
 ): MailTemplate {
   return {
-    subject: 'Вхід до облікового запису недоступний',
+    subject: 'Вхід до акаунта недоступний',
     html: renderHtml(payload, options),
     text: renderTextLayout(renderText(payload), options),
   };
