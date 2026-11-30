@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/shared/ui/toast";
 import { useConfirmDialog } from "@/shared/ui";
 import { dict } from "@/shared/config";
-import { isStaleWriteError } from "@/shared/lib";
+import { isStaleWriteError, replaceListItem } from "@/shared/lib";
 import {
   getAdminGetDiscountQueryKey,
   getAdminListDiscountsQueryKey,
@@ -62,6 +62,16 @@ export function useDiscountStatus(): DiscountStatusApi {
     [queryClient],
   );
 
+  // TASK-2673 (forms.md Rule 8d): both writes answer the full discount. Putting it
+  // into the list cache at once means «вимкнути → увімкнути» on the same row,
+  // before the refetch lands, sends the NEW `updatedAt` — not a false 409.
+  const writeRow = useCallback(
+    (row: DiscountEntity) => {
+      replaceListItem(queryClient, getAdminListDiscountsQueryKey(), row);
+    },
+    [queryClient],
+  );
+
   const requestDeactivate = useCallback(
     (discount: DiscountEntity) => {
       void (async () => {
@@ -72,18 +82,31 @@ export function useDiscountStatus(): DiscountStatusApi {
         });
         if (!confirmed) return;
         deactivate.mutate(
-          { id: discount.id },
+          // TASK-2673: the row's version as the list showed it.
           {
-            onSuccess: () => {
+            id: discount.id,
+            params: { expectedUpdatedAt: discount.updatedAt },
+          },
+          {
+            onSuccess: (response) => {
+              writeRow(response.data);
               invalidate(discount.id);
               toast.success(d.toastDeactivated);
             },
-            onError: () => toast.error(d.toastDeactivateFailed),
+            // The stale text names no direction, so it serves both toggles.
+            onError: (error) => {
+              if (isStaleWriteError(error)) {
+                invalidate(discount.id);
+                toast.error(d.toastActivateStale);
+                return;
+              }
+              toast.error(d.toastDeactivateFailed);
+            },
           },
         );
       })();
     },
-    [confirm, deactivate, invalidate],
+    [confirm, deactivate, invalidate, writeRow],
   );
 
   const activate = useCallback(
@@ -94,7 +117,8 @@ export function useDiscountStatus(): DiscountStatusApi {
           data: { isActive: true, expectedUpdatedAt: discount.updatedAt },
         },
         {
-          onSuccess: () => {
+          onSuccess: (response) => {
+            writeRow(response.data);
             invalidate(discount.id);
             toast.success(d.toastActivated);
           },
@@ -111,7 +135,7 @@ export function useDiscountStatus(): DiscountStatusApi {
         },
       );
     },
-    [invalidate, update],
+    [invalidate, update, writeRow],
   );
 
   return { requestDeactivate, activate, isPending, confirmDialog };

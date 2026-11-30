@@ -32,7 +32,7 @@ import {
 } from "@/features/review-author-moderation";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { OPERATIONAL_LIST_QUERY } from "@/shared/lib/query-freshness";
-import { countLabel, formatDate } from "@/shared/lib";
+import { countLabel, formatDate, isStaleWriteError } from "@/shared/lib";
 import { cn } from "@/shared/lib/utils";
 import {
   Badge,
@@ -208,11 +208,14 @@ function ProductLink({ review }: { review: AdminReviewEntity }) {
 }
 
 interface ApproveContext {
-  onApprove: (id: string) => void;
+  onApprove: (review: AdminReviewEntity) => void;
   /** The row whose approve is in flight — its button spins. */
   approvingId: string | null;
-  /** The row with any single-row write in flight — its button is disabled. */
-  busyId: string | null;
+  /**
+   * A row with a single-row write in flight, or whose list refetch after one has
+   * not landed yet (TASK-2673) — its actions are disabled.
+   */
+  isBusy: (id: string) => boolean;
 }
 
 function ApproveButton({
@@ -228,8 +231,8 @@ function ApproveButton({
       type="button"
       variant="outline"
       size="sm"
-      disabled={ctx.busyId === review.id}
-      onClick={() => ctx.onApprove(review.id)}
+      disabled={ctx.isBusy(review.id)}
+      onClick={() => ctx.onApprove(review)}
     >
       {ctx.approvingId === review.id ? (
         <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -500,40 +503,67 @@ function AdminReviewTableView() {
   const totalPages = data?.meta?.totalPages ?? 1;
   const selectable = url.status === AdminReviewControllerListStatus.pending;
 
+  const refreshList = () =>
+    Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: getAdminReviewControllerListQueryKey(),
+      }),
+      // TASK-248: approving/rejecting changes the pending-reviews counter, so
+      // refresh the needs-action widget + sidebar badge too.
+      queryClient.invalidateQueries({
+        queryKey: getAdminDashboardControllerGetNeedsActionQueryKey(),
+      }),
+    ]);
   const invalidateList = () => {
-    void queryClient.invalidateQueries({
-      queryKey: getAdminReviewControllerListQueryKey(),
-    });
-    // TASK-248: approving/rejecting changes the pending-reviews counter, so
-    // refresh the needs-action widget + sidebar badge too.
-    void queryClient.invalidateQueries({
-      queryKey: getAdminDashboardControllerGetNeedsActionQueryKey(),
-    });
+    void refreshList();
   };
 
-  const handleApprove = (id: string) => {
+  // TASK-2673 (forms.md Rule 8d): a verdict sends the row's `updatedAt`, but its
+  // response is the public review — no version to write into the cache. So the
+  // row stays disabled until the list refetch lands; a second click before that
+  // would send the version the server has just replaced (a false 409).
+  const [settlingIds, setSettlingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const settleRow = async (id: string) => {
+    setSettlingIds((prev) => new Set(prev).add(id));
+    try {
+      await refreshList();
+    } finally {
+      setSettlingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  const verdictCallbacks = (id: string, success: string) => ({
+    onSuccess: () => {
+      void settleRow(id);
+      toast.success(success);
+    },
+    onError: (error: unknown) => {
+      if (isStaleWriteError(error)) {
+        void settleRow(id);
+        toast.error(d.toastStatusStale);
+        return;
+      }
+      toast.error(d.actionError);
+    },
+  });
+
+  const handleApprove = (review: AdminReviewEntity) => {
     approve.mutate(
-      { id },
-      {
-        onSuccess: () => {
-          invalidateList();
-          toast.success(d.approveSuccess);
-        },
-        onError: () => toast.error(d.actionError),
-      },
+      { id: review.id, data: { expectedUpdatedAt: review.updatedAt } },
+      verdictCallbacks(review.id, d.approveSuccess),
     );
   };
 
-  const handleReject = (id: string) => {
+  const handleReject = (review: AdminReviewEntity) => {
     reject.mutate(
-      { id },
-      {
-        onSuccess: () => {
-          invalidateList();
-          toast.success(d.rejectSuccess);
-        },
-        onError: () => toast.error(d.actionError),
-      },
+      { id: review.id, data: { expectedUpdatedAt: review.updatedAt } },
+      verdictCallbacks(review.id, d.rejectSuccess),
     );
   };
 
@@ -544,7 +574,8 @@ function AdminReviewTableView() {
   const ctx: ApproveContext = {
     onApprove: handleApprove,
     approvingId,
-    busyId: approvingId ?? rejectingId,
+    isBusy: (id) =>
+      id === approvingId || id === rejectingId || settlingIds.has(id),
   };
   const columns = buildReviewColumns(ctx);
 
@@ -600,12 +631,12 @@ function AdminReviewTableView() {
   const authorReview = authorTarget;
 
   const rowActions = (review: AdminReviewEntity): RowActionItem[] => {
-    const busy = ctx.busyId === review.id;
+    const busy = ctx.isBusy(review.id);
     const items: RowActionItem[] = [];
     if (canReject(review)) {
       items.push({
         label: d.reject,
-        onSelect: () => handleReject(review.id),
+        onSelect: () => handleReject(review),
         disabled: busy,
       });
     }

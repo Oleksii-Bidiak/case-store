@@ -8,7 +8,7 @@ describe("review queue columns — default widths (wave 198, В1 at 1440)", () =
     const visible = buildReviewColumns({
       onApprove: () => {},
       approvingId: null,
-      busyId: null,
+      isBusy: () => false,
     }).filter((column) => column.defaultVisible !== false);
     const total = visible.reduce(
       (sum, column) => sum + (column.defaultWidth ?? 0),
@@ -28,7 +28,7 @@ describe("review queue columns — default widths (wave 198, В1 at 1440)", () =
     const approve = buildReviewColumns({
       onApprove: () => {},
       approvingId: null,
-      busyId: null,
+      isBusy: () => false,
     }).find((column) => column.id === "approve");
 
     expect(approve?.locked).toBe(true);
