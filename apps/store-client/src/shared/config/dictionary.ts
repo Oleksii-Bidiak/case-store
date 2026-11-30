@@ -1183,7 +1183,7 @@ export const dict = {
     saleBadge: "Розпродаж",
     newBadge: "Новинка",
     ratingAria: (average: number, count: number) =>
-      `Рейтинг ${average.toFixed(1)} з 5 на основі ${count} відгуків`,
+      `Рейтинг ${average.toFixed(1)} з 5 на основі ${count} ${pluralUk(count, "відгук", "відгуки", "відгуків")}`,
     chooseVariant: "Оберіть варіант",
     outOfStock: "Немає в наявності",
     sku: "Артикул:",
@@ -2230,7 +2230,7 @@ export const dict = {
       // moment TASK-412 gave visitors a manual switch, so the note no longer
       // describes the behaviour: it introduces the control right below it.
       appearanceNote:
-        "Оберіть тему інтерфейсу. «Системна» слідує за налаштуваннями пристрою, а ваш вибір зберігається в цьому браузері.",
+        "Оберіть тему інтерфейсу. «Системна» відповідає налаштуванням пристрою, а ваш вибір зберігається в цьому браузері.",
       notificationsHeading: "Сповіщення",
       notifs: [
         {
@@ -2259,7 +2259,7 @@ export const dict = {
         "Історія переглядів показується на головній сторінці в блоці «Ви переглядали».",
       historyCta: "На головну",
       compareBody:
-        "Порівняння товарів готується. Слідкуйте за оновленнями магазину.",
+        "Порівняння товарів готується. Стежте за оновленнями магазину.",
       compareCta: "До каталогу",
     },
   },
@@ -2268,7 +2268,7 @@ export const dict = {
     trigger: "Скасувати замовлення",
     dialogTitle: "Скасувати замовлення?",
     dialogDescription:
-      "Це дію неможливо скасувати. Замовлення буде закрито, а резервування товарів — знято.",
+      "Цю дію не можна скасувати. Замовлення закриється, а резерв товарів знімемо.",
     confirm: "Так, скасувати",
     confirming: "Скасовуємо…",
     cancel: "Ні, залишити",
@@ -2443,7 +2443,7 @@ export const dict = {
       submitting: "Входимо…",
       noAccount: "Немає акаунту?",
       registerLink: "Реєстрація",
-      errorInvalid: "Невірний email або пароль.",
+      errorInvalid: "Неправильний email або пароль.",
       // IP throttle on POST /auth/login is 5 per 60 s. Deliberately says only
       // "за хвилину": the separate 15-minute per-account lockout must stay
       // invisible, or the form becomes an account-enumeration oracle (TASK-402).
@@ -2835,8 +2835,6 @@ export const dict = {
     /** Page heading and breadcrumb leaf — «Обране» everywhere (owner 7.11,
      *  TASK-875), the same word as the header caption and the footer link. */
     heading: "Обране",
-    /** Count line under the heading. */
-    count: (n: number) => `${n} ${n === 1 ? "товар" : "товарів"} збережено`,
     /** Empty-state heading + body + CTA (Д3-2: the CTA leads to the active
      *  device's hub when one is saved — `emptyDeviceCta` — else here). */
     emptyHeading: "В обраному поки порожньо",
@@ -2857,8 +2855,6 @@ export const dict = {
     // TASK-167-P — wishlist redesign (Wishlist.dc.html): a client-side toolbar
     // (view / sort / add-all) + sidebar filters over the fetched saved items.
     breadcrumbHome: "Головна",
-    countInList: (n: number) =>
-      `${n} ${n === 1 ? "товар" : "товарів"} у списку`,
     sortAria: "Сортувати обране",
     // Menu labels (Д3-2 Wishlist §5); the trigger shows `sortValue` after
     // its «Спочатку:» prefix.
