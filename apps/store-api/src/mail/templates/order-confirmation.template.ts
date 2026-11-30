@@ -442,7 +442,7 @@ function renderHtml(params: OrderConfirmationParams, options: MailRenderOptions)
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">Дякуємо за ваше замовлення${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Ваше замовлення <strong>#${orderNumber(order.id)}</strong> отримано та обробляється.
+      Ваше замовлення <strong>#${orderNumber(order.id)}</strong> прийнято та обробляється.
     </p>
     <table style="width:100%;border-collapse:collapse;margin-top:16px;">
       <thead>
@@ -517,7 +517,7 @@ function renderText(params: OrderConfirmationParams, options: MailRenderOptions)
 
   const sections = [
     `Дякуємо за ваше замовлення${greetingName}!`,
-    `Ваше замовлення #${orderNumber(order.id)} отримано та обробляється.`,
+    `Ваше замовлення #${orderNumber(order.id)} прийнято та обробляється.`,
     '',
     'Товари:',
     renderItemsText(order.items),
@@ -564,7 +564,7 @@ export function buildOrderConfirmationEmail(
   options: MailRenderOptions = {},
 ): MailTemplate {
   return {
-    subject: `Замовлення #${orderNumber(params.order.id)} підтверджено`,
+    subject: `Замовлення #${orderNumber(params.order.id)} прийнято`,
     html: renderHtml(params, options),
     text: renderTextLayout(renderText(params, options), options),
   };
