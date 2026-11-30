@@ -143,7 +143,7 @@ test.describe("delivery after checkout (TASK-647)", () => {
       block.getByRole("link", { name: /Як дістатися/ }),
     ).toHaveAttribute("href", "https://maps.example/khreshchatyk");
     await expect(block).toContainText(
-      "Зателефонуємо, коли замовлення буде готове до видачі.",
+      "Повідомимо, коли замовлення буде готове до видачі.",
     );
     // No separate billing block: the API stores none (TASK-1022).
     await expect(page.getByText("Адреса оплати")).toHaveCount(0);
