@@ -36,9 +36,9 @@ export const catalogMenuDict = {
     allFor: (name: string) => `Усе для ${name}`,
     /** Accessible name of the column's compatible-categories list. */
     categoriesAria: (name: string) => `Категорії для ${name}`,
-    pickKicker: "Для якого пристрою?",
+    pickKicker: "Підібрати під ваш пристрій",
     pickText:
-      "Оберіть модель — і меню та каталог покажуть лише те, що до неї підходить.",
+      "Оберіть модель — і в меню та каталозі лишиться тільки те, що підійде.",
     popularAria: "Популярні моделі",
     allModels: "Усі моделі",
   },
@@ -47,7 +47,7 @@ export const catalogMenuDict = {
   drill: {
     allFor: (name: string) => `Усе для ${name}`,
     /** Under the device row: the other saved devices and «add», one button. */
-    otherDevices: (n: number) => `Інші пристрої (${n}) і додати`,
+    otherDevices: (n: number) => `Мої пристрої (${n})`,
     addAnother: "Додати ще пристрій",
     /** Back button: its visible text is the parent's name («Каталог» at level 2). */
     backAria: (label: string) => `Назад: ${label}`,

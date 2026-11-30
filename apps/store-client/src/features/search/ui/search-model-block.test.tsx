@@ -146,7 +146,7 @@ describe("SearchAutocomplete — the model block (TASK-2069)", () => {
     );
   });
 
-  it("offers «Показувати для нього» for a saved model that is not active", async () => {
+  it("offers «Підбирати під нього» for a saved model that is not active", async () => {
     saveDevices(["iphone-15", "iphone-15-pro"]);
     const { user } = await typeQuery("iphone 15 pro");
 

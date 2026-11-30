@@ -15,20 +15,20 @@ export const devicePickerDict = {
   // ── TASK-2070: the picker dialog / bottom sheet ──
   dialog: {
     close: "Закрити",
-    titleEmpty: "Для якого пристрою шукаєте?",
+    titleEmpty: "Оберіть свій пристрій",
     titleSaved: (n: number) => `Ваші пристрої · ${n}`,
     ledeEmpty:
-      "Покажемо, що до нього підходить, — у каталозі, на сторінках товарів і в пошуку.",
+      "Залишимо лише аксесуари, що до нього підходять, — у каталозі, на сторінках товарів і в пошуку.",
     ledeSaved:
-      "Активний пристрій визначає, що підходить, у каталозі й на сторінках товарів. Перемикайтеся в один дотик.",
+      "Показуємо аксесуари для обраного пристрою. Перемкнути на інший — один дотик.",
 
     savedGroupAria: "Ваші пристрої",
-    activeNow: "Зараз",
+    activeNow: "Обрано",
     forget: (name: string) => `Забути ${name}`,
     showAll: (n: number) => `Показати всі (${n})`,
     collapse: "Згорнути",
     manage: "Керувати пристроями",
-    addAnother: "Додати ще один",
+    addAnother: "Додати інший пристрій",
 
     searchPlaceholder: "Модель, наприклад iPhone 15 Pro",
     searchAria: "Пошук моделі",
@@ -36,13 +36,13 @@ export const devicePickerDict = {
     corrected: (query: string, name: string) =>
       `Розуміємо й «${query}» — це ${name}`,
     resultsAria: "Знайдені моделі",
-    savedBadge: "Ваш",
+    savedBadge: "Збережено",
     emptyTitle: "Такої моделі поки немає в каталозі",
     emptyBodyBefore: "Перевірте назву або ",
     emptyBodyLink: "напишіть нам",
     emptyBodyAfter: " — підкажемо, що до неї підійде.",
 
-    familiesAria: "Сім’ї пристроїв",
+    familiesAria: "Лінійки пристроїв",
     popular: "Популярні",
     families: {
       iphone: "iPhone",
@@ -81,14 +81,14 @@ export const devicePickerDict = {
   bar: {
     groupAria: "Мої пристрої",
     myDevices: "Мої пристрої",
-    yours: "Ваш:",
+    yours: "Для:",
     more: (n: number) => `ще ${n}`,
     moreAria: (n: number) => `Усі мої пристрої: ще ${n}`,
     add: "Додати пристрій",
     pick: "Оберіть свій пристрій",
-    pickHint: "— покажемо, що підходить",
+    pickHint: "— покажемо лише сумісні аксесуари",
     activeAria: (name: string, label?: string) =>
-      `Активний пристрій: ${name}${label ? ` (${label})` : ""}. Змінити або додати`,
+      `Каталог підібрано для ${name}${label ? ` (${label})` : ""}. Змінити або додати пристрій`,
     forgetAria: (name: string) => `Забути пристрій ${name}`,
     showForAria: (name: string, label?: string) =>
       `Показувати для ${name}${label ? ` (${label})` : ""}`,
@@ -110,12 +110,12 @@ export const devicePickerDict = {
   hero: {
     // State A — no saved device.
     sectionAria: "Підібрати аксесуари",
-    title: "Для якого пристрою шукаєте?",
-    lede: "Оберіть модель — і каталог покаже лише те, що до неї підходить. Можна зберегти кілька — свої й рідних.",
+    title: "Аксесуари, що точно підійдуть до вашого пристрою",
+    lede: "Оберіть модель телефона, планшета чи годинника — і весь каталог покаже лише сумісне.",
     searchAria: "Знайти модель пристрою",
     searchPlaceholder: "Модель, наприклад iPhone 15 Pro",
     searchSubmit: "Знайти",
-    hint: "Розуміємо й «айфон 15 про», «галаксі с24»",
+    hint: "Пишіть як зручно: «айфон 15 про», «галаксі с24»",
     suggestionsAria: "Моделі за запитом",
     noMatch: "Такої моделі поки немає в каталозі.",
     noMatchAction: "Переглянути всі моделі",
@@ -133,7 +133,7 @@ export const devicePickerDict = {
     kicker: "Для вашого пристрою",
     kickerLabel: (label: string) => `Для пристрою · ${label}`,
     fits: (count: string) =>
-      `${count} підходить — чохли, скло, зарядки й решта`,
+      `Для нього є ${count}: чохли, скло, зарядки й решта`,
     noneFit:
       "Саме для цієї моделі товарів поки немає — загляньте в каталог або оберіть інший пристрій.",
     cta: (name: string) => `Усе для ${name}`,
@@ -142,6 +142,6 @@ export const devicePickerDict = {
     alsoYours: "Також у вас:",
     showFor: (name: string, label?: string) =>
       `Показувати для ${name}${label ? ` (${label})` : ""}`,
-    otherDevice: "Інший пристрій",
+    otherDevice: "Додати пристрій",
   },
 } as const;

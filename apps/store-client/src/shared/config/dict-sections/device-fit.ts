@@ -26,7 +26,7 @@ export const deviceFitDict = {
   // ── PDP model chips (Product mockup §6.6) ──
   modelChips: {
     // The tag on a chip of one of the shopper's saved devices without a label.
-    mine: "ваш",
+    mine: "збережено",
   },
 
   // ── PDP «Сумісність» tab (Product mockup §6.8) ──

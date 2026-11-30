@@ -219,7 +219,7 @@ export const dict = {
     // «Мої пристрої» row (TASK-2078): the active device → its hub, none → the picker.
     device: {
       aria: "Мої пристрої",
-      activeLead: "Ваш активний пристрій:",
+      activeLead: "Ваш обраний пристрій:",
       more: (count: number) => ` · ще ${count} у списку`,
       hubCta: (device: string) => `Усе для ${device}`,
       myDevices: "Мої пристрої",
@@ -324,7 +324,7 @@ export const dict = {
           title: "Чохли, скло й зарядки для iPhone",
           subtitle:
             "Оберіть модель — покажемо лише те, що їй справді підходить.",
-          cta: "Підібрати для iPhone",
+          cta: "Дивитись для iPhone",
           href: "/search?q=iPhone",
           tone: "iphone" as const,
           icon: "smartphone" as const,
@@ -345,7 +345,7 @@ export const dict = {
           eyebrow: "Для Galaxy",
           title: "Аксесуари для Samsung Galaxy",
           subtitle: "Чохли, захисне скло й зарядки — підбір за вашою моделлю.",
-          cta: "Підібрати для Galaxy",
+          cta: "Дивитись для Galaxy",
           href: "/search?q=Galaxy",
           tone: "galaxy" as const,
           icon: "smartphone" as const,
@@ -1118,12 +1118,12 @@ export const dict = {
     // TASK-2077 — «З урахуванням моїх пристроїв», the rail's first block. The
     // state is the `?device=` slugs themselves, so a link opens the same way.
     myDevices: {
-      title: "З урахуванням моїх пристроїв",
+      title: "Лише те, що підходить до мого пристрою",
       subtitleNoDevice:
         "Оберіть пристрій — і покажемо лише те, що до нього підходить",
-      subtitleOff: "Вимкнено",
-      subtitleActive: "Лише сумісне з активним пристроєм",
-      subtitleAll: "Сумісне хоча б з одним з ваших пристроїв",
+      subtitleOff: "Показуємо весь каталог",
+      subtitleActive: "Показуємо тільки підходяще до обраного",
+      subtitleAll: "Підходить хоча б до одного з ваших пристроїв",
       pickDevice: "Обрати пристрій",
       radiogroupAria: "Для якого пристрою",
       moreDevices: (n: number) => `Ще ${n} — обрати інший`,
@@ -1187,7 +1187,7 @@ export const dict = {
       "На жаль, не вдалося завантажити цей товар. Можливо, він більше недоступний.",
     backToProducts: "Повернутися до каталогу",
     inStockLabel: "В наявності",
-    lowStock: "Закінчується",
+    lowStock: "Залишилось мало",
     tabDescription: "Опис",
     tabSpecs: "Характеристики",
     tabReviews: "Відгуки",
@@ -1423,7 +1423,7 @@ export const dict = {
     checkoutBlocked:
       "Приберіть недоступні товари з кошика, щоб оформити замовлення.",
     addExtra: "Додати ще товари",
-    summaryHeading: "Разом",
+    summaryHeading: "Ваше замовлення",
     itemsLine: "Товари",
     deliveryLine: "Доставка",
     addonServicesLine: "Додаткові послуги",

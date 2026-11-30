@@ -248,12 +248,12 @@ describe("ProductSiblingNavigator", () => {
       );
     });
 
-    it("tags a saved device's chip with «ваш», or with its label", () => {
+    it("tags a saved device's chip with «збережено», or with its label", () => {
       addDevice(iphone13);
       const { unmount } = renderModelGroup();
       expect(
-        screen.getByRole("link", { name: "iPhone 13 · ваш" }),
-      ).toHaveTextContent("13ваш");
+        screen.getByRole("link", { name: "iPhone 13 · збережено" }),
+      ).toHaveTextContent("13збережено");
       unmount();
       setLabel("m-13", "Мама");
       renderModelGroup();

@@ -13,14 +13,14 @@ const t = dict.devicePicker.bar;
 
 interface DeviceChipProps {
   device: MyDevice;
-  /** How many devices are saved — «Ваш:» for one, «ще N» for more. */
+  /** How many devices are saved — «ще N» when there is more than one. */
   savedCount: number;
   onChange: () => void;
   onForget: () => void;
 }
 
 /**
- * «Ваш: iPhone 15 Pro ⌄ | ✕» — the active device in its family tone (TASK-2074,
+ * «Для: iPhone 15 Pro ⌄ | ✕» — the active device in its family tone (TASK-2074,
  * header part of TASK-1953). Two click targets in one pill: the name opens the
  * picker (change / add), the ✕ forgets the device and the next one becomes
  * active. Below 1024 it stretches across the row and carries «ще N»; from 1024
@@ -58,11 +58,9 @@ export function DeviceChip({
           aria-hidden="true"
           className={cn("size-2.5 shrink-0 rounded-full", tone.strong)}
         />
-        {savedCount === 1 && (
-          <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-            {t.yours}
-          </span>
-        )}
+        <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+          {t.yours}
+        </span>
         <span className="min-w-0 truncate font-bold">{device.name}</span>
         {device.label && (
           <span className="hidden shrink-0 text-xs text-muted-foreground lg:inline">
