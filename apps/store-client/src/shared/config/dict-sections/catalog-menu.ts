@@ -33,7 +33,7 @@ export const catalogMenuDict = {
   // ── «Ваш пристрій» column (xl+) ──
   device: {
     kicker: "Ваш пристрій",
-    allFor: (name: string) => `Все для ${name}`,
+    allFor: (name: string) => `Усе для ${name}`,
     /** Accessible name of the column's compatible-categories list. */
     categoriesAria: (name: string) => `Категорії для ${name}`,
     pickKicker: "Для якого пристрою?",
@@ -45,7 +45,7 @@ export const catalogMenuDict = {
 
   // ── Step-by-step catalog in the menu sheet (CatalogDrill mockup) ──
   drill: {
-    allFor: (name: string) => `Все для ${name}`,
+    allFor: (name: string) => `Усе для ${name}`,
     /** Under the device row: the other saved devices and «add», one button. */
     otherDevices: (n: number) => `Інші пристрої (${n}) і додати`,
     addAnother: "Додати ще пристрій",

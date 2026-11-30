@@ -94,7 +94,7 @@ describe("deliveryMethodTitle", () => {
     expect(deliveryMethodTitle("COURIER", null)).toBe(
       dict.checkout.delivery.titles.COURIER,
     );
-    expect(deliveryMethodTitle("PICKUP")).toBe("Самовивіз з магазину");
+    expect(deliveryMethodTitle("PICKUP")).toBe("Самовивіз із магазину");
   });
 });
 

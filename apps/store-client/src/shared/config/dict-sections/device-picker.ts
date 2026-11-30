@@ -136,7 +136,7 @@ export const devicePickerDict = {
       `${count} підходить — чохли, скло, зарядки й решта`,
     noneFit:
       "Саме для цієї моделі товарів поки немає — загляньте в каталог або оберіть інший пристрій.",
-    cta: (name: string) => `Все для ${name}`,
+    cta: (name: string) => `Усе для ${name}`,
     catalogCta: "Перейти в каталог",
     categoriesAria: (name: string) => `Категорії для ${name}`,
     alsoYours: "Також у вас:",

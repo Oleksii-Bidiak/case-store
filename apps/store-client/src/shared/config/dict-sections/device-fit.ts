@@ -44,7 +44,7 @@ export const deviceFitDict = {
     kickerNone: "Часто беруть разом",
     titleMine: (device: string) => `Ще для ${device}`,
     titleNone: "До цього товару беруть",
-    allFor: (device: string) => `Все для ${device}`,
+    allFor: (device: string) => `Усе для ${device}`,
     seeAll: "Дивитись усі",
     // Rail 2 — the product's own category («Інші чохли» in the mockup; the
     // category name is a plural noun, so it is quoted rather than inflected).
@@ -76,7 +76,7 @@ export const deviceFitDict = {
     noFitTitle: (device: string) => `Не підходить до ${device}`,
     noFitSub: (models: string, device: string) =>
       `Цей товар сумісний лише з: ${models}. Подивіться, що є саме для ${device}.`,
-    allForDevice: (device: string) => `Все для ${device}`,
+    allForDevice: (device: string) => `Усе для ${device}`,
 
     // Not this variant, but the group has one for the active device.
     variantTitle: (model: string, device: string) =>

@@ -22,7 +22,7 @@ export const searchDeviceDict = {
     kicker: "Модель",
     kickerCorrected: "Схоже, ви шукаєте модель",
     allFor: (name: string, n: number) =>
-      `Все для ${name} · ${n} ${pluralUk(n, "товар", "товари", "товарів")}`,
+      `Усе для ${name} · ${n} ${pluralUk(n, "товар", "товари", "товарів")}`,
     alsoLabel: "Також:",
   },
 

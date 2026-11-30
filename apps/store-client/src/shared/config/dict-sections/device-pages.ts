@@ -25,7 +25,7 @@ export const devicePagesDict = {
   hub: {
     crumbHome: "Головна",
     crumbDevices: "Пристрої",
-    heading: (model: string) => `Все для ${model}`,
+    heading: (model: string) => `Усе для ${model}`,
 
     // Kicker over the H1 — the device's place in «Мої пристрої».
     kickerActiveLabelled: (label: string) => `Ваш активний · ${label}`,
@@ -71,7 +71,7 @@ export const devicePagesDict = {
     relatedNote:
       "Чохли й скло в межах серії не взаємозамінні — у кожної моделі свій перелік.",
     relatedPillAria: (model: string, count: number) =>
-      `Все для ${model}: ${productCount(count)}`,
+      `Усе для ${model}: ${productCount(count)}`,
 
     // <title> / description (overridden field by field by the model's admin
     // metaTitle / metaDescription, TASK-490).
@@ -134,7 +134,7 @@ export const devicePagesDict = {
     active: "Активний",
     showForIt: "Показувати для нього",
     showForItAria: (name: string) => `Показувати для ${name}`,
-    allForIt: (name: string) => `Все для ${name}`,
+    allForIt: (name: string) => `Усе для ${name}`,
     label: "Підписати",
     relabel: "Змінити підпис",
     labelAria: (name: string) => `Підписати ${name}`,

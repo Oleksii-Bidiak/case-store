@@ -87,7 +87,7 @@ describe("DeviceHubView", () => {
     );
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Все для iPhone 15 Pro" }),
+      screen.getByRole("heading", { level: 1, name: "Усе для iPhone 15 Pro" }),
     ).toBeInTheDocument();
 
     const cases = screen.getByRole("region", { name: "Чохли" });
@@ -163,7 +163,7 @@ describe("DeviceHubView", () => {
     ).toBeInTheDocument();
     expect(
       within(related).getByRole("link", {
-        name: "Все для iPhone 15 Pro Max: 117 товарів",
+        name: "Усе для iPhone 15 Pro Max: 117 товарів",
       }),
     ).toHaveAttribute("href", "/devices/iphone-15-pro-max");
 
@@ -183,7 +183,7 @@ describe("DeviceHubView", () => {
     const devices = within(crumbs).getByRole("link", { name: "Пристрої" });
     expect(devices).toHaveAttribute("href", "/devices");
     expect(devices).not.toHaveAttribute("aria-current");
-    expect(within(crumbs).getByText("Все для iPhone 15 Pro")).toHaveAttribute(
+    expect(within(crumbs).getByText("Усе для iPhone 15 Pro")).toHaveAttribute(
       "aria-current",
       "page",
     );

@@ -91,7 +91,7 @@ export const dict = {
   // ones the profile and checkout forms already show.
   forms: {
     phoneInvalid: "Вкажіть коректний номер телефону",
-    emailInvalid: "Вкажіть коректну електронну пошту",
+    emailInvalid: "Вкажіть коректний email",
     tooLong: "Задовге значення",
     required: "Обов'язкове поле",
     invalid: "Перевірте це поле",
@@ -109,12 +109,12 @@ export const dict = {
   header: {
     signIn: "Увійти",
     register: "Реєстрація",
-    myAccount: "Мій акаунт",
+    myAccount: "Кабінет",
     cartAria: "Кошик",
     openMenu: "Відкрити меню",
     menuTitle: "Меню",
-    accountTriggerAria: "Кабінет — меню акаунту",
-    accountMenuAria: "Меню акаунту",
+    accountTriggerAria: "Кабінет — меню акаунта",
+    accountMenuAria: "Меню акаунта",
     searchPlaceholder: "Пошук товарів…",
     searchSubmit: "Шукати",
     // Top announcement bar (TASK-167-A). The number itself is NOT here: it is
@@ -221,7 +221,7 @@ export const dict = {
       aria: "Мої пристрої",
       activeLead: "Ваш активний пристрій:",
       more: (count: number) => ` · ще ${count} у списку`,
-      hubCta: (device: string) => `Все для ${device}`,
+      hubCta: (device: string) => `Усе для ${device}`,
       myDevices: "Мої пристрої",
       emptyLead: "Оберіть свій пристрій",
       emptyText:
@@ -256,7 +256,7 @@ export const dict = {
     catalogAll: "Усі товари",
     catalogWishlist: "Обране",
     infoAbout: "Про нас",
-    infoFaq: "Часті питання",
+    infoFaq: "Часті запитання",
     /** TASK-483 — публічна форма «номер + телефон» у колонці «Інформація». */
     infoOrderStatus: "Статус замовлення",
     infoBlog: "Блог",
@@ -462,7 +462,7 @@ export const dict = {
     newsletter: {
       heading: "−10% на перше замовлення",
       subtitle:
-        "Підпишись на розсилку та отримуй добірки новинок і персональні промокоди.",
+        "Підпишіться на розсилку та отримуйте добірки новинок і персональні промокоди.",
       // The social buttons come from «Контакти магазину» (TASK-741); the old
       // `href: "#"` list here was dead and is gone (TASK-873).
     },
@@ -497,10 +497,10 @@ export const dict = {
     emptyHeading: "Нічого не знайдено",
     emptyBody: "Спробуйте іншу категорію або уточніть запит.",
     newsletter: {
-      heading: "Не пропускай нові статті",
+      heading: "Не пропускайте нові статті",
       // TASK-1677 — named after the resolved siteName, like `blog.subtitle`.
       subtitle: (siteName: string) =>
-        `Підписуйся на канали ${siteName} — огляди, гайди та знижки першими.`,
+        `Підписуйтеся на канали ${siteName} — огляди, гайди та знижки першими.`,
       // TASK-873 — the social buttons are the shop's real channels from
       // «Контакти магазину», as on the home page (TASK-741); the old `href: "#"`
       // list with its «скоро запрацюють» toast is gone.
@@ -594,7 +594,7 @@ export const dict = {
   catalog: {
     categories: "Категорії товарів",
     latestProducts: "Рекомендовані товари",
-    allProducts: "Всі товари",
+    allProducts: "Усі товари",
     allProductsSubtitle:
       "Аксесуари для смартфонів на будь-який бюджет — від базових до преміум.",
     categoriesError: "Не вдалося завантажити категорії. Спробуйте пізніше.",
@@ -702,7 +702,7 @@ export const dict = {
     nav: {
       delivery: "Доставка й оплата",
       warranty: "Гарантія та сервіс",
-      faq: "Часті питання",
+      faq: "Часті запитання",
       about: "Про нас",
       contacts: "Контакти",
     },
@@ -810,7 +810,7 @@ export const dict = {
     errors: {
       nameRequired: "Вкажіть ваше імʼя (щонайменше 2 символи).",
       phoneRequired: "Вкажіть коректний номер телефону.",
-      emailInvalid: "Вкажіть коректну електронну пошту.",
+      emailInvalid: "Вкажіть коректний email.",
       messageRequired: "Опишіть ваше питання (щонайменше 10 символів).",
       // TASK-1984: межі довжини — окремі тексти, а не «вкажіть імʼя» на задовге.
       nameMax: "Імʼя — не довше 120 символів.",
@@ -869,8 +869,8 @@ export const dict = {
     officeRoute: "Прокласти маршрут",
     officeMapAria: "Розташування офісу",
     faqHeading: "Можливо, відповідь уже є",
-    faqBody: "Перегляньте часті питання про доставку, оплату та гарантію",
-    faqCta: "До поширених питань",
+    faqBody: "Перегляньте часті запитання про доставку, оплату та гарантію",
+    faqCta: "До частих запитань",
     // TASK-866 — the consent links to the privacy policy itself (the seeded
     // LEGAL page), not to the /legal hub. A renamed slug still lands: the
     // document route 308-redirects old slugs (TASK-435).
@@ -1043,7 +1043,7 @@ export const dict = {
     viewListAria: "Показати списком",
     // Manufacturer (brand) filter card — TASK-189.
     brandTitle: "Виробник",
-    allBrands: "Всі виробники",
+    allBrands: "Усі виробники",
     // Д3-2 Catalog §12 — the rail's one «Фільтри товарів» panel: sections
     // split by a hairline, each header with «· n» for its selection and a
     // «Скинути» of its own; long option lists show 5 and «Ще N».
@@ -1169,7 +1169,7 @@ export const dict = {
             : `— ${total} ${pluralUk(total, "товар", "товари", "товарів")}`;
         return `${where} ${count}, але жоден не підходить до ${name}. Подивіться все, що є саме для нього, або вимкніть фільтр.`;
       },
-      emptyHub: (name: string) => `Все для ${name}`,
+      emptyHub: (name: string) => `Усе для ${name}`,
       emptyShowAll: (total: number | undefined) =>
         total === undefined ? "Показати всі" : `Показати всі ${total}`,
       emptyOtherDevices: "Для ваших інших пристроїв тут є:",
@@ -1664,7 +1664,7 @@ export const dict = {
         "Надішлемо підтвердження та посилання на статус замовлення. Реєстрація не потрібна.",
       contactNote:
         "Для звʼязку використаємо імʼя та телефон, які ви вказали в доставці.",
-      validationEmail: "Вкажіть коректну електронну пошту",
+      validationEmail: "Вкажіть коректний email",
       validationEmailRequired: "Email є обовʼязковим",
       // Post-order panel. A guest cannot open /orders/[id]/confirmation — that
       // route needs a JWT — so the success state is rendered in place.
@@ -1739,8 +1739,8 @@ export const dict = {
       recipientHeading: "Отримувач",
       titles: {
         NOVA_POSHTA: "Нова Пошта",
-        PICKUP: "Самовивіз з магазину",
-        COURIER: "Кур'єр по місту",
+        PICKUP: "Самовивіз із магазину",
+        COURIER: "Кур'єр",
         OTHER: "Інша доставка",
       },
       courierTitle: (city: string) => `Кур'єр · ${city}`,
@@ -1850,7 +1850,7 @@ export const dict = {
     // TASK-2521: the cart changed or emptied mid-checkout — most often a second
     // tab or a retry already placed the order, sometimes a line was removed.
     errorCartAlreadyOrdered:
-      "Кошик змінився, поки ви оформлювали, — можливо, замовлення вже створено в іншій вкладці. Перевірте «Мої замовлення» або кошик.",
+      "Кошик змінився, поки ви оформлювали, — можливо, замовлення вже створено в іншій вкладці. Перевірте «Історія замовлень» або кошик.",
     // TASK-2543: follows the cart's own sentence for a refused promo code
     // (`discounts.errors[code]`) — the way out is the «Прибрати» next to it.
     errorPromoRefusedHint:
@@ -1937,7 +1937,7 @@ export const dict = {
       failedTitle: "Оплата не пройшла",
       failedBody:
         "Банк відхилив платіж або його було скасовано. Замовлення збережено — можна спробувати оплатити ще раз.",
-      refundedTitle: "Гроші повернуто",
+      refundedTitle: "Кошти повернено",
       refundedBody: "Кошти за це замовлення повернуто на вашу картку.",
       // R2 (TASK-2047 / TASK-2340): a prepaid order — no online payment for the rest.
       partiallyPaidTitle: "Частково оплачено",
@@ -2000,7 +2000,7 @@ export const dict = {
       deliveryRecipient: "Отримувач",
       deliveryCity: "Місто",
       deliveryWarehouse: "Відділення",
-      deliveryPickupPoint: "Пункт видачі",
+      deliveryPickupPoint: "Пункт самовивозу",
       deliveryAddress: "Адреса",
       deliveryTracking: "ТТН",
       trackingNone: "Ще не передано перевізнику",
@@ -2008,7 +2008,7 @@ export const dict = {
       deliveryMethods: {
         NOVA_POSHTA: "Нова Пошта, відділення",
         PICKUP: "Самовивіз із магазину",
-        COURIER: "Кур'єр додому",
+        COURIER: "Кур'єр",
         OTHER: "Інша доставка",
       } as Record<string, string>,
       backToList: "До історії замовлень",
@@ -2161,15 +2161,15 @@ export const dict = {
   },
 
   account: {
-    title: "Мій акаунт",
-    profileHeading: "Профіль",
-    email: "Електронна пошта",
+    title: "Кабінет",
+    profileHeading: "Особисті дані",
+    email: "Email",
     firstName: "Ім'я",
     lastName: "Прізвище",
     phone: "Телефон",
     save: "Зберегти зміни",
     saving: "Збереження…",
-    saved: "Профіль оновлено",
+    saved: "Особисті дані оновлено",
     updateError: "Не вдалося оновити профіль. Спробуйте ще раз.",
     ordersLink: "Історія замовлень",
     ordersLinkDesc: "Переглянути історію замовлень",
@@ -2187,8 +2187,8 @@ export const dict = {
         profile: "Особисті дані",
         orders: "Історія замовлень",
         favorites: "Обране",
-        purchases: "Покупки",
-        history: "Історія перегляду",
+        purchases: "Куплені товари",
+        history: "Історія переглядів",
         bonuses: "Бонуси",
         compare: "Порівняння",
         settings: "Налаштування",
@@ -2298,7 +2298,7 @@ export const dict = {
     itemCount: (n: number) =>
       `${n} ${pluralUk(n, "товар", "товари", "товарів")}`,
     loadError: "Не вдалося завантажити замовлення. Спробуйте ще раз.",
-    backToAccount: "До акаунту",
+    backToAccount: "До акаунта",
     tabsAria: "Статус замовлень",
     tabs: {
       all: "Усі",
@@ -2441,14 +2441,14 @@ export const dict = {
       password: "Пароль",
       submit: "Увійти",
       submitting: "Входимо…",
-      noAccount: "Немає акаунту?",
+      noAccount: "Немає акаунта?",
       registerLink: "Реєстрація",
       errorInvalid: "Неправильний email або пароль.",
       // IP throttle on POST /auth/login is 5 per 60 s. Deliberately says only
       // "за хвилину": the separate 15-minute per-account lockout must stay
       // invisible, or the form becomes an account-enumeration oracle (TASK-402).
       errorTooMany: "Забагато спроб. Спробуйте ще раз за хвилину.",
-      validationEmail: "Введіть дійсну email-адресу",
+      validationEmail: "Вкажіть коректний email",
       validationPassword: "Пароль є обов'язковим",
       // Slide-out extras (login "as in the mockup"). Social sign-in has no
       // backend yet — stubbed with a toast (TASK-168). Password reset is live
@@ -2462,14 +2462,14 @@ export const dict = {
     forgotPassword: {
       heading: "Відновлення пароля",
       description:
-        "Введіть email вашого акаунту — ми надішлемо посилання для скидання пароля.",
+        "Введіть email вашого акаунта — ми надішлемо посилання для скидання пароля.",
       email: "Email",
       submit: "Надіслати посилання",
       submitting: "Надсилаємо…",
       success:
         "Якщо такий email зареєстровано, ми надіслали посилання для скидання пароля. Перевірте вашу пошту.",
       backToLogin: "Повернутися до входу",
-      validationEmail: "Введіть дійсну email-адресу",
+      validationEmail: "Вкажіть коректний email",
       // TASK-871: the request used to fail silently. Neither line depends on
       // whether the address exists — a 429 is the IP throttle (5 per 60 s) and
       // anything else is the network or the API, so existence-hiding holds.
@@ -2479,7 +2479,7 @@ export const dict = {
     },
     resetPassword: {
       heading: "Новий пароль",
-      description: "Придумайте новий пароль для вашого акаунту.",
+      description: "Придумайте новий пароль для вашого акаунта.",
       newPassword: "Новий пароль",
       confirmPassword: "Підтвердіть пароль",
       submit: "Зберегти пароль",
@@ -2563,12 +2563,12 @@ export const dict = {
         `Ми надіслали посилання на ${email}. Поки ви його не відкриєте, входьте з поточною адресою. Термін дії посилання вказано в листі.`,
       sessionsWarning:
         "Після підтвердження всі сеанси буде завершено — увійдіть знову з новою адресою.",
-      validationEmail: "Вкажіть коректну адресу",
+      validationEmail: "Вкажіть коректний email",
       validationSame: "Це вже ваша поточна адреса",
       validationPassword: "Введіть поточний пароль",
       errorWrongPassword:
         "Поточний пароль неправильний. Перевірте розкладку та Caps Lock і спробуйте ще раз.",
-      errorTaken: "Ця адреса вже зареєстрована в іншому обліковому записі.",
+      errorTaken: "Ця адреса вже зареєстрована в іншому акаунті.",
       errorTooMany: "Забагато спроб. Спробуйте ще раз за хвилину.",
     },
     // /confirm-email-change — the link from the NEW inbox.
@@ -2586,7 +2586,7 @@ export const dict = {
       errorBody:
         "Посилання недійсне. Таке буває, якщо термін дії минув, ним уже скористалися, зміну скасували з попередньої адреси або ви надіслали новіший запит.",
       errorTaken:
-        "Поки лист чекав, цю адресу зареєстрував інший обліковий запис. Адресу для входу не змінено — оберіть іншу.",
+        "Поки лист чекав, цю адресу зареєстрував інший акаунт. Адресу для входу не змінено — оберіть іншу.",
       errorNextStep:
         "Увійдіть із поточною адресою й надішліть новий запит у кабінеті.",
     },
@@ -2605,9 +2605,9 @@ export const dict = {
       errorBody:
         "Посилання недійсне: термін дії минув або ним уже скористалися.",
       errorTaken:
-        "Попередню адресу вже зайняв інший обліковий запис, тому повернути її автоматично не вдалося.",
+        "Попередню адресу вже зайняв інший акаунт, тому повернути її автоматично не вдалося.",
       errorNextStep:
-        "Напишіть нам — ми допоможемо повернути доступ до облікового запису.",
+        "Напишіть нам — ми допоможемо повернути доступ до акаунта.",
       toContact: "Звернутися до підтримки",
     },
     register: {
@@ -2622,7 +2622,7 @@ export const dict = {
       haveAccount: "Вже є акаунт?",
       signInLink: "Увійти",
       errorConflict: "Цей email вже зареєстровано.",
-      validationEmail: "Введіть дійсну email-адресу",
+      validationEmail: "Вкажіть коректний email",
       validationFirstName: "Ім'я є обов'язковим",
       validationLastName: "Прізвище є обов'язковим",
       validationPassword: "Пароль має містити щонайменше 8 символів",
@@ -2633,7 +2633,7 @@ export const dict = {
       // variant below is what staff accounts still answer to.
       validationPasswordPolicy: "Пароль має містити малу літеру та цифру",
       validationPasswordPolicyStaff:
-        "Пароль службового акаунту має містити велику та малу літери й цифру",
+        "Пароль службового акаунта має містити велику та малу літери й цифру",
       // Shown under the password field, before anything goes wrong.
       passwordHint: "Щонайменше 8 символів, з малою літерою та цифрою",
       validationPasswordMatch: "Паролі не збігаються",
@@ -2656,7 +2656,7 @@ export const dict = {
     },
     // Header account slide-out (TASK-167-A).
     sheet: {
-      title: "Особистий кабінет",
+      title: "Кабінет",
       tabLogin: "Вхід",
       tabRegister: "Реєстрація",
     },
@@ -2751,13 +2751,13 @@ export const dict = {
     orderLookupDescription:
       "Перевірте стан замовлення за номером із листа-підтвердження та номером телефону — без реєстрації та входу.",
     loginTitle: "Вхід",
-    loginDescription: "Увійдіть до свого акаунту.",
+    loginDescription: "Увійдіть до свого акаунта.",
     registerTitle: "Реєстрація",
     registerDescription: "Створіть новий акаунт.",
     forgotPasswordTitle: "Відновлення пароля",
     forgotPasswordDescription: "Отримайте посилання для скидання пароля.",
     resetPasswordTitle: "Новий пароль",
-    resetPasswordDescription: "Установіть новий пароль для вашого акаунту.",
+    resetPasswordDescription: "Установіть новий пароль для вашого акаунта.",
     verifyEmailTitle: "Підтвердження email",
     verifyEmailDescription: "Підтвердіть свою електронну адресу.",
     // TASK-396 — the two landing pages of an address change.
@@ -2765,7 +2765,7 @@ export const dict = {
     confirmEmailChangeDescription: "Підтвердіть нову адресу для входу.",
     revertEmailChangeTitle: "Скасування зміни адреси",
     revertEmailChangeDescription: "Скасуйте зміну адреси для входу.",
-    accountTitle: "Мій акаунт",
+    accountTitle: "Кабінет",
     accountDescription: "Керуйте профілем та переглядайте свої замовлення.",
     ordersDescription: "Історія ваших замовлень.",
     // TASK-217 — the order history as a section of the account.
@@ -2841,7 +2841,7 @@ export const dict = {
     emptyBody:
       "Натисніть ♡ на картці товару — він з’явиться тут, і ми скажемо, коли він подешевшає.",
     emptyCta: "До каталогу",
-    emptyDeviceCta: (device: string) => `Все для ${device}`,
+    emptyDeviceCta: (device: string) => `Усе для ${device}`,
     /** Remove-from-list control on a saved card. */
     removeAria: (name: string) => `Прибрати «${name}» з обраного`,
     remove: "Прибрати",
@@ -2870,7 +2870,7 @@ export const dict = {
       priceDesc: "дорожчі",
       sale: "зі знижкою",
     },
-    quickTitle: "Обирай швидко",
+    quickTitle: "Обирайте швидко",
     quickSale: "Зі знижкою",
     quickInStock: "В наявності",
     addAll: "Додати все в кошик",
@@ -2930,7 +2930,7 @@ export const dict = {
     success:
       "Дякуємо за підписку! Промокод −10% на перше замовлення вже у вас.",
     /** Inline validation message for an empty/invalid email (mirrors zod). */
-    invalidEmail: "Введіть коректний email",
+    invalidEmail: "Вкажіть коректний email",
     /** Generic failure. */
     error: "Не вдалося підписатися. Спробуйте ще раз.",
     /** 429 — too many attempts. */

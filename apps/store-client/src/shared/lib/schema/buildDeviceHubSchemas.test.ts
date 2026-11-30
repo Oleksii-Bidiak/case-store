@@ -15,12 +15,12 @@ function build(
         productCount: 23,
       },
     ],
-    name: "Все для iPhone 15 Pro",
+    name: "Усе для iPhone 15 Pro",
     description: "Опис",
     trail: [
       { name: "Головна", path: "/" },
       { name: "Пристрої", path: "/devices" },
-      { name: "Все для iPhone 15 Pro" },
+      { name: "Усе для iPhone 15 Pro" },
     ],
     groupName: (category, model) => `${category} для ${model}`,
     ...overrides,
@@ -33,7 +33,7 @@ describe("buildDeviceHubSchemas", () => {
     expect(collectionPage).toMatchObject({
       "@context": "https://schema.org",
       "@type": "CollectionPage",
-      name: "Все для iPhone 15 Pro",
+      name: "Усе для iPhone 15 Pro",
       url: `${SITE}/devices/iphone-15-pro`,
       inLanguage: "uk-UA",
       description: "Опис",
@@ -88,7 +88,7 @@ describe("buildDeviceHubSchemas", () => {
         {
           "@type": "ListItem",
           position: 3,
-          name: "Все для iPhone 15 Pro",
+          name: "Усе для iPhone 15 Pro",
           item: `${SITE}/devices/iphone-15-pro`,
         },
       ],
@@ -100,7 +100,7 @@ describe("buildDeviceHubSchemas", () => {
       trail: [
         { name: "Головна", path: "/" },
         { name: "Пристрої" },
-        { name: "Все для iPhone 15 Pro" },
+        { name: "Усе для iPhone 15 Pro" },
       ],
     });
     expect(breadcrumb.itemListElement).toEqual([
@@ -108,7 +108,7 @@ describe("buildDeviceHubSchemas", () => {
       {
         "@type": "ListItem",
         position: 2,
-        name: "Все для iPhone 15 Pro",
+        name: "Усе для iPhone 15 Pro",
         item: `${SITE}/devices/iphone-15-pro`,
       },
     ]);

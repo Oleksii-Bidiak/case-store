@@ -99,9 +99,9 @@ describe("SearchAutocomplete — the model block (TASK-2069)", () => {
         name: dict.searchDevice.suggest.allFor("iPhone 15 Pro", 128),
       }),
     ).toHaveAttribute("href", "/devices/iphone-15-pro");
-    // «Все для iPhone 15 Pro · 128 товарів»
+    // «Усе для iPhone 15 Pro · 128 товарів»
     expect(dict.searchDevice.suggest.allFor("iPhone 15 Pro", 128)).toBe(
-      "Все для iPhone 15 Pro · 128 товарів",
+      "Усе для iPhone 15 Pro · 128 товарів",
     );
     // The block sits outside the product listbox.
     const listbox = screen.getByRole("listbox", {

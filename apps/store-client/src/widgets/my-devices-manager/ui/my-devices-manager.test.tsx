@@ -133,7 +133,7 @@ describe("MyDevicesManager — with devices", () => {
       within(active).queryByRole("button", { name: /Показувати для/ }),
     ).not.toBeInTheDocument();
     expect(
-      within(active).getByRole("link", { name: /Все для iPhone 15 Pro/ }),
+      within(active).getByRole("link", { name: /Усе для iPhone 15 Pro/ }),
     ).toHaveAttribute("href", "/devices/iphone-15-pro");
 
     const other = card("iPhone 13");
@@ -156,7 +156,7 @@ describe("MyDevicesManager — with devices", () => {
     const watch = card("Apple Watch Series 10 46 мм");
     expect(within(watch).getByText("Активний")).toBeInTheDocument();
     expect(
-      within(watch).getByRole("link", { name: /Все для Apple Watch/ }),
+      within(watch).getByRole("link", { name: /Усе для Apple Watch/ }),
     ).toHaveFocus();
     expect(
       within(card("iPhone 15 Pro")).queryByText("Активний"),
