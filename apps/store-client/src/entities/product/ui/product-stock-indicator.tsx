@@ -16,7 +16,7 @@ export function ProductStockIndicator({
   inStock: boolean;
   /**
    * Accepted for existing call sites only. The line no longer has a
-   * «Закінчується» state: the mockup shows in stock or out, nothing between.
+   * «Залишилось мало» state: the mockup shows in stock or out, nothing between.
    */
   lowStock?: boolean;
   className?: string;

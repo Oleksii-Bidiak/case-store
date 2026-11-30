@@ -170,7 +170,7 @@ describe("CatalogDrill — device row", () => {
     expect(getDevicePickerState().open).toBe(true);
   });
 
-  it("with one device: «Все для …» to its hub and «Додати ще пристрій»", () => {
+  it("with one device: «Усе для …» to its hub and «Додати ще пристрій»", () => {
     window.localStorage.setItem(
       MY_DEVICES_STORAGE_KEY,
       JSON.stringify([device("iphone-15-pro", "iPhone 15 Pro", 2)]),

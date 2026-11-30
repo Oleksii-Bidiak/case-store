@@ -102,7 +102,7 @@ test.describe("checkout delivery methods (TASK-646)", () => {
     const main = page.getByRole("main");
     const methods = main.getByRole("radiogroup", { name: "Спосіб доставки" });
     await expect(methods.getByRole("radio")).toHaveCount(4);
-    await methods.getByRole("radio", { name: /Самовивіз з магазину/ }).check();
+    await methods.getByRole("radio", { name: /Самовивіз із магазину/ }).check();
 
     // The first point is preselected, its address led by the city; its map
     // link opens in a new tab.

@@ -1,4 +1,4 @@
-// Homepage first block (TASK-1952): «Для якого пристрою шукаєте?» — model
+// Homepage first block (TASK-1952): «Аксесуари, що точно підійдуть до вашого пристрою» — model
 // search, popular model tiles by family, «Усі моделі» → the shared device
 // picker — or, once a device is saved, the active device's panel. Choosing a
 // model makes it active and opens its hub `/devices/<slug>`.

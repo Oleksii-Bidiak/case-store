@@ -25,7 +25,7 @@ describe("PromoView", () => {
     );
   });
 
-  it("renders the hero, coupon codes and the countdown", async () => {
+  it("renders the hero and coupon codes, without a countdown", async () => {
     renderWithProviders(<PromoView />);
 
     expect(
@@ -36,7 +36,7 @@ describe("PromoView", () => {
     ).toBeInTheDocument();
     // The coupon code comes from the live active-discounts feed (TASK-179).
     expect(await screen.findByText("SUMMER10")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toBeInTheDocument();
+    expect(screen.queryByRole("timer")).not.toBeInTheDocument();
   });
 
   // TASK-1301 — the deals are the catalogue listing, composed by the route

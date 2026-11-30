@@ -22,7 +22,7 @@ export function LegalClockIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Printer — "Завантажити PDF" button. */
+/** Printer — "Друк / зберегти як PDF" button. */
 export function LegalPrinterIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg

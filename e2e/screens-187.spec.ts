@@ -289,7 +289,7 @@ async function placeGuestOrder(page: Page) {
   await waitForHydration(main.locator("#checkout-email"));
   await main
     .getByRole("radiogroup", { name: "Спосіб доставки" })
-    .getByRole("radio", { name: /Самовивіз з магазину/ })
+    .getByRole("radio", { name: /Самовивіз із магазину/ })
     .check();
   await main.locator("#checkout-email").fill("olena@example.com");
   await main.getByLabel("Ім'я", { exact: true }).fill("Олена");

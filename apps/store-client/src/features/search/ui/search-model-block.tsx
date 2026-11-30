@@ -27,7 +27,7 @@ const keepInputFocus = (event: MouseEvent) => event.preventDefault();
 
 /**
  * The model block on top of the header suggestions (TASK-2069,
- * SearchSuggest mockup): the family-tinted card with «Все для {model}» and the
+ * SearchSuggest mockup): the family-tinted card with «Усе для {model}» and the
  * device action, plus «Також:» when the words fit more than one model. It
  * sits OUTSIDE the product listbox — its link and button are ordinary Tab
  * stops; ↑/↓ keep walking the product and article options only.

@@ -90,7 +90,7 @@ function renderTrackingHtml(trackingNumber?: string | null): string {
   const safe = escapeHtml(trackingNumber);
   const url = novaPoshtaTrackingUrl(trackingNumber);
   const number = `<p style="margin:16px 0 0;color:#334155;">
-  Номер накладної: <strong>${safe}</strong>
+  ТТН: <strong>${safe}</strong>
 </p>`;
   if (!url) return number;
   return `${number}
@@ -180,7 +180,7 @@ function renderText(params: OrderShippedParams, options: MailRenderOptions): str
 
   if (params.order.trackingNumber) {
     const url = novaPoshtaTrackingUrl(params.order.trackingNumber);
-    sections.push('', `Номер накладної: ${params.order.trackingNumber}`);
+    sections.push('', `ТТН: ${params.order.trackingNumber}`);
     if (url) sections.push(`Відстежити: ${url}`);
   }
 

@@ -41,8 +41,8 @@ function renderHtml(payload: EmailVerificationMailPayload, options: MailRenderOp
       <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>
     </p>
     <p style="margin:16px 0 0;color:#94a3b8;font-size:13px;">
-      Посилання дійсне ${expires}. Якщо ви не створювали обліковий запис у нашому
-      магазині, просто проігноруйте цей лист.
+      Посилання дійсне ${expires}. Якщо ви не створювали акаунт у нашому магазині,
+      просто проігноруйте цей лист.
     </p>`,
     options,
   );
@@ -56,8 +56,8 @@ function renderText(payload: EmailVerificationMailPayload): string {
     '',
     payload.verifyUrl,
     '',
-    `Посилання дійсне ${payload.expiresInHuman}. Якщо ви не створювали обліковий`,
-    'запис у нашому магазині, просто проігноруйте цей лист.',
+    `Посилання дійсне ${payload.expiresInHuman}. Якщо ви не створювали акаунт`,
+    'у нашому магазині, просто проігноруйте цей лист.',
   ].join('\n');
 }
 

@@ -2,7 +2,7 @@
 
 import type { DeviceFamily } from "@/entities/device";
 
-/** «Все для моделі» — the model hub (TASK-1954). */
+/** «Усе для моделі» — the model hub (TASK-1954). */
 export function deviceHubHref(slug: string): string {
   return `/devices/${encodeURIComponent(slug)}`;
 }

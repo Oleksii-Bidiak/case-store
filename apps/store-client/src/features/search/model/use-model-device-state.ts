@@ -27,7 +27,7 @@ export interface ModelDeviceState {
 
 /**
  * The device action of the search model block: «Додати до моїх пристроїв» /
- * «Показувати для нього» / «✓ Ваш пристрій». Both buttons do the same thing —
+ * «Підбирати під нього» / «✓ Ваш пристрій». Both buttons do the same thing —
  * put the model at the head of the list — so there is one `makeActive`.
  * Re-renders on every store change, in this tab and in others.
  */

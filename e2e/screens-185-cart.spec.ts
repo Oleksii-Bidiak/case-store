@@ -169,7 +169,7 @@ async function addToCart(page: Page, key: ProductKey): Promise<void> {
 async function openCart(page: Page): Promise<void> {
   await page.goto("/cart");
   await expect(
-    page.getByRole("heading", { name: "Разом" }).first(),
+    page.getByRole("heading", { name: "Ваше замовлення" }).first(),
   ).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {
     // An analytics beacon may keep the network busy; the shot is still valid.

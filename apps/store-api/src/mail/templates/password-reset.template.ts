@@ -30,12 +30,12 @@ function renderHtml(payload: PasswordResetMailPayload, options: MailRenderOption
   const expires = escapeHtml(payload.expiresInHuman);
 
   return renderLayout(
-    `    <h1 style="margin:0 0 8px;font-size:22px;">Скидання пароля</h1>
+    `    <h1 style="margin:0 0 8px;font-size:22px;">Відновлення пароля</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Ми отримали запит на скидання пароля для вашого облікового запису. Натисніть
+      Ми отримали запит на скидання пароля для вашого акаунта. Натисніть
       кнопку нижче, щоб установити новий пароль.
     </p>
-    ${renderButton(url, 'Скинути пароль', { spacing: '24px 0' })}
+    ${renderButton(url, 'Задати новий пароль', { spacing: '24px 0' })}
     <p style="margin:0 0 16px;color:#475569;">
       Або скопіюйте це посилання у браузер:<br />
       <a href="${url}" style="color:#2563eb;word-break:break-all;">${url}</a>
@@ -50,9 +50,9 @@ function renderHtml(payload: PasswordResetMailPayload, options: MailRenderOption
 
 function renderText(payload: PasswordResetMailPayload): string {
   return [
-    'Скидання пароля',
+    'Відновлення пароля',
     '',
-    'Ми отримали запит на скидання пароля для вашого облікового запису.',
+    'Ми отримали запит на скидання пароля для вашого акаунта.',
     'Перейдіть за посиланням нижче, щоб установити новий пароль:',
     '',
     payload.resetUrl,
@@ -71,7 +71,7 @@ export function buildPasswordResetEmail(
   options: MailRenderOptions = {},
 ): MailTemplate {
   return {
-    subject: 'Скидання пароля',
+    subject: 'Відновлення пароля',
     html: renderHtml(payload, options),
     text: renderTextLayout(renderText(payload), options),
   };

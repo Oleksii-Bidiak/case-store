@@ -12,7 +12,7 @@ export const searchDeviceDict = {
   // ── The device action, shared by the header popup and the /search row ──
   action: {
     add: "Додати до моїх пристроїв",
-    activate: "Показувати для нього",
+    activate: "Підбирати під нього",
     mine: "Ваш пристрій",
   },
 
@@ -22,14 +22,14 @@ export const searchDeviceDict = {
     kicker: "Модель",
     kickerCorrected: "Схоже, ви шукаєте модель",
     allFor: (name: string, n: number) =>
-      `Все для ${name} · ${n} ${pluralUk(n, "товар", "товари", "товарів")}`,
+      `Усе для ${name} · ${n} ${pluralUk(n, "товар", "товари", "товарів")}`,
     alsoLabel: "Також:",
   },
 
   // ── /search: the model row (Search mockup, Д3-2) ──
   row: {
     aria: "Знайдена модель",
-    kickerActive: "Ваш активний пристрій",
+    kickerActive: "Ваш обраний пристрій",
     kickerSaved: "Збережено у ваших",
     kickerSavedLabel: (label: string) => `Збережено у ваших · ${label}`,
     kickerGuess: "Схоже, ви шукаєте модель",

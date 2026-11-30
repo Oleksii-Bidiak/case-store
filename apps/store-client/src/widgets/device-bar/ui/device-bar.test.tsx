@@ -167,7 +167,7 @@ describe("DeviceBar — tier 1 (TASK-2074)", () => {
     expect(compatRequests).toBe(0);
   });
 
-  it("with one device: «Ваш:» + name chip, ✕, «+», «Мої пристрої»", () => {
+  it("with one device: «Для:» + name chip, ✕, «+», «Мої пристрої»", () => {
     seed([PRO]);
     renderWithProviders(<DeviceBar />);
 
@@ -188,7 +188,7 @@ describe("DeviceBar — tier 1 (TASK-2074)", () => {
     );
   });
 
-  it("with five devices: chip without «Ваш:», «ще 4» inside it, two idle pills and «ще 2»", () => {
+  it("with five devices: chip with «Для:», «ще 4» inside it, two idle pills and «ще 2»", () => {
     seed([PRO, MOM, WATCH, IPAD, S24]);
     renderWithProviders(<DeviceBar />);
 
@@ -196,7 +196,7 @@ describe("DeviceBar — tier 1 (TASK-2074)", () => {
     const chip = within(group).getByRole("button", {
       name: t.activeAria(PRO.name),
     });
-    expect(chip).not.toHaveTextContent(t.yours);
+    expect(chip).toHaveTextContent(`${t.yours}${PRO.name}`);
     // Below 1024 the chip counts every other device itself.
     expect(within(chip).getByText(t.more(4))).toHaveClass("lg:hidden");
 

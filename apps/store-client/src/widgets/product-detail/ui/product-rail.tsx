@@ -20,7 +20,7 @@ interface ProductRailProps {
   headingId: string;
   /** A short line above the title («Для вашого пристрою»). */
   kicker?: ReactNode;
-  /** The «see all» link beside the title («Все для iPhone 15 Pro →»). */
+  /** The «see all» link beside the title («Усе для iPhone 15 Pro →»). */
   more?: { href: string; label: string };
   /** Which products the rail lists: same category, or same device model. */
   filter: ProductRailFilter;

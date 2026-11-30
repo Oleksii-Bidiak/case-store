@@ -14,11 +14,13 @@ function setup(
       <button type="button">before</button>
       <AccountDropdown
         triggerContent={<span>icon</span>}
-        triggerAria="Відкрити меню акаунту"
-        menuAria="Меню акаунту"
+        triggerAria="Відкрити меню акаунта"
+        menuAria="Меню акаунта"
       >
-        <AccountDropdownItem href="/account">Мій акаунт</AccountDropdownItem>
-        <AccountDropdownItem href="/orders">Мої замовлення</AccountDropdownItem>
+        <AccountDropdownItem href="/account">Кабінет</AccountDropdownItem>
+        <AccountDropdownItem href="/orders">
+          Історія замовлень
+        </AccountDropdownItem>
         <AccountDropdownSeparator />
         <AccountDropdownItem onClick={onLogout} {...itemProps}>
           Вийти
@@ -30,7 +32,7 @@ function setup(
   return { onLogout };
 }
 
-const triggerName = "Відкрити меню акаунту";
+const triggerName = "Відкрити меню акаунта";
 const getTrigger = () => screen.getByRole("button", { name: triggerName });
 
 /** Keyboard-open the menu and wait for Radix to focus the first item. */
@@ -38,7 +40,7 @@ async function openWithEnter(user: ReturnType<typeof userEvent.setup>) {
   getTrigger().focus();
   await user.keyboard("{Enter}");
   await waitFor(() =>
-    expect(screen.getByRole("menuitem", { name: "Мій акаунт" })).toHaveFocus(),
+    expect(screen.getByRole("menuitem", { name: "Кабінет" })).toHaveFocus(),
   );
 }
 
@@ -63,10 +65,10 @@ describe("AccountDropdown", () => {
       <AccountDropdown
         triggerContent={<span>icon</span>}
         triggerAria={triggerName}
-        menuAria="Меню акаунту"
+        menuAria="Меню акаунта"
         triggerClassName="flex rounded-lg"
       >
-        <AccountDropdownItem href="/account">Мій акаунт</AccountDropdownItem>
+        <AccountDropdownItem href="/account">Кабінет</AccountDropdownItem>
       </AccountDropdown>,
     );
     const trigger = getTrigger();
@@ -82,14 +84,14 @@ describe("AccountDropdown", () => {
 
     await user.click(getTrigger());
 
-    const menu = screen.getByRole("menu", { name: "Меню акаунту" });
+    const menu = screen.getByRole("menu", { name: "Меню акаунта" });
     expect(menu).not.toHaveAttribute("aria-labelledby");
     expect(getTrigger()).toHaveAttribute("aria-expanded", "true");
     expect(getTrigger()).toHaveAttribute("aria-controls", menu.id);
     // A pointer open focuses the panel; the first ArrowDown enters the items.
     await waitFor(() => expect(menu).toHaveFocus());
     await user.keyboard("{ArrowDown}");
-    expect(screen.getByRole("menuitem", { name: "Мій акаунт" })).toHaveFocus();
+    expect(screen.getByRole("menuitem", { name: "Кабінет" })).toHaveFocus();
   });
 
   it("portals the panel out of the trigger's wrapper (TASK-503)", async () => {
@@ -127,7 +129,7 @@ describe("AccountDropdown", () => {
       "bg-popover",
       "shadow-elevated",
     );
-    expect(screen.getByRole("menuitem", { name: "Мій акаунт" })).toHaveClass(
+    expect(screen.getByRole("menuitem", { name: "Кабінет" })).toHaveClass(
       "rounded-menu",
       "px-3",
       "py-2",
@@ -145,9 +147,7 @@ describe("AccountDropdown", () => {
       await user.keyboard(key);
 
       await waitFor(() =>
-        expect(
-          screen.getByRole("menuitem", { name: "Мій акаунт" }),
-        ).toHaveFocus(),
+        expect(screen.getByRole("menuitem", { name: "Кабінет" })).toHaveFocus(),
       );
     },
   );
@@ -168,7 +168,7 @@ describe("AccountDropdown", () => {
     const user = userEvent.setup();
     setup();
     await openWithEnter(user);
-    const first = screen.getByRole("menuitem", { name: "Мій акаунт" });
+    const first = screen.getByRole("menuitem", { name: "Кабінет" });
     const last = screen.getByRole("menuitem", { name: "Вийти" });
 
     await user.keyboard("{ArrowUp}");
@@ -223,9 +223,9 @@ describe("AccountDropdown", () => {
         <AccountDropdown
           triggerContent={<span>icon</span>}
           triggerAria={triggerName}
-          menuAria="Меню акаунту"
+          menuAria="Меню акаунта"
         >
-          <AccountDropdownItem href="/account">Мій акаунт</AccountDropdownItem>
+          <AccountDropdownItem href="/account">Кабінет</AccountDropdownItem>
         </AccountDropdown>
         <button type="button">hidden-at-this-width</button>
         <button type="button">after</button>
@@ -286,7 +286,7 @@ describe("AccountDropdown", () => {
     await user.click(getTrigger());
 
     expect(
-      screen.getByRole("menuitem", { name: "Мої замовлення" }),
+      screen.getByRole("menuitem", { name: "Історія замовлень" }),
     ).toHaveAttribute("href", "/orders");
   });
 
@@ -311,7 +311,7 @@ describe("AccountDropdown", () => {
     await user.keyboard("{ArrowUp}");
 
     expect(
-      screen.getByRole("menuitem", { name: "Мої замовлення" }),
+      screen.getByRole("menuitem", { name: "Історія замовлень" }),
     ).toHaveFocus();
     expect(screen.getByRole("menuitem", { name: "Вийти" })).toHaveAttribute(
       "aria-disabled",

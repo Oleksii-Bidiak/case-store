@@ -9,7 +9,7 @@ export interface DeviceHubSchemaInput {
     category: { name: string; slug: string };
     productCount: number;
   }>;
-  /** The visible H1 — «Все для iPhone 15 Pro». */
+  /** The visible H1 — «Усе для iPhone 15 Pro». */
   name: string;
   /** The page's meta description. */
   description?: string;

@@ -34,7 +34,7 @@ interface DeviceHeroProps {
 /**
  * The homepage first block (TASK-1952). One slot, two states, the page h1 in
  * either:
- *   - no saved device → the picker: «Для якого пристрою шукаєте?», model
+ *   - no saved device → the picker: «Аксесуари, що точно підійдуть до вашого пристрою», model
  *     search with typo-tolerant suggestions, popular model tiles by family,
  *     «Усі моделі» → the shared device picker (TASK-2070);
  *   - a device saved → the active device's panel in its family tone.

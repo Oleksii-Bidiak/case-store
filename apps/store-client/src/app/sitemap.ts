@@ -145,7 +145,7 @@ async function fetchCategoryRoutes(): Promise<MetadataRoute.Sitemap> {
 /**
  * One entry per compatibility landing page — `/catalog/<категорія>/<модель>`,
  * «Чохли для iPhone 15 Pro» (TASK-490, owner decision B-10 §5) — plus one per
- * model hub `/devices/<модель>`, «Все для iPhone 15 Pro» (TASK-1954).
+ * model hub `/devices/<модель>`, «Усе для iPhone 15 Pro» (TASK-1954).
  *
  * The API returns exactly the pairs that have at least one visible product, so
  * this branch never lists a URL that 404s and never omits one that answers 200.

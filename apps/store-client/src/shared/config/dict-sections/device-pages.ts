@@ -21,15 +21,15 @@ export const devicePagesDict = {
   formatCount,
   productCount,
 
-  // ── TASK-1954: «Все для <модель>» — the model hub `/devices/<модель>` ──
+  // ── TASK-1954: «Усе для <модель>» — the model hub `/devices/<модель>` ──
   hub: {
     crumbHome: "Головна",
     crumbDevices: "Пристрої",
-    heading: (model: string) => `Все для ${model}`,
+    heading: (model: string) => `Усе для ${model}`,
 
     // Kicker over the H1 — the device's place in «Мої пристрої».
-    kickerActiveLabelled: (label: string) => `Ваш активний · ${label}`,
-    kickerActive: (brand: string) => `${brand} · ваш активний пристрій`,
+    kickerActiveLabelled: (label: string) => `Ваш обраний · ${label}`,
+    kickerActive: (brand: string) => `${brand} · ваш обраний пристрій`,
     kickerSaved: (brand: string, label?: string) =>
       `${brand} · збережено у ваших${label ? ` · ${label}` : ""}`,
     kickerNeutral: (brand: string, series?: string | null) =>
@@ -43,8 +43,8 @@ export const devicePagesDict = {
       }. Усе тут підходить — нічого перевіряти не треба.`,
 
     // Device-state actions (one of three) + the picker.
-    activeState: "Ваш активний пристрій",
-    showForIt: "Показувати для нього",
+    activeState: "Ваш обраний пристрій",
+    showForIt: "Підбирати під нього",
     addToMine: "Додати до моїх пристроїв",
     otherModel: "Інша модель",
     stateLoading: "Перевіряємо ваші пристрої…",
@@ -71,7 +71,7 @@ export const devicePagesDict = {
     relatedNote:
       "Чохли й скло в межах серії не взаємозамінні — у кожної моделі свій перелік.",
     relatedPillAria: (model: string, count: number) =>
-      `Все для ${model}: ${productCount(count)}`,
+      `Усе для ${model}: ${productCount(count)}`,
 
     // <title> / description (overridden field by field by the model's admin
     // metaTitle / metaDescription, TASK-490).
@@ -98,15 +98,15 @@ export const devicePagesDict = {
     title: "Мої пристрої",
     /** «Мої пристрої · 10» — the H1 once the list is read. */
     titleWithCount: (count: number) => `Мої пристрої · ${formatCount(count)}`,
-    lede: "Активний пристрій визначає, що підходить, у каталозі, на сторінках товарів і в пошуку. Зберігайте свої пристрої й пристрої рідних — і перемикайтеся в один дотик, коли шукаєте подарунок.",
+    lede: "Свої пристрої й пристрої рідних — в одному місці. Перемикайтеся, коли шукаєте подарунок.",
     add: "Додати пристрій",
     loadingAria: "Завантажуємо ваші пристрої",
 
     // Settings panel — the defaults of the catalogue filter (TASK-2077).
     settingsAria: "Налаштування каталогу",
-    compatOnlyTitle: "У каталозі — лише сумісне з активним пристроєм",
+    compatOnlyTitle: "У каталозі показувати лише те, що підходить",
     compatOnlyHint:
-      "Перемикач «З урахуванням моїх пристроїв» у фільтрах буде увімкнений за замовчуванням. Вимкніть — і каталог покаже все, зі стрічкою «підходить / не підходить» на картках.",
+      "Увімкнено: каталог відкривається вже відфільтрованим. Вимкнено: бачите все, а на картках стоїть «Підходить до…» чи «Не для…».",
     scopeAllTitle: "Показувати товари для всіх моїх пристроїв",
     scopeAllHintDisabled: "Доступно, коли увімкнено «лише сумісне».",
     /** `example` — «iPhone 15 Pro, iPhone 13 · Мама», the card's own wording. */
@@ -115,7 +115,7 @@ export const devicePagesDict = {
         count,
       )}); на картці — до яких саме: «Підходить: ${example}».`,
     scopeAllHintOff:
-      "Зараз — лише для активного. Увімкніть, щоб бачити товари для всієї родини одразу.",
+      "Зараз — лише для обраного. Увімкніть, щоб бачити товари для всієї родини одразу.",
 
     // Groups by label; no label → «Мої».
     groupMine: "Мої",
@@ -131,10 +131,10 @@ export const devicePagesDict = {
     /** The name with its label, as the catalogue card names it («iPhone 13 · Мама»). */
     deviceWithLabel: (name: string, label?: string) =>
       label ? `${name} · ${label}` : name,
-    active: "Активний",
-    showForIt: "Показувати для нього",
-    showForItAria: (name: string) => `Показувати для ${name}`,
-    allForIt: (name: string) => `Все для ${name}`,
+    active: "Обрано",
+    showForIt: "Підбирати під нього",
+    showForItAria: (name: string) => `Підбирати під ${name}`,
+    allForIt: (name: string) => `Усе для ${name}`,
     label: "Підписати",
     relabel: "Змінити підпис",
     labelAria: (name: string) => `Підписати ${name}`,

@@ -68,15 +68,15 @@ describe('buildOrderConfirmationEmail', () => {
 
     it('is written in Ukrainian', () => {
       const { subject } = buildOrderConfirmationEmail(baseParams());
-      expect(subject).toContain('підтверджено');
+      expect(subject).toContain('прийнято');
     });
   });
 
   describe('Ukrainian localization', () => {
-    it('renders the heading and order-received copy in Ukrainian', () => {
+    it('renders the heading and order-accepted copy in Ukrainian', () => {
       const { html, text } = buildOrderConfirmationEmail(baseParams());
       expect(html).toContain('Дякуємо за ваше замовлення');
-      expect(html).toContain('отримано');
+      expect(html).toContain('прийнято');
       expect(text).toContain('Дякуємо за ваше замовлення');
     });
 
