@@ -362,11 +362,18 @@ covered — the App Router cannot cancel popstate. Exempt: immediate-save pieces
 
 ### 8d. Row actions without a draft
 
-A toggle, publish or move from a list row sends the row's `updatedAt`; on a stale 409 it shows a
-toast («…щойно змінив інший співробітник — список оновлено») and re-reads the list. Covered today:
-the discount status toggle, banner and FAQ moves, the contact-message status, the pickup-point
-status. Not yet: publish / unpublish of pages, home blocks, banners, carousels and blog posts, and
-the brand and add-on service status toggles — they write without a version (TASK-2673).
+A toggle, publish or move from a list row sends the row's `updatedAt` exactly as the list loaded it
+— never re-read before the click; missing is 400, stale is 409 `STALE_WRITE`. On a stale 409 it
+shows a toast («…щойно змінив інший співробітник — список оновлено») and re-reads the list. After a
+success the response goes into the list cache (`replaceListItem`, `shared/lib/replace-list-item.ts`)
+— or, where the response is not the list row (category tree, review moderation), the row stays
+disabled until the re-read settles — so the next action on the same row never refuses itself.
+Covered: publish / unpublish of pages, home blocks (and their «Скасувати»), banners, carousels and
+blog posts; the status of brands, add-on services, device brands and models, categories, products
+and discounts (on and off); review approve / reject; banner and FAQ moves; the contact-message and
+pickup-point status. The product edit page's publish panel moves the open form's token with it
+(`followVersion`), so the operator's own toggle does not make their draft stale. Bulk actions of the
+registries send ids only, without versions (TASK-2694).
 
 ---
 
