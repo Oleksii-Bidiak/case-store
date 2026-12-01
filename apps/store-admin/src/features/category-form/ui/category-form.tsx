@@ -125,6 +125,11 @@ export interface CategorySaveLock {
   /** Send as `expectedUpdatedAt`. Empty in create mode. */
   expectedUpdatedAt: string;
   /**
+   * The category's OWN fields changed (TASK-2706) — the host's sections are
+   * not counted. A page that saves them alone skips the category's write.
+   */
+  isDirty: boolean;
+  /**
    * Call FIRST when the category's write fails: `true` — a stale 409, the
    * panel in the bar handles it (no toast, no field error).
    */
@@ -442,6 +447,7 @@ export function CategoryForm({
   const submit = async (values: CategoryFormValues) => {
     const saved = await onSubmit(values, setServerError, {
       expectedUpdatedAt: stale.token,
+      isDirty: ownDirty,
       onSaveError: stale.onSaveError,
     });
     // Everything went through: what was submitted is the new baseline. The
