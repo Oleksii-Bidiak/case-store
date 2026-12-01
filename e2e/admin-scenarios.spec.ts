@@ -5,6 +5,9 @@ import { loginAsAdmin } from "./fixtures/admin-session";
 // e2e/tsconfig.json, which playwright.config.ts applies to every loaded file.
 import { SCENARIOS } from "../apps/store-admin/src/widgets/admin-shell/model/scenarios";
 import { matchRoute } from "../apps/store-admin/src/shared/lib/scenario";
+import { CATALOG_E2E } from "./scenarios/catalog";
+import { LAUNCH_E2E } from "./scenarios/launch";
+import { ORDERS_E2E } from "./scenarios/orders";
 import { RETURNS_E2E } from "./scenarios/returns";
 import {
   erased,
@@ -33,12 +36,20 @@ import {
  * without a check and on a check without a step.
  *
  * Every scenario creates and removes its own rows, so they run in parallel.
- * The e2e admin holds every permission; an `ownerOnly` step would need an
- * owner session of its own (no scenario has one yet).
+ * The launch scenario also edits the shared settings singletons (contacts,
+ * SEO, delivery) — it saves each value back through the screen and restores
+ * its snapshot in teardown, and no other scenario reads them.
+ * The e2e admin holds every permission; a step that must show what a
+ * narrower session sees signs that one in from its own check (the orders
+ * scenario's read-only manager). An `ownerOnly` step would need an owner
+ * session of its own (no scenario has one yet).
  */
 
 /** E2E checks per scenario id — one entry per scenario of the registry. */
 const E2E: Record<string, ScenarioE2E<unknown>> = {
+  launch: erased(LAUNCH_E2E),
+  catalog: erased(CATALOG_E2E),
+  orders: erased(ORDERS_E2E),
   returns: erased(RETURNS_E2E),
 };
 

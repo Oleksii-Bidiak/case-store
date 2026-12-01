@@ -80,10 +80,15 @@ export function exactName(text: string): RegExp {
  * A step's control. Its accessible name is the label — or, for a control in a
  * row of several, the label followed by the row it acts on
  * («Сторнувати «Повернення готівкою…»»), the way the panel names row actions.
+ * A registry tab carries its counter after the label («Юридичні 6»), so a tab
+ * may end in a number.
  */
 export function targetLocator(page: Page, target: ScenarioTarget): Locator {
+  const tail = target.role === "tab" ? "(?:\\s*\\d[\\d\\s]*)?" : "";
   return page.getByRole(target.role, {
-    name: new RegExp(`^${textPattern(target.label.text).source}(?:\\s+«.*»)?$`),
+    name: new RegExp(
+      `^${textPattern(target.label.text).source}(?:\\s+«.*»)?${tail}$`,
+    ),
   });
 }
 
