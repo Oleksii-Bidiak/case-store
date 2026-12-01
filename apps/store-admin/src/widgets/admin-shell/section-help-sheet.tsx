@@ -7,6 +7,7 @@ import { ChevronDownIcon } from "lucide-react";
 import { useAuth } from "@/entities/session";
 import {
   Badge,
+  Button,
   Sheet,
   SheetContent,
   SheetHeader,
@@ -19,8 +20,11 @@ import {
 import { dict } from "@/shared/config";
 import { cn } from "@/shared/lib/utils";
 import {
+  pinScenario,
   scenariosForPath,
   stepsOnPath,
+  unpinScenario,
+  usePinnedScenario,
   type Scenario,
   type ScenarioStep,
 } from "@/shared/lib/scenario";
@@ -32,7 +36,8 @@ interface SectionHelpSheetProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const FOCUS_RING =
+/** Focus ring of the plain-text controls here and in the pinned panel. */
+export const FOCUS_RING =
   "rounded-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /**
@@ -44,7 +49,8 @@ const FOCUS_RING =
  * «Сценарії» (TASK-2526) — the end-to-end jobs of B-14 as steps, those passing
  * through this screen first. The sheet always opens on «Про розділ»: the
  * content unmounts on close, so the tab is never remembered, and nothing
- * expands by itself.
+ * expands by itself. «Закріпити» on a scenario (TASK-2570) turns it into the
+ * panel under the screen (`ScenarioPanel`) and closes the sheet.
  *
  * The «Повний посібник адміністратора» link from the artboard is NOT rendered:
  * `docs/admin-guide.md` is not served by the app and has no hosted URL in
@@ -218,11 +224,26 @@ function ScenarioItem({
 }) {
   const [expanded, setExpanded] = useState(false);
   const stepsId = useId();
-  const here = new Set(stepsOnPath(scenario, pathname));
+  const titleId = useId();
+  const hereSteps = stepsOnPath(scenario, pathname);
+  const here = new Set(hereSteps);
+  const pinned = usePinnedScenario(SCENARIOS)?.scenario.id === scenario.id;
+
+  // Pressing the pinned one unpins it and leaves the sheet open. Pinning
+  // starts on the first step done on this screen (else the first step) and
+  // closes the sheet, so the panel is what the person sees next.
+  const togglePin = () => {
+    if (pinned) {
+      unpinScenario();
+      return;
+    }
+    pinScenario(scenario.id, hereSteps[0] ?? 0);
+    onNavigate();
+  };
 
   return (
     <li className="flex flex-col gap-1 rounded-md border border-border p-3">
-      <h4 className="text-sm font-semibold text-foreground">
+      <h4 id={titleId} className="text-sm font-semibold text-foreground">
         <button
           type="button"
           aria-expanded={expanded}
@@ -243,7 +264,19 @@ function ScenarioItem({
           />
         </button>
       </h4>
-      <p className="text-xs text-muted-foreground">{scenario.summary}</p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs text-muted-foreground">{scenario.summary}</p>
+        <Button
+          type="button"
+          size="sm"
+          variant={pinned ? "secondary" : "outline"}
+          aria-pressed={pinned}
+          aria-describedby={titleId}
+          onClick={togglePin}
+        >
+          {dict.header.scenarioPin}
+        </Button>
+      </div>
       <ol id={stepsId} hidden={!expanded} className="mt-2 flex flex-col gap-3">
         {scenario.steps.map((step, index) => (
           <ScenarioStepItem

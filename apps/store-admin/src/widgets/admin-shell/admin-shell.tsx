@@ -10,6 +10,7 @@ import { AdminSidebar } from "./admin-sidebar";
 import { SessionExpiredDialog } from "./session-expired-dialog";
 import { MobileNavDrawer } from "./mobile-nav-drawer";
 import { AdminHeader } from "./admin-header";
+import { ScenarioPanel } from "./scenario-panel";
 
 /**
  * AdminShell — the client shell that owns the mobile-nav open state.
@@ -66,6 +67,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
   // TASK-2538. UnsavedChangesProvider wraps the whole shell — the sidebar and
   // the drawer hold the links a dirty form must be guarded from — and renders
   // its single «Вийти без збереження?» dialog.
+  //
+  // TASK-2570. The pinned scenario panel is the column's row AFTER <main>, not
+  // a fixed overlay: <main> (flex-1) gives up the panel's height, so the panel
+  // never covers a screen action and sticky form bars stick above it.
   return (
     <UnsavedChangesProvider>
       <div className="flex h-screen overflow-clip">
@@ -93,6 +98,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               children
             )}
           </main>
+          <ScenarioPanel />
         </div>
         <SessionExpiredDialog />
       </div>

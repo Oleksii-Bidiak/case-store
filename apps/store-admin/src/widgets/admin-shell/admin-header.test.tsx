@@ -582,6 +582,108 @@ describe("AdminHeader — section help «Сценарії» (TASK-2526)", () => 
     ).toEqual(STAFF_SCENARIO.steps.map((step) => step.ownerOnly === true));
   });
 
+  describe("«Закріпити» (TASK-2570)", () => {
+    beforeEach(() => window.localStorage.clear());
+
+    const pinButton = (sheet: HTMLElement, title: string) => {
+      const card = within(sheet)
+        .getByRole("button", { name: title })
+        .closest("li");
+      expect(card).not.toBeNull();
+      return within(card!).getByRole("button", {
+        name: dict.header.scenarioPin,
+      });
+    };
+
+    it("is on every card without expanding it, unpressed", async () => {
+      mockPathname = "/returns/abc";
+      renderHeader();
+      const { sheet } = await openScenarios();
+
+      const buttons = within(sheet).getAllByRole("button", {
+        name: dict.header.scenarioPin,
+      });
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const button of buttons) {
+        expect(button).toBeVisible();
+        expect(button).toHaveAttribute("aria-pressed", "false");
+      }
+      expect(
+        pinButton(sheet, RETURNS_SCENARIO.title),
+      ).toHaveAccessibleDescription(RETURNS_SCENARIO.title);
+    });
+
+    it("pins on the first step done on this screen and closes the sheet", async () => {
+      mockPathname = "/returns/abc";
+      renderHeader();
+      const { user, sheet } = await openScenarios();
+
+      await user.click(pinButton(sheet, RETURNS_SCENARIO.title));
+
+      expect(
+        JSON.parse(window.localStorage.getItem("admin.scenario.pinned")!),
+      ).toEqual({
+        version: 1,
+        scenarioId: RETURNS_SCENARIO.id,
+        step: RETURNS_SCENARIO.steps.findIndex(
+          (step) => step.route === "/returns/[id]",
+        ),
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+    });
+
+    it("pins on the first step on a screen the scenario does not visit", async () => {
+      mockPathname = "/brands";
+      renderHeader();
+      const { user, sheet } = await openScenarios();
+
+      await user.click(pinButton(sheet, STAFF_SCENARIO.title));
+
+      expect(
+        JSON.parse(window.localStorage.getItem("admin.scenario.pinned")!),
+      ).toMatchObject({ scenarioId: STAFF_SCENARIO.id, step: 0 });
+    });
+
+    it("shows the pinned one pressed; pressing it unpins, pinning another replaces", async () => {
+      mockPathname = "/returns/abc";
+      window.localStorage.setItem(
+        "admin.scenario.pinned",
+        JSON.stringify({
+          version: 1,
+          scenarioId: RETURNS_SCENARIO.id,
+          step: 2,
+        }),
+      );
+      renderHeader();
+      const { user, sheet } = await openScenarios();
+
+      const returns = pinButton(sheet, RETURNS_SCENARIO.title);
+      const staff = pinButton(sheet, STAFF_SCENARIO.title);
+      expect(returns).toHaveAttribute("aria-pressed", "true");
+      expect(staff).toHaveAttribute("aria-pressed", "false");
+
+      await user.click(returns);
+      expect(window.localStorage.getItem("admin.scenario.pinned")).toBeNull();
+      expect(returns).toHaveAttribute("aria-pressed", "false");
+      // Unpinning leaves the sheet open.
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      await user.click(returns);
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      const reopened = await openScenarios();
+      await reopened.user.click(
+        pinButton(reopened.sheet, STAFF_SCENARIO.title),
+      );
+      expect(
+        JSON.parse(window.localStorage.getItem("admin.scenario.pinned")!),
+      ).toMatchObject({ scenarioId: STAFF_SCENARIO.id });
+    });
+  });
+
   it("links every step to its screen and closes the sheet on the way", async () => {
     mockPathname = "/returns/abc";
     renderHeader();

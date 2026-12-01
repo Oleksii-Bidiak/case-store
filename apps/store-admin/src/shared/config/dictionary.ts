@@ -144,6 +144,14 @@ export const dict = {
     scenarioNeedsRight: (phrase: string) =>
       `Потрібне право «${phrase}» — попросіть власника.`,
     scenarioOwnerOnly: "Цей крок робить власник магазину.",
+    // «Вести мене» (TASK-2570): a scenario pinned as a panel under the screen.
+    scenarioPin: "Закріпити",
+    scenarioPanelLabel: (title: string) => `Сценарій: ${title}`,
+    scenarioNext: "Далі",
+    scenarioUnpin: "Закрити сценарій",
+    scenarioStepShort: (n: number, total: number) => `${n}/${total}`,
+    scenarioPanelExpand: "Показати крок",
+    scenarioPanelCollapse: "Сховати крок",
   },
 
   login: {
