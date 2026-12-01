@@ -1,5 +1,6 @@
 {
   "//": "Standalone tsconfig for the Playwright E2E suite (root-level, outside the app workspaces). Not part of `npm run typecheck`; Playwright transpiles specs itself.",
+  "///": "Also the ONE tsconfig Playwright applies to every file it loads (`tsconfig` in playwright.config.ts, TASK-2527): admin-scenarios.spec.ts imports the admin's scenario data, whose `@/…` imports resolve through `paths` below. Without it Playwright reads apps/store-admin/tsconfig.json, whose `extends` of a workspace package it cannot resolve.",
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
@@ -9,7 +10,10 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@/*": ["../apps/store-admin/src/*"]
+    }
   },
   "include": ["../playwright.config.ts", "**/*.ts"]
 }

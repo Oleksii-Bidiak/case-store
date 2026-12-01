@@ -8,6 +8,7 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { ORDERS_SCENARIO } from "@/features/order-status-update/scenario";
 import { AdminShell } from "./admin-shell";
 
 // usePathname drives AdminNavList's active route + AdminShell's close-on-route
@@ -79,6 +80,32 @@ describe("AdminShell — page scroll container (TASK-1989)", () => {
 
     const column = screen.getByRole("main").parentElement!;
     expect(column).toHaveClass("min-w-0");
+  });
+});
+
+describe("AdminShell — pinned scenario panel (TASK-2570)", () => {
+  afterEach(() => window.localStorage.clear());
+
+  it("puts the panel in the column after <main>, never inside it", () => {
+    window.localStorage.setItem(
+      "admin.scenario.pinned",
+      JSON.stringify({ version: 1, scenarioId: "orders", step: 0 }),
+    );
+    renderWithProviders(<AdminShell>page content</AdminShell>);
+
+    const main = screen.getByRole("main");
+    const panel = screen.getByRole("complementary", {
+      name: dict.header.scenarioPanelLabel(ORDERS_SCENARIO.title),
+    });
+    expect(main).toHaveClass("flex-1");
+    expect(main.nextElementSibling).toBe(panel);
+    expect(main).not.toContainElement(panel);
+    expect(panel).not.toHaveClass("fixed");
+  });
+
+  it("renders no panel while nothing is pinned", () => {
+    renderWithProviders(<AdminShell>page content</AdminShell>);
+    expect(screen.getByRole("main").nextElementSibling).toBeNull();
   });
 });
 

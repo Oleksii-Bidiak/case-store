@@ -28,6 +28,9 @@ const DATABASE_URL =
 
 export default defineConfig({
   testDir: "./e2e",
+  // One tsconfig for every loaded file (TASK-2527): its `paths` resolve the
+  // `@/…` imports of the admin code admin-scenarios.spec.ts reads.
+  tsconfig: "./e2e/tsconfig.json",
   fullyParallel: true,
   // Serial locally: parallel workers stampede the dev server's on-demand
   // compilation (page.goto times out cold) and share one Redis rate-limit

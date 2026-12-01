@@ -1574,7 +1574,7 @@ LiqPay. Осі: хто (гість / новий акаунт у чекауті /
 ## B-14 · TASK-2525 — Сценарії онбордингу адмінки
 
 **Джерела.** Рядки TASK-2525 і TASK-2404, підсекція «O» у `BACKLOG.md`;
-[`admin-tour.md`](../admin-tour.md); зміст [`admin-guide.md`](../admin-guide.md);
+[`admin-tour.md`](../archive/admin-tour.md); зміст [`admin-guide.md`](../admin-guide.md);
 [`user-stories.md`](../user-stories.md) (персони В, К, О); «Довідка розділу»
 (`apps/store-admin/src/widgets/admin-shell/model/help-content.ts`, `section-help-sheet.tsx`); рядок
 «Знахідки» проходу [🔁] на демо в [`session-runbook.md`](../session-runbook.md); рядки побажань
