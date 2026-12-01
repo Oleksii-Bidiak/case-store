@@ -363,9 +363,17 @@ describe('grantable and non-grantable permissions', () => {
   it('keeps every other permission grantable — non-grantable is the rare exception', () => {
     expect(NON_GRANTABLE_PERMISSIONS.map((p) => p.key).sort()).toEqual([
       'audit:read',
+      'onboarding:launch',
       'staff:read',
       'staff:write',
     ]);
+  });
+
+  it('keeps the launch checklist to the owner and admins (TASK-2528)', () => {
+    // A shop's own launch is the owner's and their deputy's business: a manager with
+    // `analytics:read` sees the dashboard but never this card.
+    expect(isKnownPermission('onboarding:launch')).toBe(true);
+    expect(isGrantablePermission('onboarding:launch')).toBe(false);
   });
 
   it('puts the non-grantable keys in their own zone, so a UI cannot render them by accident', () => {

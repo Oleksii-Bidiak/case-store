@@ -170,6 +170,9 @@ export const PERM = {
   staffRead: "staff:read",
   staffWrite: "staff:write",
   auditRead: "audit:read",
+  // TASK-2528 — the dashboard's «Запуск магазину» card. Non-grantable like the three
+  // above: only the owner and deputy admins hold it, by level.
+  onboardingLaunch: "onboarding:launch",
 
   // Plan 186 (TASK-665): the homepage as a list of blocks. home:write arrived
   // backfilled from carousels:write / banners:write, home:read from home:write.
