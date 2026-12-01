@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { LOGO_LIBRARY_MIME } from '../../../src/seo-settings/store-logo.constants';
+import { SEED_CONTACT_EMAIL, SEED_CONTACT_PHONE } from '../../../src/site-contact/seed-contacts';
 import { renderLogoImage } from '../lib/images/seed-image.generator';
 import { createSeedMediaRegistry } from '../lib/media-assets';
 import { STORE_NAME } from '../lib/store';
@@ -24,8 +25,8 @@ export async function seedSiteContactSettings(prisma: PrismaClient) {
     update: {},
     create: {
       id: SINGLETON_ID,
-      email: 'support@casestore.ua',
-      phone: '+380 44 000 0000',
+      email: SEED_CONTACT_EMAIL,
+      phone: SEED_CONTACT_PHONE,
       workingHours: 'Пн–Нд: 9:00 – 20:00',
       ...DEMO_MESSENGERS,
     },

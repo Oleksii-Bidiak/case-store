@@ -29,6 +29,7 @@ import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 
 import { ImageProcessor } from '../../../../src/storage/image-processor.service';
+import { SEED_IMAGE_FILE_NAME_SOURCE } from '../../../../src/storage/seed-image-name';
 import { PRODUCTS_SUBDIR } from '../../../../src/storage/storage-subdirs';
 import { ICON_STROKE_WIDTH, ICON_VIEWBOX, iconMarkup } from './icon-paths';
 import { PALETTES, type PaletteId } from './palettes';
@@ -103,8 +104,12 @@ const ACCENTS = [
 
 // ─── Output location ────────────────────────────────────────────────────────
 
-/** Only ever matches this generator's own output — see {@link pruneSeedImages}. */
-const SEED_FILE_RE = /^seed-[0-9a-f]{16}\.webp$/;
+/**
+ * Only ever matches this generator's own output — see {@link pruneSeedImages}. The name
+ * is shared with the API's launch checklist (TASK-2528), which reads it to tell the
+ * seeded monogram from an owner's logo.
+ */
+const SEED_FILE_RE = new RegExp(`^${SEED_IMAGE_FILE_NAME_SOURCE}$`);
 
 /** Mirrors `ProductImageService`: the URL path ServeStaticModule serves UPLOAD_DEST at. */
 const PUBLIC_UPLOADS_PREFIX = '/uploads/';
