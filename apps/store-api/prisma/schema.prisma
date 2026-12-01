@@ -1459,6 +1459,10 @@ model SeoSettings {
   /// this, and every older token stops working at once — no table of issued tokens
   /// to walk. Never shown on the storefront (the entity maps fields explicitly).
   previewTokenVersion    Int      @default(0) @map("preview_token_version")
+  /// The owner hid the dashboard's «Запуск магазину» card (TASK-2528). Written with raw
+  /// SQL that leaves `updatedAt` alone (it is the SEO form's edit version), and never
+  /// shown on the storefront or in the SEO DTOs (the entity maps fields explicitly).
+  launchChecklistHidden  Boolean  @default(false) @map("launch_checklist_hidden")
   createdAt              DateTime @default(now()) @map("created_at")
   updatedAt              DateTime @updatedAt @map("updated_at")
 
