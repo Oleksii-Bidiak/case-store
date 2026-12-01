@@ -4,12 +4,14 @@ import { Pool } from "pg";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./fixtures/test";
 import { API_PORT } from "./fixtures/ports";
+import { waitForHydration } from "./fixtures/hydration";
 // Importing the seed module also loads the API's env file, so DATABASE_URL is
 // the same database the webServer-booted API reads.
 import {
   E2E_ADMIN_EMAIL,
   E2E_ADMIN_PASSWORD,
   E2E_CATEGORY_SLUG,
+  E2E_PRODUCT_SLUG,
 } from "./fixtures/seed-e2e";
 
 /**
@@ -304,6 +306,115 @@ test("on a product preview the bar rides above the buy bar up to lg", async ({
     })
     .toBeLessThanOrEqual(1);
 });
+
+// TASK-2614 (SF-PDP-45) — the PDP buy bar is fixed up to `lg`, but only the
+// cart / checkout bar reserved room after the footer, and only below `md`: at
+// 390 and 768 the footer's last row (the payment chips) stayed under the bars
+// at the end of the scroll. <body> now pads by the measured bar height below
+// `lg`; the preview strip adds its own height through its spacer, the inset is
+// counted once.
+const BAR_WIDTHS = [390, 768, 1440] as const;
+
+test("on a product preview the footer's last row clears the bars at the end of the scroll", async ({
+  page,
+  request,
+}) => {
+  const { token } = await issuePreviewLink(request, {
+    type: "product",
+    id: hiddenProductId,
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/preview?token=${encodeURIComponent(token)}`);
+  await expect(page).toHaveURL(new RegExp(`/products/${HIDDEN_SLUG}$`));
+  await expect(
+    page.getByRole("heading", { level: 1, name: HIDDEN_NAME }),
+  ).toBeVisible();
+  await expect(page.getByTestId("preview-bar")).toBeVisible();
+
+  for (const width of BAR_WIDTHS) {
+    await expectFooterClearsBars(page, width);
+  }
+});
+
+test("on a published product page the footer's last row clears the buy bar at the end of the scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/products/${E2E_PRODUCT_SLUG}`);
+  await expect(
+    page.getByRole("heading", { level: 1, name: /E2E Test Product/i }),
+  ).toBeVisible();
+  await expect(page.getByTestId("preview-bar")).toHaveCount(0);
+
+  for (const width of BAR_WIDTHS) {
+    await expectFooterClearsBars(page, width);
+  }
+});
+
+test("at 768 the add-to-cart toast stacks above the buy bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto(`/products/${E2E_PRODUCT_SLUG}`);
+  const buyBar = page.getByTestId("mobile-atc-bar");
+  await expect(buyBar).toBeVisible();
+  const buy = buyBar.getByRole("button");
+  await waitForHydration(buy);
+  await buy.click();
+
+  const toast = page
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: "Додано ✓" });
+  await expect(toast).toBeVisible();
+  // sonner slides the toast in — poll until it settles above the bar.
+  await expect
+    .poll(
+      async () => {
+        const t = await toast.boundingBox();
+        const b = await buyBar.boundingBox();
+        if (!t || !b) return Number.POSITIVE_INFINITY;
+        return t.y + t.height - b.y;
+      },
+      { message: "the toast's bottom edge vs the buy bar's top at 768" },
+    )
+    .toBeLessThanOrEqual(1);
+});
+
+/**
+ * At `width`, scroll to the very end and compare the bottom of the footer's
+ * last row (the payment chips) with the top of the topmost fixed bottom bar
+ * that is drawn — the preview strip and/or the PDP buy bar; the viewport's
+ * bottom edge when none is. Polled: the buy bar publishes its height after it
+ * measures itself, and the reserve follows.
+ */
+async function expectFooterClearsBars(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  const buyBar = page.getByTestId("mobile-atc-bar");
+  if (width < 1024) await expect(buyBar, `${width}`).toBeVisible();
+  else await expect(buyBar, `${width}`).toBeHidden();
+
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          const row = document.querySelector(
+            'footer ul[aria-label="Способи оплати"]',
+          );
+          if (!row) return Number.POSITIVE_INFINITY;
+          const tops = ["preview-bar", "mobile-atc-bar"]
+            .map((id) => document.querySelector(`[data-testid="${id}"]`))
+            .map((el) => el?.getBoundingClientRect())
+            .filter((r): r is DOMRect => !!r && r.height > 0)
+            .map((r) => r.top);
+          const barTop = Math.min(window.innerHeight, ...tops);
+          return row.getBoundingClientRect().bottom - barTop;
+        }),
+      { message: `the payment chips clear the bars at ${width}` },
+    )
+    .toBeLessThanOrEqual(1);
+}
 
 // TASK-2600 (AD-PROD-79) — draft mode bypasses Next's Data Cache and fetch
 // dedupe, so every render read /api/seo-settings once per consumer (6 times),

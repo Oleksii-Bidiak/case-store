@@ -585,16 +585,21 @@
   }
 
   /* Room for a fixed bottom bar (TASK-864). A bar that pins a page's primary
-     action to the bottom edge below `md` marks itself `data-mobile-bar`; while
-     one is mounted, <body> gets bottom padding AFTER the footer, so at the very
-     end of the scroll the bar sits over this empty band instead of the footer's
-     last row (payment chips, copyright). A padding on the page view could not
-     do this — the footer renders after it. `:has()` re-evaluates live, so the
+     action to the bottom edge marks itself `data-mobile-bar`; while one is
+     mounted, <body> gets bottom padding AFTER the footer, so at the very end of
+     the scroll the bar sits over this empty band instead of the footer's last
+     row (payment chips, copyright). A padding on the page view could not do
+     this — the footer renders after it. `:has()` re-evaluates live, so the
      reserve exists exactly while a bar does (an empty cart, a finished order
-     have none), and from `md` up — where the bar dissolves — there is none. */
+     have none). The band is the bar's MEASURED height (`--mobile-bar-inset`),
+     read below `lg` because the PDP buy bar is drawn up to `lg` (TASK-2614);
+     the cart / checkout MobilePayBar dissolves from `md` (`md:contents`) and
+     measures 0, so it adds nothing at 768–1023. The signed-preview strip keeps
+     its own in-flow spacer for its height, so the total under the footer is
+     strip + inset, the inset counted once. */
   body:has([data-mobile-bar]) {
-    @variant max-md {
-      padding-bottom: --spacing(24);
+    @variant max-lg {
+      padding-bottom: var(--mobile-bar-inset, 0px);
     }
   }
 
@@ -604,16 +609,18 @@
      (`mobileOffset`, <600px) — sonner's own defaults, 24px and 16px, expressed
      on the spacing scale. A mounted MobilePayBar / MobileAtcBar publishes its
      measured height as `--mobile-bar-inset` on <html> (`useMobileBarInset`);
-     below `md` — where the bar is drawn — the toast stacks that much higher, so
-     it sits above the bar instead of over the action focus was just sent to.
-     From `md` up the bar dissolves and the inset is ignored here, so desktop
-     placement never moves. The cart sheet's own toaster does not opt in. */
+     below `lg` — the PDP buy bar is drawn up to `lg` (TASK-2614) — the toast
+     stacks that much higher, so it sits above the bar instead of over the
+     action focus was just sent to. The cart / checkout bar dissolves from `md`
+     and measures 0, so 768–1023 there is unchanged; from `lg` up the inset is
+     ignored here, so desktop placement never moves. The cart sheet's own
+     toaster does not opt in. */
   :root {
     --toast-offset-bottom: --spacing(6);
     --toast-mobile-offset-bottom: --spacing(4);
   }
   :root {
-    @variant max-md {
+    @variant max-lg {
       --toast-offset-bottom: calc(--spacing(6) + var(--mobile-bar-inset, 0px));
       --toast-mobile-offset-bottom: calc(
         --spacing(4) + var(--mobile-bar-inset, 0px)

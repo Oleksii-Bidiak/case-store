@@ -30,7 +30,10 @@ export function previewExitHref(pathname: string): string {
  * load so the next render is the public, cached page.
  *
  * Renders an in-flow spacer as well, so at the end of the scroll the bar sits
- * over empty room instead of the footer's last row.
+ * over empty room instead of the footer's last row. The spacer covers the
+ * strip's own height only; a page's fixed bar under it reserves its inset
+ * through the <body> padding in globals.css (TASK-2614), so it is not counted
+ * twice.
  */
 export function PreviewBar({ expiresAt }: PreviewBarProps) {
   const pathname = usePathname() || "/";

@@ -70,6 +70,13 @@ describe("MobileAtcBar", () => {
     ).toBeNull();
   });
 
+  it("marks itself data-mobile-bar so <body> reserves room under the footer (TASK-2614)", () => {
+    renderWithProviders(<MobileAtcBar {...props} />);
+    expect(screen.getByTestId("mobile-atc-bar")).toHaveAttribute(
+      "data-mobile-bar",
+    );
+  });
+
   it("offers the outline «Повідомити»-style CTA for a sold-out position, not a grey disabled «Купити»", () => {
     renderWithProviders(<MobileAtcBar {...props} inStock={false} />);
     expect(

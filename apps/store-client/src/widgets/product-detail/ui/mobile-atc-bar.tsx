@@ -26,7 +26,9 @@ interface MobileAtcBarProps {
  * MobileAtcBar — a sticky bottom bar shown below `lg` (where the info column
  * sits under the gallery) with the current price and the primary cart action, so it is always within thumb
  * reach while the shopper scrolls the description. The page adds bottom
- * padding so this never covers content.
+ * padding so this never covers content, and it marks itself `data-mobile-bar`
+ * so globals.css pads <body> after the footer by its measured height — at the
+ * end of the scroll the footer's last row stays clear of it (TASK-2614).
  *
  * It mirrors the buy box's cart state (TASK-874): «Купити» while the position
  * is not in the cart, «В кошику» (or «Товар закінчився») once it is — the view
@@ -59,6 +61,7 @@ export function MobileAtcBar({
     <div
       ref={barRef}
       data-testid="mobile-atc-bar"
+      data-mobile-bar=""
       className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/94 px-4 py-2.5 backdrop-blur-md lg:hidden"
     >
       <div className="mx-auto flex max-w-page items-center gap-3">
