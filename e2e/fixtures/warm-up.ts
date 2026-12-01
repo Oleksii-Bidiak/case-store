@@ -64,6 +64,8 @@ const ADMIN_ROUTES = [
   "/users",
   // TASK-692: opened by deep link in admin-analytics.spec.ts.
   "/analytics",
+  // TASK-2527: the returns scenario of admin-scenarios.spec.ts.
+  "/returns",
 ];
 
 /** Mirrors `ADMIN_UI_SESSION_COOKIE` in store-admin's shared config. */
