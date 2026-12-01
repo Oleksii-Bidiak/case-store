@@ -200,7 +200,9 @@ export const CATALOG_E2E: ScenarioE2E<CatalogState> = {
           exact: true,
         });
         await expect(section.getByText(state.attributeLabel)).toBeVisible();
-        await expect(section.getByText(a.filterableBadge)).toBeVisible();
+        await expect(
+          section.getByText(a.filterableBadge, { exact: true }),
+        ).toBeVisible();
         await expect(page.getByText(/^Незбережені зміни/)).toHaveCount(0);
 
         const definition = await withPrisma((prisma) =>

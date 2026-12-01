@@ -4,7 +4,7 @@ import { dict } from "../../apps/store-admin/src/shared/config";
 import { waitForHydration } from "../fixtures/hydration";
 import { CLIENT_ORIGIN } from "../fixtures/ports";
 import { E2E_PRODUCT_SLUG } from "../fixtures/seed-e2e";
-import { ensureAt, withPrisma, type ScenarioE2E } from "./scenario-e2e";
+import { ensureAt, field, withPrisma, type ScenarioE2E } from "./scenario-e2e";
 
 /**
  * Сц6 «Промокод і головна під акцію» in a browser
@@ -130,13 +130,13 @@ export const PROMO_E2E: ScenarioE2E<PromoState> = {
         await page.goto("/discounts");
         await page.getByRole("link", { name: d.add, exact: true }).click();
         await expect(page).toHaveURL(/\/discounts\/new$/);
-        const code = page.getByLabel(f.code, { exact: true });
+        const code = field(page, f.code);
         await waitForHydration(page.locator("form").filter({ has: code }));
 
         await code.fill(state.code);
-        await page.getByLabel(f.value, { exact: true }).fill("10");
-        await page.getByLabel(f.maxRedemptions, { exact: true }).fill("5");
-        await page.getByLabel(f.perUserLimit, { exact: true }).fill("1");
+        await field(page, f.value).fill("10");
+        await field(page, f.maxRedemptions).fill("5");
+        await field(page, f.perUserLimit).fill("1");
         // Private until published here — off by default.
         const onPromo = page.getByRole("switch", {
           name: f.showOnPromoPage,
@@ -197,7 +197,7 @@ export const PROMO_E2E: ScenarioE2E<PromoState> = {
         await page.goto("/banners");
         await page.getByRole("link", { name: b.add, exact: true }).click();
         await expect(page).toHaveURL(/\/banners\/new$/);
-        const title = page.getByLabel(bf.title, { exact: true });
+        const title = field(page, bf.title);
         await waitForHydration(page.locator("form").filter({ has: title }));
 
         // The bar needs no picture; the banner stays a draft, off the site.
@@ -235,7 +235,7 @@ export const PROMO_E2E: ScenarioE2E<PromoState> = {
         await page.goto("/carousels");
         await page.getByRole("link", { name: cr.add, exact: true }).click();
         await expect(page).toHaveURL(/\/carousels\/new$/);
-        const title = page.getByLabel(cf.title, { exact: true });
+        const title = field(page, cf.title);
         await waitForHydration(page.locator("form").filter({ has: title }));
 
         await title.fill(state.carouselTitle);

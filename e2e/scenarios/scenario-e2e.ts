@@ -77,6 +77,18 @@ export function exactName(text: string): RegExp {
 }
 
 /**
+ * The field labelled exactly `text`. A required field's `<label>` ends in a
+ * decorative « *» (`shared/ui/label.tsx`, aria-hidden, so the control's
+ * accessible name stays bare) — but `getByLabel` matches the label's TEXT, star
+ * included, so `{ exact: true }` never finds a required field. Use this instead.
+ */
+export function field(scope: Page | Locator, text: string): Locator {
+  return scope.getByLabel(
+    new RegExp(`^${textPattern(text).source}(?:\\s*\\*)?$`),
+  );
+}
+
+/**
  * A step's control. Its accessible name is the label — or, for a control in a
  * row of several, the label followed by the row it acts on
  * («Сторнувати «Повернення готівкою…»»), the way the panel names row actions.

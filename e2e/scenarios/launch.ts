@@ -64,6 +64,9 @@ const seo = dict.seoSettingsForm;
 const ds = dict.deliverySettingsForm;
 const pp = dict.pickupPointForm;
 
+/** The storefront's `SITE_NAME` (`store-client/src/shared/config/site.ts`): what it shows when the shop has no name. */
+const STOREFRONT_FALLBACK_NAME = "CaseStore";
+
 /** Resolves once a write to `url` answered, failing on a refusal. */
 function expectWrite(page: Page, url: RegExp): Promise<void> {
   return page
@@ -341,13 +344,18 @@ export const LAUNCH_E2E: ScenarioE2E<LaunchState> = {
         );
         expect(row.siteName).toBe(`E2E Магазин ${state.run}`);
 
-        // Back through the form: the save purges the storefront's cache.
-        await name.fill(before);
+        // Back through the form: the save purges the storefront's cache. The
+        // form cannot CLEAR the name (a blank field is sent as «no change»,
+        // TASK-2719), so a shop that had none gets the storefront's own
+        // fallback written instead — the same «CaseStore» every storefront spec
+        // expects — and teardown puts the row back to null without the
+        // storefront ever showing anything else.
+        await name.fill(before || STOREFRONT_FALLBACK_NAME);
         const restored = expectWrite(page, /\/api\/admin\/seo-settings$/);
         await target.click();
         await restored;
         await expect(unsavedBar(page)).toHaveCount(0);
-        state.dirty.seo = false;
+        state.dirty.seo = before === "";
       },
     },
 

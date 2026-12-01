@@ -10,6 +10,7 @@ import { waitForHydration } from "../fixtures/hydration";
 import { E2E_ADMIN_EMAIL } from "../fixtures/seed-e2e";
 import {
   ensureAt,
+  field,
   textPattern,
   withPrisma,
   type ScenarioE2E,
@@ -80,13 +81,9 @@ async function wizardToAccess(page: Page, state: StaffState): Promise<Locator> {
   await open.click();
   const wizard = page.getByRole("dialog", { name: s.createHeading });
   await expect(wizard).toBeVisible();
-  await wizard.getByLabel(s.fieldEmail, { exact: true }).fill(state.email);
-  await wizard
-    .getByLabel(s.fieldFirstName, { exact: true })
-    .fill(state.firstName);
-  await wizard
-    .getByLabel(s.fieldLastName, { exact: true })
-    .fill(state.lastName);
+  await field(wizard, s.fieldEmail).fill(state.email);
+  await field(wizard, s.fieldFirstName).fill(state.firstName);
+  await field(wizard, s.fieldLastName).fill(state.lastName);
   await wizard.getByRole("button", { name: s.next, exact: true }).click();
   await expect(
     wizard.getByRole("radio", { name: s.levelManagerOption, exact: true }),
@@ -183,9 +180,7 @@ export const STAFF_E2E: ScenarioE2E<StaffState> = {
           name: s.templateCreateHeading,
         });
         await expect(dialog).toBeVisible();
-        await dialog
-          .getByLabel(s.templateName, { exact: true })
-          .fill(state.template);
+        await field(dialog, s.templateName).fill(state.template);
         // One tick at least — the first box of the grid.
         await dialog.getByRole("checkbox").first().click();
         await expect(
@@ -225,9 +220,7 @@ export const STAFF_E2E: ScenarioE2E<StaffState> = {
           .getByRole("option", { name: state.template, exact: true })
           .click();
         await wizard.getByRole("button", { name: s.next, exact: true }).click();
-        await wizard
-          .getByLabel(s.fieldPassword, { exact: true })
-          .fill(state.password);
+        await field(wizard, s.fieldPassword).fill(state.password);
       },
       async act({ page, state, target }) {
         const created = expectWrite(page, "POST", /\/api\/admin\/staff$/);
