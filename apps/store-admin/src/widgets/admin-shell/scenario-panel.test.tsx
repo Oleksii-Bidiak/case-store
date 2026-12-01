@@ -343,10 +343,75 @@ describe("ScenarioPanel (TASK-2570)", () => {
     expect(
       within(getPanel(RETURNS_SCENARIO.title)).getByText(
         dict.header.scenarioNeedsRight(
-          RETURNS_SCENARIO.steps[payout].right!.phrase,
+          RETURNS_SCENARIO.steps[payout].rights![0].phrase,
         ),
       ),
     ).toBeInTheDocument();
+  });
+
+  it("offers no way into a step the viewer has no right for", () => {
+    // Away from the step's screen, where «Відкрити екран» would otherwise show.
+    mockPathname = "/";
+    mockSession = {
+      isOwner: false,
+      isAdmin: false,
+      permissions: ["returns:read", "returns:write", "orders:read"],
+    };
+    pinScenario("returns", indexOf(RETURNS_SCENARIO, "returns.payout"));
+    renderPanel();
+
+    expect(
+      within(getPanel(RETURNS_SCENARIO.title)).queryByRole("link", {
+        name: dict.header.scenarioOpenScreen,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("names the second right a payout needs when only that one is missing", () => {
+    mockPathname = "/";
+    mockSession = {
+      isOwner: false,
+      isAdmin: false,
+      permissions: ["returns:read", "orders:read", "payments:refund"],
+    };
+    const payout = indexOf(RETURNS_SCENARIO, "returns.payout");
+    pinScenario("returns", payout);
+    renderPanel();
+
+    const panel = getPanel(RETURNS_SCENARIO.title);
+    const missing = RETURNS_SCENARIO.steps[payout].rights!.find(
+      (right) => right.permission === "returns:write",
+    );
+    expect(missing).toBeDefined();
+    expect(
+      within(panel).getByText(dict.header.scenarioNeedsRight(missing!.phrase)),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("link", {
+        name: dict.header.scenarioOpenScreen,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("«Далі» onto a step without the right moves the step but opens nothing", async () => {
+    mockPathname = "/";
+    mockSession = {
+      isOwner: false,
+      isAdmin: false,
+      permissions: ["returns:read", "returns:write", "orders:read"],
+    };
+    const payout = indexOf(RETURNS_SCENARIO, "returns.payout");
+    pinScenario("returns", payout - 1);
+    renderPanel();
+
+    await userEvent.click(
+      within(getPanel(RETURNS_SCENARIO.title)).getByRole("button", {
+        name: dict.header.scenarioNext,
+      }),
+    );
+
+    expect(storedStep()).toBe(payout);
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it("tells a deputy admin, not the owner, that an owner-only step is the owner's", () => {

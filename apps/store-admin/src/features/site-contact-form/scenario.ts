@@ -105,7 +105,7 @@ export const LAUNCH_SCENARIO: Scenario = {
       target: { role: "button", label: contactsSubmit },
       do: `«${navContacts.text}»: «${email.text}», «${phone.text}» і «${hours.text}» — у кожного дня перемикач «${dayOpen.text}», а «${copyMonday.text}» копіює понеділок. Потім «${contactsSubmit.text}». Після демо-наповнення поля вже містять приклади (support@casestore.ua) — заповнене ще не означає ваше.`,
       expect: `З'являється «${contactsSaved.text}». Поки не збережено, внизу видно «${unsaved.text}» і «${discard.text}», а спроба піти зі сторінки питає «${leaveTitle.text}»`,
-      right: editContacts,
+      rights: [editContacts],
     },
     {
       id: "launch.store-name",
@@ -114,7 +114,7 @@ export const LAUNCH_SCENARIO: Scenario = {
       target: { role: "button", label: seoSubmit },
       do: `«${navSeo.text}», розділ «${storeSection.text}»: «${siteName.text}» → «${seoSubmit.text}». Логотип — «${logoUpload.text}» (або «${logoReplace.text}»): картинка зберігається одразу, без кнопки «${seoSubmit.text}».`,
       expect: `З'являється «${seoSaved.text}». Назва йде у вкладку браузера, прев'ю посилань і листи. Напис у самому логотипі змінює розробник.`,
-      right: editSeo,
+      rights: [editSeo],
     },
     {
       id: "launch.legal",
@@ -123,7 +123,7 @@ export const LAUNCH_SCENARIO: Scenario = {
       target: { role: "tab", label: tabLegal },
       do: `«${navPages.text}» → вкладка «${tabLegal.text}»: відкрийте кожну сторінку, замініть заглушки в квадратних дужках (як «[ЄДРПОУ або ІПН]») своїми даними → «${save.text}».`,
       expect: `З'являється «${pageSaved.text}». Демо-сторінки вже опубліковані разом із заглушками, і покупці бачать їх у розділі /legal сайту; на чекауті покупець погоджується з офертою й політикою конфіденційності.`,
-      right: editPages,
+      rights: [editPages],
     },
     {
       id: "launch.delivery",
@@ -132,7 +132,7 @@ export const LAUNCH_SCENARIO: Scenario = {
       target: { role: "button", label: deliverySubmit },
       do: `«${navDelivery.text}»: увімкніть потрібні способи — «${np.text}», «${pickup.text}», «${courier.text}», «${other.text}». Для «${courier.text}» вкажіть «${courierCity.text}» і «${courierPrice.text}». Потім «${deliverySubmit.text}».`,
       expect: `З'являється «${deliverySaved.text}», на чекауті — лише увімкнені способи. Якщо вимкнути всі, зверху «${allOff.text}», а «${deliverySubmit.text}» недоступна.`,
-      right: editDelivery,
+      rights: [editDelivery],
     },
     {
       id: "launch.pickup",
@@ -141,7 +141,7 @@ export const LAUNCH_SCENARIO: Scenario = {
       target: { role: "button", label: addPoint },
       do: `Там само, у ввімкненій картці «${pickup.text}»: «${addPoint.text}» → у вікні «${pointDialog.text}»: «${pointName.text}», «${pointCity.text}», «${pointAddress.text}», «${pointActive.text}» → «${pointSubmit.text}».`,
       expect: `З'являється «${pointSaved.text}», точка в списку — «${pointShown.text}». Точка зберігається одразу, а сам перемикач картки — кнопкою внизу. Без активної точки самовивозу на чекауті немає; одна точка обирається сама, з кількох покупець вибирає.`,
-      right: editDelivery,
+      rights: [editDelivery],
     },
     {
       id: "launch.payment",
@@ -158,7 +158,7 @@ export const LAUNCH_SCENARIO: Scenario = {
       target: { role: "tab", label: tabNew },
       do: `Оформіть пробне замовлення на сайті, як покупець. Потім «${navOrders.text}» → вкладка «${tabNew.text}».`,
       expect: `Замовлення на першому місці у вкладці «${tabNew.text}». Далі — сценарій «Замовлення від нового до оплаченого».`,
-      right: readOrders,
+      rights: [readOrders],
     },
   ],
 };

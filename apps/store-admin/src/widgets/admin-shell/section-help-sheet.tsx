@@ -22,6 +22,7 @@ import { cn } from "@/shared/lib/utils";
 import {
   pinScenario,
   scenariosForPath,
+  stepBlock,
   stepsOnPath,
   unpinScenario,
   usePinnedScenario,
@@ -308,9 +309,11 @@ function ScenarioStepItem({
 }) {
   const { can, isOwner } = useAuth();
   const labelId = useId();
-  const missingRight =
-    step.right && !can(step.right.permission) ? step.right : null;
-  const lacksOwner = step.ownerOnly === true && !isOwner;
+  const { right: missingRight, ownerOnly: lacksOwner } = stepBlock(
+    step,
+    can,
+    isOwner,
+  );
 
   return (
     <li
@@ -344,7 +347,8 @@ function ScenarioStepItem({
           {dict.header.scenarioOwnerOnly}
         </p>
       ) : null}
-      {step.surface ? null : (
+      {/* Without the right the step promises nothing — no way into the screen. */}
+      {step.surface || missingRight || lacksOwner ? null : (
         <Link
           href={step.entry}
           aria-describedby={labelId}

@@ -100,7 +100,7 @@ export const PROMO_SCENARIO: Scenario = {
       target: { role: "button", label: discountSubmit },
       do: `«${navDiscounts.text}» → «${discountsAdd.text}»: «${code.text}» (або «${generate.text}»), «${discountType.text}», «${discountValue.text}». Обмеження — «${minSpend.text}», «${maxRedemptions.text}», «${perUser.text}»; «${startsAt.text}» і «${expiresAt.text}» — за київським часом, порожнє — без обмеження. Перемикач «${showOnPromo.text}» спершу вимкнений: увімкніть, якщо код для всіх → «${discountSubmit.text}».`,
       expect: `З'являється «${discountCreated.text}», код у списку; з перемикачем — з позначкою «${onPromoPage.text}». У кошику код діє одразу, поки «${active.text}» увімкнено.`,
-      right: editPromo,
+      rights: [editPromo],
     },
     {
       id: "promo.storefront",
@@ -125,7 +125,7 @@ export const PROMO_SCENARIO: Scenario = {
       target: { role: "button", label: bannerSubmit },
       do: `«${navBanners.text}» → «${bannersAdd.text}» → «${placement.text}»: «${hero.text}» і «${tiles.text}» — верх головної, «${promoBanner.text}» — смуга посередині (сайт показує лише перший), «${bar.text}» — над шапкою на всіх сторінках. «${bannerTitle.text}», зображення, «${bannerStatus.text}» → «${bannerSubmit.text}».`,
       expect: `З'являється «${bannerCreated.text}», банер — у своєму місці списку. На сайті він лише з «${bannerStatus.text}» = «${bannerPublished.text}». Карта всіх місць сайту — розділ «${contentMap.text}».`,
-      right: editBanners,
+      rights: [editBanners],
     },
     {
       id: "promo.carousel",
@@ -134,7 +134,7 @@ export const PROMO_SCENARIO: Scenario = {
       target: { role: "button", label: carouselSubmit },
       do: `«${navCarousels.text}» → «${carouselsAdd.text}» → «${carouselTitle.text}», «${source.text}» = «${manual.text}» → пошук товару → «${itemAdd.text}» (порядок у списку — порядок на сайті) → «${carouselSubmit.text}».`,
       expect: `З'являється «${carouselCreated.text}», карусель у списку — поки «${draft.text}».`,
-      right: editCarousels,
+      rights: [editCarousels],
     },
     {
       id: "promo.publish",
@@ -143,7 +143,7 @@ export const PROMO_SCENARIO: Scenario = {
       target: { role: "menuitem", label: publish },
       do: `У списку каруселей — меню «⋯» рядка → «${publish.text}».`,
       expect: `З'являється «${published.text}». Але на головній її ще немає: у рядку — «${homeTrap.text}».`,
-      right: editCarousels,
+      rights: [editCarousels],
     },
     {
       id: "promo.home",
@@ -152,7 +152,7 @@ export const PROMO_SCENARIO: Scenario = {
       target: { role: "button", label: homeSubmit },
       do: `У рядку каруселі «${addToHome.text}» → «${homeMode.text}»: «${asBlock.text}» або «${asTab.text}», «${homePosition.text}» → «${homeSubmit.text}».`,
       expect: `Попередження в рядку зникло, у колонці «${colHome.text}» — місце каруселі. Порядок блоків змінюють на екрані «${navHome.text}».`,
-      right: editHome,
+      rights: [editHome],
     },
   ],
 };

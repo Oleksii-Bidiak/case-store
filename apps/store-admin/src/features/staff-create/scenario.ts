@@ -80,7 +80,7 @@ export const STAFF_SCENARIO: Scenario = {
       target: { role: "radio", label: adminOption },
       do: `«${navStaff.text}» → «${create.text}» → «${stepWho.text}»: «${email.text}» (це логін) та ім'я → «${next.text}» → «${stepAccess.text}»: «${adminOption.text}» → «${next.text}» → «${promoteConfirm.text}» → «${stepLogin.text}»: «${password.text}» → «${createSubmit.text}».`,
       expect: `Відкривається картка нового адміністратора. Пароль передаєте особисто — листа-запрошення немає. Адміністратор бачить усе, крім керування власником та іншими адміністраторами й передачі власності. Решта замість цього варіанта бачить «${ownerOnlyNote.text}»`,
-      right: manageStaff,
+      rights: [manageStaff],
       ownerOnly: true,
     },
     {
@@ -90,7 +90,7 @@ export const STAFF_SCENARIO: Scenario = {
       target: { role: "button", label: templateCreate },
       do: `Менеджеру — лише потрібне. «${navStaff.text}» → «${templatesNav.text}» → «${templateCreate.text}» → «${templateName.text}», галочки прав → «${save.text}».`,
       expect: `Шаблон у списку. Він копіюється на людину: зміна шаблону потім не змінює прав тих, хто вже працює.`,
-      right: manageStaff,
+      rights: [manageStaff],
     },
     {
       id: "staff.manager",
@@ -99,7 +99,7 @@ export const STAFF_SCENARIO: Scenario = {
       target: { role: "button", label: createSubmit },
       do: `«${create.text}» → «${stepWho.text}» → «${next.text}» → «${stepAccess.text}»: «${managerOption.text}», «${template.text}» — ваш шаблон (галочки скопіюються, їх можна доналаштувати) → «${next.text}» → «${stepLogin.text}» → «${createSubmit.text}».`,
       expect: `Відкривається картка менеджера з правами шаблону. Менеджер бачить у меню лише свої розділи; без права змінювати екран каже, що можна лише переглядати, — наприклад, «${viewOnly.text}»`,
-      right: manageStaff,
+      rights: [manageStaff],
     },
     {
       id: "staff.audit",
@@ -108,7 +108,7 @@ export const STAFF_SCENARIO: Scenario = {
       target: { role: "heading", label: auditHeading },
       do: `«${navAudit.text}»: «${colWhen.text}», «${colWho.text}», «${colAction.text}» (колонку «${colEntity.text}» вмикають у «${columns.text}»). Дії однієї людини — «${filters.text}» → «${filterActor.text}».`,
       expect: `Створення співробітника й застосування шаблону — окремі записи. Записи не редагуються й не видаляються; журнал бачать лише власник і адміністратори.`,
-      right: readAudit,
+      rights: [readAudit],
     },
     {
       id: "staff.deactivate",
@@ -117,7 +117,7 @@ export const STAFF_SCENARIO: Scenario = {
       target: { role: "button", label: deactivate },
       do: `Людина пішла: її картка → вкладка «${tabAccount.text}» → «${statusHeading.text}» → «${deactivate.text}» (або те саме в меню «⋯» картки). Підтвердження не питає.`,
       expect: `З'являється «${deactivated.text}». Усі сесії людини завершено — з наступної дії вона вже не в панелі, а її дії в журналі лишаються. Повернути — «${activate.text}».`,
-      right: manageStaff,
+      rights: [manageStaff],
     },
   ],
 };

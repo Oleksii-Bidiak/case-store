@@ -122,14 +122,15 @@ describe("onboarding scenarios (TASK-2526/2527)", () => {
   });
 
   it.each(
-    STEPS.filter(({ step }) => step.right).map(({ scenario, step }) => [
-      `${scenario} › ${step.id}`,
-      step,
-    ]),
+    STEPS.flatMap(({ scenario, step }) =>
+      (step.rights ?? []).map(
+        (right) =>
+          [`${scenario} › ${step.id} › ${right.permission}`, right] as const,
+      ),
+    ),
   )(
-    "%s asks for a right the backend has, worded as the help words it",
-    (_name, step) => {
-      const right = step.right!;
+    "%s is a right the backend has, worded as the help words it",
+    (_name, right) => {
       expect(KNOWN_PERMISSIONS.has(right.permission)).toBe(true);
       // Where the section help already words this key, the scenario reuses
       // one of its phrases — one name per right across the sheet.
@@ -141,4 +142,14 @@ describe("onboarding scenarios (TASK-2526/2527)", () => {
       }
     },
   );
+
+  it.each(
+    STEPS.filter(({ step }) => step.rights).map(({ scenario, step }) => [
+      `${scenario} › ${step.id}`,
+      step,
+    ]),
+  )("%s names each right at most once", (_name, step) => {
+    const keys = step.rights!.map((right) => right.permission);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
 });

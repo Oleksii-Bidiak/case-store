@@ -110,7 +110,7 @@ export const CATALOG_SCENARIO: Scenario = {
       target: { role: "button", label: categoryCreate },
       do: `«${categoriesAdd.text}» → «${categoryName.text}» → «${categoryCreate.text}». Перемикач «${categoryActive.text}» увімкнено одразу.`,
       expect: `«${categoryCreated.text}», і ви знову в дереві «${categoriesHeading.text}» — картка категорії сама не відкривається.`,
-      right: writeCategories,
+      rights: [writeCategories],
     },
     {
       id: "catalog.attributes",
@@ -119,7 +119,7 @@ export const CATALOG_SCENARIO: Scenario = {
       target: { role: "button", label: attributeAdd },
       do: `Розділ «${attributesHeading.text}» є лише на редагуванні: у дереві «⋯» рядка → «${treeEdit.text}» → «${attributeAdd.text}» → «${attributeLabel.text}», «${attributeType.text}» → «${attributeSubmit.text}». «${attributeFilterable.text}» можна лише для «${typeBoolean.text}» і «${typeSelect.text}».`,
       expect: `Характеристика збережена одразу, без «${save.text}» форми, і стоїть у списку — з позначкою «${filterableBadge.text}», якщо це фільтр. Підкатегорії її успадковують. Вітрина показує лише кілька перших фільтрів — скільки, пише рядок під заголовком; це підказка, а не заборона.`,
-      right: writeAttributes,
+      rights: [writeAttributes],
     },
     {
       id: "catalog.product",
@@ -128,7 +128,7 @@ export const CATALOG_SCENARIO: Scenario = {
       target: { role: "button", label: productCreate },
       do: `«${productsAdd.text}» → «${productName.text}», «${productPrice.text}», «${productCategory.text}» → «${productCreate.text}». Фото й «${sectionSpecs.text}» можна заповнити вже тут; поки категорію не вибрано, розділ каже: «${noCategory.text}»`,
       expect: `Товар створено прихованим — відкрилась його сторінка редагування з повідомленням «${draftCreated.text}» На сайті його ще немає.`,
-      right: writeProducts,
+      rights: [writeProducts],
     },
     {
       id: "catalog.edit",
@@ -137,7 +137,7 @@ export const CATALOG_SCENARIO: Scenario = {
       target: { role: "button", label: save },
       do: `«${sectionPhotos.text}» зберігаються одразу — при завантаженні, зміні порядку чи видаленні. Решту полів (ціна, залишок, опис, «${sectionSpecs.text}») зберігає «${save.text}» унизу сторінки.`,
       expect: `Поки є незбережене, внизу видно «${unsaved.text}» і «${discard.text}»; після «${save.text}» — «${productUpdated.text}». Посилання в адмінці з незбереженим питає «${leaveTitle.text}», перезавантаження — попередження браузера, а кнопка «Назад» браузера не питає нічого.`,
-      right: writeProducts,
+      rights: [writeProducts],
     },
     {
       id: "catalog.publish",
@@ -146,7 +146,7 @@ export const CATALOG_SCENARIO: Scenario = {
       target: { role: "button", label: publish },
       do: `Панель «${publishHeading.text}»: «${requiredMark.text}» — «${checkName.text}», «${checkCategory.text}», «${checkPrice.text}», «${checkPhoto.text}». Опис, залишок, характеристики й сумісність — лише поради. Усе обов'язкове є → «${publish.text}».`,
       expect: `Поки бракує обов'язкового, кнопка недоступна. Після натискання — «${published.text}», мітка «${liveBadge.text}».`,
-      right: writeProducts,
+      rights: [writeProducts],
     },
     {
       id: "catalog.hiddenCategory",
@@ -155,7 +155,7 @@ export const CATALOG_SCENARIO: Scenario = {
       target: { role: "heading", label: publishHeading },
       do: `Товар опубліковано, а на сайті його немає? Подивіться в «${publishHeading.text}»: якщо прихована його категорія чи батьківська, там написано «${hiddenLive.text}«…»${hiddenTail.text}» з посиланням на неї. Відкрийте її → «${categoryActive.text}» → «${save.text}».`,
       expect: `Поки категорія прихована, мітка — «${draftBadge.text}», хоча товар опубліковано; публікувати це не заважає. Щойно категорію показано, товар з'являється на сайті сам.`,
-      right: writeCategories,
+      rights: [writeCategories],
     },
     {
       id: "catalog.group",
@@ -164,7 +164,7 @@ export const CATALOG_SCENARIO: Scenario = {
       target: { role: "button", label: groupCreate },
       do: `Група — кілька окремих товарів, які сайт показує однією карткою з перемикачем (колір, пам'ять). «${groupsAdd.text}» → «${groupName.text}» → «${addAxis.text}» → назва вибору точно як ключ у полі «${productAttributes.text}» товарів (напр. «Колір»), інакше перемикач не знайде варіант → «${groupCreate.text}».`,
       expect: `Група з'явилась у списку «${groupsHeading.text}». «${groupActive.text}» на сайт не впливає: щоб сховати один варіант, приховайте сам товар.`,
-      right: writeGroups,
+      rights: [writeGroups],
     },
     {
       id: "catalog.positions",
@@ -173,7 +173,7 @@ export const CATALOG_SCENARIO: Scenario = {
       target: { role: "button", label: addPositions },
       do: `Позиції додають на сторінці групи — відкрийте її зі списку: «${addPositions.text}» → знайдіть товар за назвою → позначте → «${pickerSubmit.text}». ${pickerHint.text}`,
       expect: `Товар з'явився в розділі «${positionsHeading.text}» групи.`,
-      right: writeGroups,
+      rights: [writeGroups],
     },
     {
       id: "catalog.bulk",
@@ -182,7 +182,7 @@ export const CATALOG_SCENARIO: Scenario = {
       target: { role: "button", label: bulkGroup },
       do: `Кілька товарів одразу: позначте рядки в «${productsHeading.text}» → «${bulkGroup.text}» або «${bulkColor.text}» (колір пишеться і у вибір групи, і у фільтр «Колір»).`,
       expect: `«${grouped.text}» — вибір знято. Повернути останню дію: «${toastUndo.text}» у тому ж повідомленні або «${bulkUndo.text}» у меню «⋯» («${bulkMore.text}»).`,
-      right: writeProducts,
+      rights: [writeProducts],
     },
   ],
 };

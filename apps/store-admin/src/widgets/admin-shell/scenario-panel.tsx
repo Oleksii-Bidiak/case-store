@@ -10,8 +10,10 @@ import { dict } from "@/shared/config";
 import { cn } from "@/shared/lib/utils";
 import { useGuardedNavigate } from "@/shared/lib/unsaved-changes";
 import {
+  canDoStep,
   matchRoute,
   setPinnedStep,
+  stepBlock,
   unpinScenario,
   usePinnedScenario,
   type ScenarioStep,
@@ -69,10 +71,18 @@ function PinnedScenarioPanel({
   const total = steps.length;
   const isLast = index === total - 1;
   const isHere = !step.surface && matchRoute(step.route, pathname);
-  const missingRight =
-    step.right && !can(step.right.permission) ? step.right : null;
-  const lacksOwner = step.ownerOnly === true && !isOwner;
-  const showLink = !step.surface && !isHere && pathname !== step.entry;
+  const { right: missingRight, ownerOnly: lacksOwner } = stepBlock(
+    step,
+    can,
+    isOwner,
+  );
+  // Without the right the step promises nothing — no way into the screen.
+  const showLink =
+    !step.surface &&
+    !isHere &&
+    pathname !== step.entry &&
+    !missingRight &&
+    !lacksOwner;
 
   const goNext = () => {
     const nextIndex = index + 1;
@@ -83,7 +93,13 @@ function PinnedScenarioPanel({
       // «Далі» disappears on the last step — hand focus to «×» first.
       if (nextIndex === total - 1) closeRef.current?.focus();
     };
-    if (next.surface || matchRoute(next.route, pathname)) {
+    // A step the viewer cannot do is read in place: «Далі» does not open a
+    // screen whose action they are not given.
+    if (
+      next.surface ||
+      matchRoute(next.route, pathname) ||
+      !canDoStep(next, can, isOwner)
+    ) {
       advance();
       return;
     }

@@ -163,7 +163,7 @@ export async function expectRightSentence(
   stepId: string,
 ): Promise<void> {
   const index = ORDERS_SCENARIO.steps.findIndex((step) => step.id === stepId);
-  const right = ORDERS_SCENARIO.steps[index]?.right;
+  const right = ORDERS_SCENARIO.steps[index]?.rights?.[0];
   expect(right, `${stepId} asks for no right`).toBeDefined();
 
   const browser = page.context().browser();
@@ -200,6 +200,12 @@ export async function expectRightSentence(
     await expect(steps.nth(index)).toContainText(
       h.scenarioNeedsRight(right!.phrase),
     );
+    // Without the right the step promises nothing — no way into its screen.
+    await expect(
+      steps
+        .nth(index)
+        .getByRole("link", { name: h.scenarioOpenScreen, exact: true }),
+    ).toHaveCount(0);
   } finally {
     await context.close();
   }

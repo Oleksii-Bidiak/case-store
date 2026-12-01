@@ -68,8 +68,12 @@ export interface ScenarioStep {
   do: string;
   /** What must happen. */
   expect: string;
-  /** The right this step needs, worded like the section help's rights. */
-  right?: ScenarioRight;
+  /**
+   * Every right the screen checks for this step, worded like the section
+   * help's rights — all of them, not just the main one: a button gated on two
+   * permissions is missing for someone who holds only one.
+   */
+  rights?: readonly ScenarioRight[];
   /** Only the shop owner can do it (no grantable right covers it). */
   ownerOnly?: boolean;
   /**

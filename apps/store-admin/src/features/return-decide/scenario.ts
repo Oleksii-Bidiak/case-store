@@ -59,6 +59,10 @@ const refundMoney = {
   permission: PERM.paymentsRefund,
   phrase: "повертати гроші",
 };
+const readOrders = {
+  permission: PERM.ordersRead,
+  phrase: "переглядати замовлення",
+};
 const correctMoney = {
   permission: PERM.paymentsCorrect,
   phrase: `виправляти помилкову мітку «${fullyRefunded.text}»`,
@@ -76,7 +80,7 @@ export const RETURNS_SCENARIO: Scenario = {
       target: { role: "button", label: createAction },
       do: `Заявку подає покупець зі свого кабінету на сайті — або ви з картки замовлення: на відправленому чи доставленому замовленні «${createAction.text}» → позиції й кількість → «${createSubmit.text}».`,
       expect: `Заявка з'явилась у блоці «${returnsForOrder.text}» картки замовлення. Статус замовлення не змінився.`,
-      right: processReturns,
+      rights: [processReturns, readOrders],
     },
     {
       id: "returns.decide",
@@ -85,7 +89,7 @@ export const RETURNS_SCENARIO: Scenario = {
       target: { role: "heading", label: decideHeading },
       do: `На заявці «${decideHeading.text}»: «${refund.text}», «${replacement.text}», «${repair.text}» або «${reject.text}» → «${decideSubmit.text}». Для «${reject.text}» потрібна причина — її бачить покупець.`,
       expect: `Рішення збережено. Після «${refund.text}» картка «${moneyCard.text}» каже: «${awaitingGoods.text}» А в блоці «${paymentBlock.text}» замовлення вже видно «${owedOnOrder.text}» — це борг магазину, платити ще рано.`,
-      right: processReturns,
+      rights: [processReturns],
     },
     {
       id: "returns.receive",
@@ -94,7 +98,7 @@ export const RETURNS_SCENARIO: Scenario = {
       target: { role: "button", label: markReceived },
       do: `«${nextStep.text}»: коли посилка прийде й ви її перевірите, лишіть галочку повернення товару на склад (зніміть, якщо товар пошкоджений) → «${markReceived.text}».`,
       expect: `Заявка — «${statusReceived.text}», товар повернувся на склад (це спрацьовує один раз). Лише тепер у «${moneyCard.text}» з'являється «${owedOnReturn.text}» і кнопка «${payout.text}».`,
-      right: processReturns,
+      rights: [processReturns],
     },
     {
       id: "returns.payout",
@@ -103,7 +107,7 @@ export const RETURNS_SCENARIO: Scenario = {
       target: { role: "button", label: payout },
       do: `Гроші виплачують на заявці, у картці «${moneyCard.text}», а не в блоці «${paymentBlock.text}» замовлення: «${payout.text}» → спосіб і сума (можна частинами) → підтвердіть.`,
       expect: `Коли виплати покрили суму, заявка сама стає «${statusRefunded.text}». Оплата замовлення — «${partiallyRefunded.text}» або «${fullyRefunded.text}».`,
-      right: refundMoney,
+      rights: [refundMoney, processReturns],
     },
     {
       id: "returns.reverse",
@@ -112,7 +116,7 @@ export const RETURNS_SCENARIO: Scenario = {
       target: { role: "button", label: reverse },
       do: `Помилкову виплату не видаляють: у її рядку «${reverse.text}» → причина → підтвердіть.`,
       expect: `Виплата лишається закресленою з позначкою «${reversedChip.text}», поруч — сторно. Заявка знову «${statusReceived.text}», і «${owedOnReturn.text}» повертається.`,
-      right: correctMoney,
+      rights: [correctMoney],
     },
     {
       id: "returns.replace",
@@ -121,7 +125,7 @@ export const RETURNS_SCENARIO: Scenario = {
       target: { role: "radio", label: replacement },
       do: `Гілка «${replacement.text}»: «${decideHeading.text}» → «${replacement.text}» → «${decideSubmit.text}», а коли товар прийде — «${markReceived.text}».`,
       expect: `Картки «${moneyCard.text}» немає: за заміною гроші не повертають.`,
-      right: processReturns,
+      rights: [processReturns],
     },
     {
       id: "returns.repair",
@@ -130,7 +134,7 @@ export const RETURNS_SCENARIO: Scenario = {
       target: { role: "button", label: repairFirstStep },
       do: `Гілка «${repair.text}»: після цього рішення з'являється картка «${repairHeading.text}» — чотири кроки по черзі, кожен кнопкою «${repairAnyStep.text}».`,
       expect: `Крок записано в картці «${repairHeading.text}». Якщо сервіс відповів «${unrepairable.text}» — змініть рішення на «${replacement.text}» або «${refund.text}» з причиною.`,
-      right: processReturns,
+      rights: [processReturns],
     },
   ],
 };

@@ -505,17 +505,31 @@ describe("AdminHeader — section help «Сценарії» (TASK-2526)", () => 
     expect(payoutItem).not.toBeNull();
     expect(
       within(payoutItem!).getByText(
-        dict.header.scenarioNeedsRight(payout.right!.phrase),
+        dict.header.scenarioNeedsRight(payout.rights![0].phrase),
       ),
     ).toBeInTheDocument();
-    // A right the manager holds is not mentioned.
+    // Without the right the step promises nothing — no way into its screen.
+    expect(
+      within(payoutItem!).queryByRole("link", {
+        name: dict.header.scenarioOpenScreen,
+      }),
+    ).not.toBeInTheDocument();
+    // A right the manager holds is not mentioned, and that step keeps its link.
     expect(
       within(sheet).queryByText(
         dict.header.scenarioNeedsRight(
-          stepById("returns.decide").right!.phrase,
+          stepById("returns.decide").rights![0].phrase,
         ),
       ),
     ).not.toBeInTheDocument();
+    const decideItem = within(sheet)
+      .getByText(stepById("returns.decide").do)
+      .closest("li");
+    expect(
+      within(decideItem!).getByRole("link", {
+        name: dict.header.scenarioOpenScreen,
+      }),
+    ).toBeInTheDocument();
   });
 
   it("shows the owner and a deputy admin the same returns scenario", async () => {

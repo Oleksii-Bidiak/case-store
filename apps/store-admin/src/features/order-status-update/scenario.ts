@@ -63,7 +63,7 @@ export const ORDERS_SCENARIO: Scenario = {
       target: { role: "button", label: confirm },
       do: `Вкладка «${tabNew.text}» → картка замовлення → «${confirm.text}». Інший перехід — у «${changeStatus.text}»: там лише дозволені зараз (уперед, можна й через кілька кроків, або скасувати). Статус повернення коштів руками не ставлять — він стає сам, коли гроші за поверненням виплачено.`,
       expect: `Головна кнопка тепер «${ship.text}». У блоці «${paymentBlock.text}» — «${toPay.text}» і «${codDue.text}»: це ще не борг.`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
     {
       id: "orders.waybill",
@@ -72,7 +72,7 @@ export const ORDERS_SCENARIO: Scenario = {
       target: { role: "button", label: waybillSave },
       do: `Блок «${deliveryBlock.text}» → «${waybill.text}»: номер з кабінету Нової Пошти, 14 цифр → «${waybillSave.text}».`,
       expect: `ТТН збережено, статус не змінився: для відправки ТТН не обов'язкова. Якщо замовлення вже відправлене, перша ТТН іде покупцю листом. Для «${pickup.text}» і «${courier.text}» цього поля немає.`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
     {
       id: "orders.ship",
@@ -81,7 +81,7 @@ export const ORDERS_SCENARIO: Scenario = {
       target: { role: "button", label: ship },
       do: `Посилка пішла — «${ship.text}». Якщо замовлення оплачують онлайн, а оплата ще не прийшла, панель спитає «${unpaidTitle.text}»: «${unpaidConfirm.text}» або «${unpaidCancel.text}».`,
       expect: `Замовлення у вкладці «${tabShipped.text}». Відправку без оплати записано в історію замовлення.`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
     {
       id: "orders.deliver",
@@ -90,7 +90,7 @@ export const ORDERS_SCENARIO: Scenario = {
       target: { role: "button", label: deliver },
       do: `Покупець забрав посилку — «${deliver.text}».`,
       expect: `Поки гроші не записані, у блоці «${paymentBlock.text}» і в шапці картки — «${debt.text}».`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
     {
       id: "orders.debt",
@@ -107,7 +107,7 @@ export const ORDERS_SCENARIO: Scenario = {
       target: { role: "button", label: receipt },
       do: `Нова Пошта переказала гроші — у блоці «${paymentBlock.text}» «${receipt.text}» → «${receiptNp.text}», сума вже підставлена → «${receiptSubmit.text}». Статус оплати руками не ставлять: його рахує система із записаних грошей.`,
       expect: `Оплата — «${paid.text}», «${debt.text}» зник, і замовлення більше не потрапляє у фільтр «${debtChip.text}».`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
     {
       id: "orders.pickup",
@@ -116,7 +116,7 @@ export const ORDERS_SCENARIO: Scenario = {
       target: { role: "button", label: pickupReady },
       do: `«${pickup.text}»: замість «${ship.text}» — «${pickupReady.text}», ТТН не потрібна. Покупець платить на точці: «${receipt.text}» → «${receiptAtPoint.text}», потім «${deliver.text}».`,
       expect: `До запису блок «${paymentBlock.text}» показує «${pickupDue.text}», після — «${paid.text}».`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
   ],
 };

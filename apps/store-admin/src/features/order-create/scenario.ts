@@ -73,7 +73,7 @@ export const PHONE_SCENARIO: Scenario = {
       target: { role: "button", label: submit },
       do: `«${createCta.text}» на екрані замовлень. «${customerBlock.text}»: вкладка «${modeGuest.text}» — телефон та ім'я, або «${modeAccount.text}» — знайдіть клієнта. «${itemsBlock.text}»: пошук → «${itemsAdd.text}». Далі «${deliveryBlock.text}» і «${paymentNotes.text}» → «${submit.text}».`,
       expect: `Відкривається «${created.text}». Ціни беруться з каталогу, вручну їх не змінюють. Якщо піти з напівзаповненої форми, панель спитає «${leaveTitle.text}»`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
     {
       id: "phone.created",
@@ -90,7 +90,7 @@ export const PHONE_SCENARIO: Scenario = {
       target: { role: "link", label: copyAction },
       do: `Склад замовлення після створення не змінюють. Потрібні інші товари — на картці «${copyAction.text}»: покупець, доставка й позиції переносяться за поточними цінами, промокод — ні. Поки оригінал не відправлено, позначка «${copyCancel.text}» уже стоїть. Змініть, що треба → «${submit.text}».`,
       expect: `Копію створено, а оригінал скасовано — на ньому «${replacedBy.text}» з номером копії. Товар оригіналу перейшов у копію, сплачене за ним — теж.`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
     {
       id: "phone.cancel",
@@ -99,7 +99,7 @@ export const PHONE_SCENARIO: Scenario = {
       target: { role: "button", label: changeStatus },
       do: `Окремої кнопки скасування немає: на картці «${changeStatus.text}» → у «${menuAllowed.text}» — червоний пункт скасування.`,
       expect: `Статус змінюється одразу, без підтвердження. Якщо замовлення ще не відправлене, товар сам повертається на склад, а використання промокоду — покупцю. На оплаченому в блоці «${paymentBlock.text}» з'являється «${payout.text}».`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
     {
       id: "phone.refund",
@@ -108,7 +108,7 @@ export const PHONE_SCENARIO: Scenario = {
       target: { role: "button", label: payout },
       do: `Скасоване, але оплачене: блок «${paymentBlock.text}» → «${payout.text}» → «${payoutHow.text}» → сума (уже підставлена, можна менше) → «${reason.text}» → «${payoutSubmit.text}».`,
       expect: `З'являється «${payoutDone.text}», оплата — «${refunded.text}». Коли повертати вже нічого, кнопки немає.`,
-      right: refundMoney,
+      rights: [refundMoney],
     },
     {
       id: "phone.parcel",
@@ -117,7 +117,7 @@ export const PHONE_SCENARIO: Scenario = {
       target: { role: "button", label: parcelReturn },
       do: `Скасували вже відправлене (покупець не забрав посилку): товар сам на склад не повертається — посилка ще в дорозі. Коли вона повернулась, «${parcelReturn.text}» → «${parcelConfirm.text}».`,
       expect: `З'являється «${parcelDone.text}», а в історії — «${parcelNote.text}». Це робиться один раз; якщо на замовлення є заявка на повернення, залишок повертають через неї.`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
     {
       id: "phone.restore",
@@ -126,7 +126,7 @@ export const PHONE_SCENARIO: Scenario = {
       target: { role: "button", label: changeStatus },
       do: `Скасували помилково: на скасованому замовленні «${changeStatus.text}» → один зі статусів до відправки.`,
       expect: `Замовлення знову в роботі: товар і промокод зарезервовано заново. Не вийде, якщо гроші вже повернено, товару не вистачає або ліміт промокоду вичерпано — тоді «${copyAction.text}».`,
-      right: changeOrders,
+      rights: [changeOrders],
     },
   ],
 };

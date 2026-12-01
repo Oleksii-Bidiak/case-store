@@ -20,6 +20,7 @@ export {
   type UiSub,
   type UiSubKey,
 } from "./ui";
+export { canDoStep, stepBlock } from "./rights";
 export {
   STATIC_SIBLINGS,
   matchRoute,
