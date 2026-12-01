@@ -41,6 +41,7 @@ const partiallyRefunded = ui3(
 const fullyRefunded = ui3("orderStatus", "paymentLabels", "REFUNDED");
 const reverse = ui("orderMoney", "reverseAction");
 const reversedChip = ui("returnMoney", "reversedChip");
+const journal = ui("orderMoney", "journalHeading");
 const repairHeading = ui("returns", "repairHeading");
 const repairFirstStep = ui(
   "returns",
@@ -115,7 +116,7 @@ export const RETURNS_SCENARIO: Scenario = {
       entry: "/returns",
       target: { role: "button", label: reverse },
       do: `Помилкову виплату не видаляють: у її рядку «${reverse.text}» → причина → підтвердіть.`,
-      expect: `Виплата лишається закресленою з позначкою «${reversedChip.text}», поруч — сторно. Заявка знову «${statusReceived.text}», і «${owedOnReturn.text}» повертається.`,
+      expect: `Виплата лишається закресленою з позначкою «${reversedChip.text}»; сам запис сторно — у «${journal.text}» замовлення. Заявка знову «${statusReceived.text}», і «${owedOnReturn.text}» повертається.`,
       rights: [correctMoney],
     },
     {

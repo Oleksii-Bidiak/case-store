@@ -23,8 +23,10 @@ const treeEdit = ui3("categories", "tree", "edit");
 
 const attributesHeading = ui("attributeDefinitions", "heading");
 const attributeAdd = ui("attributeDefinitions", "add");
+const attributeKey = ui("attributeDefinitions", "key");
 const attributeLabel = ui("attributeDefinitions", "label");
 const attributeType = ui("attributeDefinitions", "type");
+const attributeOptions = ui("attributeDefinitions", "options");
 const attributeSubmit = ui("attributeDefinitions", "submitCreate");
 const attributeFilterable = ui("attributeDefinitions", "isFilterable");
 const typeBoolean = ui("attributeDefinitions", "typeBoolean");
@@ -117,7 +119,7 @@ export const CATALOG_SCENARIO: Scenario = {
       route: "/categories/[id]/edit",
       entry: "/categories",
       target: { role: "button", label: attributeAdd },
-      do: `Розділ «${attributesHeading.text}» є лише на редагуванні: у дереві «⋯» рядка → «${treeEdit.text}» → «${attributeAdd.text}» → «${attributeLabel.text}», «${attributeType.text}» → «${attributeSubmit.text}». «${attributeFilterable.text}» можна лише для «${typeBoolean.text}» і «${typeSelect.text}».`,
+      do: `Розділ «${attributesHeading.text}» є лише на редагуванні: у дереві «⋯» рядка → «${treeEdit.text}» → «${attributeAdd.text}» → «${attributeKey.text}» (латиницею, з літери: material), «${attributeLabel.text}», «${attributeType.text}»; для «${typeSelect.text}» — ще «${attributeOptions.text}» → «${attributeSubmit.text}». «${attributeFilterable.text}» можна лише для «${typeBoolean.text}» і «${typeSelect.text}».`,
       expect: `Характеристика збережена одразу, без «${save.text}» форми, і стоїть у списку — з позначкою «${filterableBadge.text}», якщо це фільтр. Підкатегорії її успадковують. Вітрина показує лише кілька перших фільтрів — скільки, пише рядок під заголовком; це підказка, а не заборона.`,
       rights: [writeAttributes],
     },
@@ -181,7 +183,7 @@ export const CATALOG_SCENARIO: Scenario = {
       entry: "/products",
       target: { role: "button", label: bulkGroup },
       do: `Кілька товарів одразу: позначте рядки в «${productsHeading.text}» → «${bulkGroup.text}» або «${bulkColor.text}» (колір пишеться і у вибір групи, і у фільтр «Колір»).`,
-      expect: `«${grouped.text}» — вибір знято. Повернути останню дію: «${toastUndo.text}» у тому ж повідомленні або «${bulkUndo.text}» у меню «⋯» («${bulkMore.text}»).`,
+      expect: `«${grouped.text}»; позначені рядки лишаються позначеними — можна одразу наступну дію. Повернути останню дію: «${toastUndo.text}» у тому ж повідомленні або «${bulkUndo.text}» у меню «⋯» («${bulkMore.text}»).`,
       rights: [writeProducts],
     },
   ],
