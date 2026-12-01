@@ -1,5 +1,4 @@
 import { http, HttpResponse } from "msw";
-import { fireEvent } from "@testing-library/react";
 import { renderWithProviders, screen } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
@@ -39,23 +38,21 @@ function setupHandlers(categories: CategoryEntity[] | "error") {
   );
 }
 
-/** The tile image sits inside an aria-hidden slot — query the DOM directly. */
+/** Any <img> on the page — the home tiles must draw none (TASK-2391). */
 function tileImg(): HTMLImageElement | null {
   return document.querySelector("img");
 }
 
 /**
- * `Category.image` is a free-text admin URL, but since TASK-289 the tile renders
- * it through next/image — only hosts in `images.remotePatterns` are drawn at all
- * (anything else takes the icon fallback). Use an allowlisted origin here: the
- * store-api uploads host, which needs no operator config and is exactly what the
- * seed writes into `Category.image` since TASK-365.
+ * A real, allowlisted category photo (the store-api uploads host the seed writes
+ * into `Category.image`, TASK-365) — so a tile that drew it would really render
+ * an <img> here, and the "no <img>" assertions are not vacuous.
  */
 const TILE_IMAGE =
   "http://localhost:3001/uploads/products/seed-0f1e2d3c4b5a6978.webp";
 
-describe("CategoryNav — tile images (TASK-083)", () => {
-  it("renders the icon fallback (no <img>) when image is null", async () => {
+describe("CategoryNav — tile icons (TASK-1956/TASK-2391)", () => {
+  it("renders the icon (no <img>) when image is null", async () => {
     setupHandlers([makeCategory()]);
     renderWithProviders(<CategoryNav />);
 
@@ -101,30 +98,37 @@ describe("CategoryNav — tile images (TASK-083)", () => {
     expect(pad?.className).not.toMatch(/text-(primary|warning|success)/);
   });
 
-  it("renders the image when image is set", async () => {
-    setupHandlers([makeCategory({ image: TILE_IMAGE })]);
+  // TASK-2391 (owner decision 2026-11-04, Д3): the home showcase always shows
+  // the icon — a category photo stays in the mega-menu and on /categories.
+  it("draws the icon, not the photo, for a category that has an image", async () => {
+    setupHandlers([
+      makeCategory({ image: TILE_IMAGE }),
+      makeCategory({
+        id: "cat-2",
+        name: "Кабелі",
+        slug: "cables",
+        icon: null,
+        image: TILE_IMAGE,
+      }),
+    ]);
     renderWithProviders(<CategoryNav />);
 
     await screen.findByRole("link", { name: /Чохли/ });
-    // TASK-289: the tile goes through next/image, so `src` is the optimizer
-    // route with the original URL encoded in `?url=`.
-    expect(tileImg()?.getAttribute("src")).toContain(
-      encodeURIComponent(TILE_IMAGE),
-    );
-  });
-
-  it("falls back to the icon after the image fails to load", async () => {
-    setupHandlers([makeCategory({ image: TILE_IMAGE })]);
-    renderWithProviders(<CategoryNav />);
-
-    await screen.findByRole("link", { name: /Чохли/ });
-    const img = tileImg();
-    expect(img).toBeInTheDocument();
-    fireEvent.error(img as HTMLImageElement);
-
     expect(tileImg()).not.toBeInTheDocument();
-    // The link itself is untouched by the fallback swap.
-    expect(screen.getByRole("link", { name: /Чохли/ })).toBeInTheDocument();
+    const use = (name: RegExp) =>
+      screen.getByRole("link", { name }).querySelector("use");
+    expect(use(/Чохли/)).toHaveAttribute(
+      "href",
+      "/icons/categories.svg#cat-cases",
+    );
+    expect(use(/Кабелі/)).toHaveAttribute(
+      "href",
+      "/icons/categories.svg#cat-folder",
+    );
+    expect(use(/Чохли/)?.closest("svg")?.parentElement).toHaveClass(
+      "bg-muted",
+      "text-foreground",
+    );
   });
 
   it("shows the error state when the request fails", async () => {
