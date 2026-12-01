@@ -11,7 +11,9 @@ import {
   PaymentStatus,
   OrderHistoryChangeType,
   ReviewTextStatus,
+  UserRole,
 } from '@prisma/client';
+import { UNFILLED_PLACEHOLDER_PG_PATTERN, hasUnfilledPlaceholder } from '../src/common/content';
 import { ProductsReportRepository } from '../src/analytics/reports/products-report.repository';
 import { lastKyivDays } from '../src/analytics/reports/report-period';
 import { SalesRepository } from '../src/analytics/reports/sales.repository';
@@ -915,6 +917,369 @@ describe('DashboardRepository (integration)', () => {
       const summary = await repo.getSummary();
 
       expect(summary.operations.averageProcessingHoursLast30Days).toBe(0);
+    });
+  });
+
+  /**
+   * The launch checklist «Запуск магазину» (TASK-2528). Every count runs on the real
+   * schema: the singletons are snapshotted and restored, the whole-table counts are read
+   * as deltas over whatever store_test already holds.
+   */
+  describe('launch checklist (TASK-2528)', () => {
+    const SITE_CONTACT_ID = '00000000-0000-0000-0000-000000000001';
+    const SEO_ID = '00000000-0000-0000-0000-000000000002';
+    const DELIVERY_ID = '00000000-0000-0000-0000-000000000003';
+    const OWNER_LOGO =
+      'https://shop.example/uploads/branding/3f2b8c1e-0d6a-4d7e-9b1a-2c4e6f8a0b1c.webp';
+    const SEED_LOGO = 'http://localhost:3001/uploads/products/seed-0123456789abcdef.webp';
+
+    const suffix = randomUUID().slice(0, 8);
+    let contactSnapshot: Awaited<ReturnType<typeof prisma.siteContactSettings.findUnique>>;
+    let seoSnapshot: Awaited<ReturnType<typeof prisma.seoSettings.findUnique>>;
+    let deliverySnapshot: Awaited<ReturnType<typeof prisma.deliverySetting.findUnique>>;
+    /** Pre-existing required legal pages, moved aside so the suite owns those slugs. */
+    let movedLegalPages: { id: string; slug: string }[] = [];
+    const createdCategoryIds: string[] = [];
+    const createdProductIds: string[] = [];
+    const createdPageIds: string[] = [];
+    const createdPickupPointIds: string[] = [];
+    const createdUserIds: string[] = [];
+
+    beforeAll(async () => {
+      contactSnapshot = await prisma.siteContactSettings.findUnique({
+        where: { id: SITE_CONTACT_ID },
+      });
+      seoSnapshot = await prisma.seoSettings.findUnique({ where: { id: SEO_ID } });
+      deliverySnapshot = await prisma.deliverySetting.findUnique({ where: { id: DELIVERY_ID } });
+
+      movedLegalPages = await prisma.page.findMany({
+        where: { kind: 'LEGAL', slug: { in: ['offer', 'privacy-policy'] } },
+        select: { id: true, slug: true },
+      });
+      for (const page of movedLegalPages) {
+        await prisma.page.update({
+          where: { id: page.id },
+          data: { slug: `${page.slug}-moved-${suffix}` },
+        });
+      }
+    });
+
+    afterAll(async () => {
+      await prisma.page.deleteMany({ where: { id: { in: createdPageIds } } });
+      for (const page of movedLegalPages) {
+        await prisma.page.update({ where: { id: page.id }, data: { slug: page.slug } });
+      }
+      await prisma.order.deleteMany({ where: { userId: { in: createdUserIds } } });
+      await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
+      await prisma.product.deleteMany({ where: { id: { in: createdProductIds } } });
+      await prisma.category.deleteMany({ where: { id: { in: createdCategoryIds } } });
+      await prisma.pickupPoint.deleteMany({ where: { id: { in: createdPickupPointIds } } });
+
+      await prisma.siteContactSettings.deleteMany({ where: { id: SITE_CONTACT_ID } });
+      if (contactSnapshot) await prisma.siteContactSettings.create({ data: contactSnapshot });
+      await prisma.seoSettings.deleteMany({ where: { id: SEO_ID } });
+      if (seoSnapshot) await prisma.seoSettings.create({ data: seoSnapshot });
+      await prisma.deliverySetting.deleteMany({ where: { id: DELIVERY_ID } });
+      if (deliverySnapshot) await prisma.deliverySetting.create({ data: deliverySnapshot });
+    });
+
+    describe('contacts', () => {
+      const filled = {
+        email: 'hello@my-shop.ua',
+        phone: '+380 67 123 4567',
+        workingHours: 'Пн–Пт 10:00–19:00',
+      };
+
+      async function contactsWith(
+        data: { email?: string | null; phone?: string | null; workingHours?: string | null } | null,
+      ): Promise<number> {
+        await prisma.siteContactSettings.deleteMany({ where: { id: SITE_CONTACT_ID } });
+        if (data) {
+          await prisma.siteContactSettings.create({ data: { id: SITE_CONTACT_ID, ...data } });
+        }
+        return (await repo.getLaunchChecklistCounts()).contactsFilled;
+      }
+
+      it('counts contacts the owner filled in', async () => {
+        expect(await contactsWith(filled)).toBe(1);
+      });
+
+      it('does not count a missing row', async () => {
+        expect(await contactsWith(null)).toBe(0);
+      });
+
+      it.each([
+        ['the seed email, recased and padded', { email: '  Support@CaseStore.UA ' }],
+        ['the seed phone, formatted differently', { phone: '+38 (044) 000-00-00' }],
+        ['an empty email', { email: '   ' }],
+        ['no email', { email: null }],
+        ['a phone without digits', { phone: 'call us' }],
+        ['no phone', { phone: null }],
+        ['blank working hours', { workingHours: ' \n ' }],
+        ['no working hours', { workingHours: null }],
+      ])('does not count %s', async (_label, override) => {
+        expect(await contactsWith({ ...filled, ...override })).toBe(0);
+      });
+    });
+
+    describe('storeIdentity', () => {
+      async function identityWith(siteName: string | null, logoUrl: string | null) {
+        await prisma.seoSettings.deleteMany({ where: { id: SEO_ID } });
+        await prisma.seoSettings.create({ data: { id: SEO_ID, siteName, logoUrl } });
+        return (await repo.getLaunchChecklistCounts()).storeIdentityFilled;
+      }
+
+      it('counts a store name with a logo the owner uploaded — even the seed name', async () => {
+        expect(await identityWith('CaseStore', OWNER_LOGO)).toBe(1);
+      });
+
+      it('does not count the seeded monogram as a logo', async () => {
+        expect(await identityWith('CaseStore', SEED_LOGO)).toBe(0);
+      });
+
+      it('does not count a missing logo', async () => {
+        expect(await identityWith('CaseStore', null)).toBe(0);
+      });
+
+      it('does not count a blank store name', async () => {
+        expect(await identityWith('   ', OWNER_LOGO)).toBe(0);
+      });
+
+      it('does not count a missing row', async () => {
+        await prisma.seoSettings.deleteMany({ where: { id: SEO_ID } });
+
+        expect((await repo.getLaunchChecklistCounts()).storeIdentityFilled).toBe(0);
+      });
+    });
+
+    describe('legal pages', () => {
+      async function createPage(data: {
+        slug: string;
+        kind?: 'LEGAL' | 'INFO';
+        status?: 'PUBLISHED' | 'DRAFT';
+        content?: string;
+        excerpt?: string | null;
+      }) {
+        const page = await prisma.page.create({
+          data: {
+            slug: data.slug,
+            kind: data.kind ?? 'LEGAL',
+            status: data.status ?? 'PUBLISHED',
+            title: data.slug,
+            content: data.content ?? '<p>Усе заповнено.</p>',
+            excerpt: data.excerpt ?? null,
+          },
+        });
+        createdPageIds.push(page.id);
+        return page;
+      }
+
+      it('counts the required slugs only when LEGAL and PUBLISHED', async () => {
+        expect((await repo.getLaunchChecklistCounts()).requiredLegalPagesPublished).toBe(0);
+
+        await createPage({ slug: 'offer' });
+        await createPage({ slug: 'privacy-policy', status: 'DRAFT' });
+        await createPage({ slug: 'privacy-policy', kind: 'INFO' });
+        expect((await repo.getLaunchChecklistCounts()).requiredLegalPagesPublished).toBe(1);
+
+        await prisma.page.updateMany({
+          where: { kind: 'LEGAL', slug: 'privacy-policy' },
+          data: { status: 'PUBLISHED' },
+        });
+        expect((await repo.getLaunchChecklistCounts()).requiredLegalPagesPublished).toBe(2);
+      });
+
+      it('counts published legal pages with a placeholder in the content or the excerpt', async () => {
+        const before = (await repo.getLaunchChecklistCounts()).legalPagesWithPlaceholders;
+
+        await createPage({ slug: `ph-content-${suffix}`, content: '<p>Код: [ЄДРПОУ або ІПН]</p>' });
+        await createPage({ slug: `ph-excerpt-${suffix}`, excerpt: 'Пишіть на [email]' });
+        await createPage({ slug: `ph-footnote-${suffix}`, content: '<p>Див. [1]</p>' });
+        await createPage({ slug: `ph-draft-${suffix}`, status: 'DRAFT', content: '[N] років' });
+        await createPage({ slug: `ph-info-${suffix}`, kind: 'INFO', content: '[вартість]' });
+
+        const after = (await repo.getLaunchChecklistCounts()).legalPagesWithPlaceholders;
+        expect(after - before).toBe(2);
+      });
+
+      it.each([
+        ['[вартість]', true],
+        ['<strong>[N]</strong> років', true],
+        ['[email]', true],
+        ['[ЄДРПОУ або ІПН]', true],
+        ['Див. примітку [1]', false],
+        ['Без дужок', false],
+        ['<a href="[x">link</a>]', false],
+      ])('Postgres agrees with the JS detector on %s', async (text, expected) => {
+        const [row] = await prisma.$queryRaw<[{ matches: boolean }]>`
+          SELECT ${text}::text ~ ${UNFILLED_PLACEHOLDER_PG_PATTERN}::text AS "matches"`;
+
+        expect(row.matches).toBe(expected);
+        expect(hasUnfilledPlaceholder(text)).toBe(expected);
+      });
+    });
+
+    describe('delivery', () => {
+      it('reports a never-written settings row as null', async () => {
+        await prisma.deliverySetting.deleteMany({ where: { id: DELIVERY_ID } });
+
+        expect((await repo.getLaunchChecklistCounts()).deliveryMethods).toBeNull();
+      });
+
+      it('reports the four switches of a written row', async () => {
+        await prisma.deliverySetting.deleteMany({ where: { id: DELIVERY_ID } });
+        await prisma.deliverySetting.create({
+          data: {
+            id: DELIVERY_ID,
+            npEnabled: false,
+            pickupEnabled: true,
+            courierEnabled: true,
+            otherEnabled: false,
+          },
+        });
+
+        expect((await repo.getLaunchChecklistCounts()).deliveryMethods).toEqual({
+          npEnabled: false,
+          pickupEnabled: true,
+          courierEnabled: true,
+          otherEnabled: false,
+        });
+      });
+
+      it('counts active pickup points only', async () => {
+        const before = (await repo.getLaunchChecklistCounts()).activePickupPoints;
+        for (const isActive of [true, false]) {
+          const point = await prisma.pickupPoint.create({
+            data: { name: `Point ${suffix}`, city: 'Київ', address: 'вул. Тестова, 1', isActive },
+          });
+          createdPickupPointIds.push(point.id);
+        }
+
+        expect((await repo.getLaunchChecklistCounts()).activePickupPoints - before).toBe(1);
+      });
+    });
+
+    describe('catalogue, orders and staff', () => {
+      it('counts only categories the storefront shows', async () => {
+        const before = (await repo.getLaunchChecklistCounts()).liveCategories;
+        const variants = [
+          {},
+          { isActive: false },
+          { ancestorsActive: false },
+          { deletedAt: new Date() },
+        ];
+        for (const [index, variant] of variants.entries()) {
+          const category = await prisma.category.create({
+            data: {
+              name: `Launch cat ${index}`,
+              slug: `launch-cat-${index}-${suffix}`,
+              ...variant,
+            },
+          });
+          createdCategoryIds.push(category.id);
+        }
+
+        expect((await repo.getLaunchChecklistCounts()).liveCategories - before).toBe(1);
+      });
+
+      it('counts only public products with a price, stock and a photo', async () => {
+        const before = (await repo.getLaunchChecklistCounts()).sellableProducts;
+        const photo = { images: { create: [{ url: OWNER_LOGO }] } };
+        const variants = [
+          { price: '10.00', stock: 5, ...photo },
+          { price: '10.00', stock: 5 }, // no photo
+          { price: '0.00', stock: 5, ...photo }, // no price
+          { price: '10.00', stock: 0, ...photo }, // out of stock
+          { price: '10.00', stock: 5, isActive: false, ...photo }, // hidden
+          { price: '10.00', stock: 5, deletedAt: new Date(), ...photo }, // tombstoned
+        ];
+        for (const [index, variant] of variants.entries()) {
+          const product = await prisma.product.create({
+            data: {
+              name: `Launch product ${index}`,
+              slug: `launch-product-${index}-${suffix}`,
+              categoryId,
+              ...variant,
+            },
+          });
+          createdProductIds.push(product.id);
+        }
+
+        expect((await repo.getLaunchChecklistCounts()).sellableProducts - before).toBe(1);
+      });
+
+      it('counts orders in any status, but not tombstoned ones', async () => {
+        const customer = await prisma.user.create({
+          data: { email: `launch-buyer-${suffix}@test.local`, passwordHash: 'x' },
+        });
+        createdUserIds.push(customer.id);
+        const before = (await repo.getLaunchChecklistCounts()).orders;
+        const base = { userId: customer.id, subtotal: '10.00', total: '10.00' };
+        await prisma.order.create({ data: { ...base, status: OrderStatus.CANCELLED } });
+        await prisma.order.create({ data: { ...base, deletedAt: new Date() } });
+
+        expect((await repo.getLaunchChecklistCounts()).orders - before).toBe(1);
+      });
+
+      it('counts active staff other than the owner', async () => {
+        const before = (await repo.getLaunchChecklistCounts()).activeNonOwnerStaff;
+        const variants = [
+          { role: UserRole.MANAGER },
+          { role: UserRole.ADMIN },
+          { role: UserRole.MANAGER, isActive: false },
+          { role: UserRole.MANAGER, deletedAt: new Date() },
+          { role: UserRole.CUSTOMER },
+        ];
+        for (const [index, variant] of variants.entries()) {
+          const user = await prisma.user.create({
+            data: {
+              email: `launch-staff-${index}-${suffix}@test.local`,
+              passwordHash: 'x',
+              ...variant,
+            },
+          });
+          createdUserIds.push(user.id);
+        }
+
+        expect((await repo.getLaunchChecklistCounts()).activeNonOwnerStaff - before).toBe(2);
+      });
+    });
+
+    describe('the hidden flag', () => {
+      it('reads false while the SEO row does not exist', async () => {
+        await prisma.seoSettings.deleteMany({ where: { id: SEO_ID } });
+
+        expect(await repo.getLaunchChecklistHidden()).toBe(false);
+      });
+
+      it('creates the SEO row when it has to, and stores the flag', async () => {
+        await prisma.seoSettings.deleteMany({ where: { id: SEO_ID } });
+
+        await repo.setLaunchChecklistHidden(true);
+
+        expect(await repo.getLaunchChecklistHidden()).toBe(true);
+        await repo.setLaunchChecklistHidden(false);
+        expect(await repo.getLaunchChecklistHidden()).toBe(false);
+      });
+
+      it('leaves updatedAt and every other SEO field alone, so an open SEO form is not made stale', async () => {
+        await prisma.seoSettings.deleteMany({ where: { id: SEO_ID } });
+        const written = await prisma.seoSettings.create({
+          data: {
+            id: SEO_ID,
+            siteName: 'My Shop',
+            logoUrl: OWNER_LOGO,
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+        });
+
+        await repo.setLaunchChecklistHidden(true);
+
+        const row = await prisma.seoSettings.findUniqueOrThrow({ where: { id: SEO_ID } });
+        expect(row.launchChecklistHidden).toBe(true);
+        expect(row.updatedAt.toISOString()).toBe(written.updatedAt.toISOString());
+        expect({ ...row, launchChecklistHidden: false }).toEqual(written);
+      });
     });
   });
 });

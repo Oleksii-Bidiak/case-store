@@ -2,7 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { PermissionService, type PermissionActor } from '../auth/permissions';
 import { DashboardRepository } from './dashboard.repository';
 import { DashboardSummaryResponse, NeedsActionDto } from './dto';
-import type { TopProduct } from './dashboard.types';
+import { UNWRITTEN_METHODS } from '../delivery';
+import {
+  REQUIRED_LEGAL_PAGE_SLUGS,
+  type DeliveryMethodFlags,
+  type LaunchChecklist,
+  type LaunchChecklistCounts,
+  type LaunchChecklistSteps,
+  type TopProduct,
+} from './dashboard.types';
 
 /**
  * The admin dashboard's service — and the place where its money is cut out
@@ -68,6 +76,54 @@ export class DashboardService {
   async getNeedsAction(): Promise<NeedsActionDto> {
     return this.dashboardRepository.getNeedsAction();
   }
+
+  /**
+   * The launch checklist «Запуск магазину» (TASK-2528): what is done, and whether the
+   * owner hid the card. The repository counts; the meaning of each count is decided here.
+   */
+  async getLaunchChecklist(): Promise<LaunchChecklist> {
+    const [counts, hidden] = await Promise.all([
+      this.dashboardRepository.getLaunchChecklistCounts(),
+      this.dashboardRepository.getLaunchChecklistHidden(),
+    ]);
+    return { hidden, steps: launchSteps(counts) };
+  }
+
+  /** Hide or show the checklist card, then answer with the fresh state. */
+  async setLaunchChecklistHidden(hidden: boolean): Promise<LaunchChecklist> {
+    await this.dashboardRepository.setLaunchChecklistHidden(hidden);
+    return this.getLaunchChecklist();
+  }
+}
+
+/** The owner-approved meaning of «done» for each launch step (TASK-2528). */
+function launchSteps(counts: LaunchChecklistCounts): LaunchChecklistSteps {
+  return {
+    contacts: counts.contactsFilled > 0,
+    storeIdentity: counts.storeIdentityFilled > 0,
+    legalPages:
+      counts.requiredLegalPagesPublished === REQUIRED_LEGAL_PAGE_SLUGS.length &&
+      counts.legalPagesWithPlaceholders === 0,
+    delivery: deliveryReady(counts.deliveryMethods ?? UNWRITTEN_METHODS, counts.activePickupPoints),
+    category: counts.liveCategories > 0,
+    product: counts.sellableProducts > 0,
+    firstOrder: counts.orders > 0,
+    secondStaff: counts.activeNonOwnerStaff > 0,
+  };
+}
+
+/**
+ * At least one method a customer can complete an order with, and no method on offer
+ * that leads nowhere. A never-written settings row reads as the schema defaults, exactly
+ * as checkout reads it. Pickup without an active point counts against the step even
+ * when another method is on: checkout would offer pickup with nowhere to collect from.
+ */
+function deliveryReady(methods: DeliveryMethodFlags, activePickupPoints: number): boolean {
+  const pickupUsable = methods.pickupEnabled && activePickupPoints > 0;
+  const pickupDeadEnd = methods.pickupEnabled && activePickupPoints === 0;
+  const anyUsable =
+    methods.npEnabled || methods.courierEnabled || methods.otherEnabled || pickupUsable;
+  return anyUsable && !pickupDeadEnd;
 }
 
 /**
