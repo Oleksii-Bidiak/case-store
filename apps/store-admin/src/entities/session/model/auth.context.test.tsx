@@ -313,6 +313,36 @@ describe("AuthProvider — session marker (TASK-528)", () => {
     expect(window.localStorage.getItem("admin.registry.customers")).toBeNull();
   });
 
+  it("forgets the pinned onboarding scenario on sign-out — the next person gets no panel (TASK-2570)", async () => {
+    stubSession("ADMIN", {
+      role: "ADMIN",
+      isOwner: true,
+      isAdmin: true,
+      permissions: [],
+    });
+    window.localStorage.setItem(
+      "admin.scenario.pinned",
+      JSON.stringify({ version: 1, scenarioId: "orders", step: 2 }),
+    );
+
+    renderWithProviders(
+      <AuthProvider>
+        <Probe />
+        <SignOutProbe />
+      </AuthProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("probe")).toHaveTextContent("owner"),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "sign-out" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("probe")).toHaveTextContent("guest"),
+    );
+    expect(window.localStorage.getItem("admin.scenario.pinned")).toBeNull();
+  });
+
   it("forgets the marker when the restored session is not staff", async () => {
     server.use(
       http.post("*/api/auth/refresh", () =>

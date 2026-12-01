@@ -24,6 +24,7 @@ import {
 } from "@/shared/config/admin-ui-session";
 // The file, not the barrel: the session must not pull the registry's UI in.
 import { clearRegistrySettings } from "@/shared/ui/data-registry/registry-settings-store";
+import { clearPinnedScenario } from "@/shared/lib/scenario";
 import { MY_PERMISSIONS_QUERY } from "./my-permissions-query";
 
 /**
@@ -259,6 +260,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearSessionMarker();
     // Saved list views keep their search text and are not per user.
     clearRegistrySettings();
+    // A pinned onboarding scenario is not per user either (TASK-2570).
+    clearPinnedScenario();
   }, [dropSessionState]);
 
   const setTokens = useCallback(

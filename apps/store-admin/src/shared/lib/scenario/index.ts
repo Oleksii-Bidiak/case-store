@@ -26,3 +26,17 @@ export {
   scenariosForPath,
   stepsOnPath,
 } from "./match";
+export {
+  PINNED_SCENARIO_KEY,
+  PINNED_SCENARIO_VERSION,
+  clearPinnedScenario,
+  parsePinnedScenario,
+  pinScenario,
+  readPinnedScenario,
+  resolvePinnedScenario,
+  setPinnedStep,
+  unpinScenario,
+  usePinnedScenario,
+  type PinnedScenario,
+  type PinnedScenarioRecord,
+} from "./pinned-store";
