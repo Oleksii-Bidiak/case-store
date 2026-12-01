@@ -1,7 +1,10 @@
+import { PROMO_SCENARIO } from "@/features/discount-form/scenario";
+import { PHONE_SCENARIO } from "@/features/order-create/scenario";
 import { ORDERS_SCENARIO } from "@/features/order-status-update/scenario";
 import { CATALOG_SCENARIO } from "@/features/product-form/scenario";
 import { RETURNS_SCENARIO } from "@/features/return-decide/scenario";
 import { LAUNCH_SCENARIO } from "@/features/site-contact-form/scenario";
+import { STAFF_SCENARIO } from "@/features/staff-create/scenario";
 import type { Scenario } from "@/shared/lib/scenario";
 
 /**
@@ -19,5 +22,8 @@ export const SCENARIOS: readonly Scenario[] = [
   LAUNCH_SCENARIO,
   CATALOG_SCENARIO,
   ORDERS_SCENARIO,
+  PHONE_SCENARIO,
   RETURNS_SCENARIO,
+  PROMO_SCENARIO,
+  STAFF_SCENARIO,
 ];

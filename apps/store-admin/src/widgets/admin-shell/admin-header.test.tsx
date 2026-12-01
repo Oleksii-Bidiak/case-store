@@ -8,6 +8,7 @@ import {
 } from "@/shared/test/render";
 import { dict } from "@/shared/config";
 import { RETURNS_SCENARIO } from "@/features/return-decide/scenario";
+import { STAFF_SCENARIO } from "@/features/staff-create/scenario";
 import { AdminHeader } from "./admin-header";
 
 // LogoutButton (rendered inside the header) calls useRouter; the account menu
@@ -517,19 +518,25 @@ describe("AdminHeader — section help «Сценарії» (TASK-2526)", () => 
     ).not.toBeInTheDocument();
   });
 
-  it("shows the owner and a deputy admin the same scenarios", async () => {
+  it("shows the owner and a deputy admin the same returns scenario", async () => {
     mockPathname = "/returns/abc";
 
+    // The returns scenario has no owner-only step, so nothing in it differs.
+    // Scoped to its own steps: the staff scenario's owner-only step does
+    // differ for a deputy, on purpose (the next test).
     const contentFor = async (session: MockSession) => {
       mockSession = session;
       const view = renderHeader();
       const { user, sheet } = await openScenarios();
-      await expandReturns(user, sheet);
-      const panel = within(sheet).getByRole("tabpanel");
+      const toggle = await expandReturns(user, sheet);
+      const list = document.getElementById(
+        toggle.getAttribute("aria-controls") ?? "",
+      );
+      expect(list).not.toBeNull();
       expect(
-        within(panel).queryByText(/попросіть власника|власник магазину/),
+        within(list!).queryByText(/попросіть власника|власник магазину/),
       ).not.toBeInTheDocument();
-      const text = panel.textContent;
+      const text = list!.textContent;
       view.unmount();
       return text;
     };
@@ -541,6 +548,38 @@ describe("AdminHeader — section help «Сценарії» (TASK-2526)", () => 
       isAdmin: true,
     });
     expect(deputy).toBe(owner);
+  });
+
+  it("tells a deputy admin, not the owner, that an owner-only step is the owner's", async () => {
+    mockPathname = "/staff";
+    const ownerOnly = STAFF_SCENARIO.steps.filter((step) => step.ownerOnly);
+    expect(ownerOnly.length).toBeGreaterThan(0);
+
+    /** Per step of the staff scenario: does it carry the owner-only line? */
+    const ownerLinesFor = async (session: MockSession) => {
+      mockSession = session;
+      const view = renderHeader();
+      const { user, sheet } = await openScenarios();
+      await user.click(
+        within(sheet).getByRole("button", { name: STAFF_SCENARIO.title }),
+      );
+      const lines = STAFF_SCENARIO.steps.map((step) => {
+        const item = within(sheet).getByText(step.do).closest("li");
+        expect(item).not.toBeNull();
+        return (
+          within(item!).queryByText(dict.header.scenarioOwnerOnly) !== null
+        );
+      });
+      view.unmount();
+      return lines;
+    };
+
+    expect(await ownerLinesFor({ ...OWNER })).toEqual(
+      STAFF_SCENARIO.steps.map(() => false),
+    );
+    expect(
+      await ownerLinesFor({ ...OWNER, isOwner: false, isAdmin: true }),
+    ).toEqual(STAFF_SCENARIO.steps.map((step) => step.ownerOnly === true));
   });
 
   it("links every step to its screen and closes the sheet on the way", async () => {
