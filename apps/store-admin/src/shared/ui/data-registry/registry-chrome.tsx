@@ -107,7 +107,10 @@ export function QuickViews({
       role="tablist"
       aria-label={r.quickViewsLabel}
       data-slot="registry-quick-views"
-      className={cn("-mx-1 flex gap-2 overflow-x-auto px-1 pb-1", className)}
+      className={cn(
+        "-mx-1 flex shrink-0 gap-2 overflow-x-auto px-1 pb-1",
+        className,
+      )}
     >
       {items.map((item, index) => {
         const active = item.id === activeId;
