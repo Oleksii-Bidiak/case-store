@@ -53,6 +53,8 @@ const CLIENT_ROUTES = [
   "/cart",
   "/products",
   "/account/orders",
+  // TASK-2527: the promo scenario reads its code off «Акції».
+  "/promo",
 ];
 
 /** Admin: the login page, the dashboard it redirects to and the deep links. */
@@ -77,6 +79,16 @@ const ADMIN_ROUTES = [
   "/products",
   "/products/new",
   "/product-groups/new",
+  // TASK-2527: the phone, promo and staff scenarios.
+  "/orders/new",
+  "/discounts",
+  "/discounts/new",
+  "/banners",
+  "/banners/new",
+  "/carousels",
+  "/carousels/new",
+  "/staff/templates",
+  "/audit-log",
 ];
 
 /** Mirrors `ADMIN_UI_SESSION_COOKIE` in store-admin's shared config. */

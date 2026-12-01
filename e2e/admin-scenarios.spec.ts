@@ -8,7 +8,10 @@ import { matchRoute } from "../apps/store-admin/src/shared/lib/scenario";
 import { CATALOG_E2E } from "./scenarios/catalog";
 import { LAUNCH_E2E } from "./scenarios/launch";
 import { ORDERS_E2E } from "./scenarios/orders";
+import { PHONE_E2E } from "./scenarios/phone";
+import { PROMO_E2E } from "./scenarios/promo";
 import { RETURNS_E2E } from "./scenarios/returns";
+import { STAFF_E2E } from "./scenarios/staff";
 import {
   erased,
   isActionable,
@@ -41,8 +44,9 @@ import {
  * its snapshot in teardown, and no other scenario reads them.
  * The e2e admin holds every permission; a step that must show what a
  * narrower session sees signs that one in from its own check (the orders
- * scenario's read-only manager). An `ownerOnly` step would need an owner
- * session of its own (no scenario has one yet).
+ * scenario's read-only manager). The e2e admin is a DEPUTY, not the owner,
+ * so an `ownerOnly` step is checked from that side: its named control must
+ * be ABSENT, and its `act` asserts what the deputy is shown instead.
  */
 
 /** E2E checks per scenario id — one entry per scenario of the registry. */
@@ -50,7 +54,10 @@ const E2E: Record<string, ScenarioE2E<unknown>> = {
   launch: erased(LAUNCH_E2E),
   catalog: erased(CATALOG_E2E),
   orders: erased(ORDERS_E2E),
+  phone: erased(PHONE_E2E),
   returns: erased(RETURNS_E2E),
+  promo: erased(PROMO_E2E),
+  staff: erased(STAFF_E2E),
 };
 
 test.describe("admin onboarding scenarios (TASK-2526/2527)", () => {
@@ -97,8 +104,15 @@ test.describe("admin onboarding scenarios (TASK-2526/2527)", () => {
 
             expect(step.target, `${step.id} names no control`).toBeDefined();
             const target = targetLocator(page, step.target!);
-            await expect(target).toBeVisible();
-            if (isActionable(step.target!)) await expect(target).toBeEnabled();
+            if (step.ownerOnly) {
+              // The e2e admin is a deputy: the owner's control is not offered.
+              await expect(target).toHaveCount(0);
+            } else {
+              await expect(target).toBeVisible();
+              if (isActionable(step.target!)) {
+                await expect(target).toBeEnabled();
+              }
+            }
 
             await check.act({ page, state, target });
           });
