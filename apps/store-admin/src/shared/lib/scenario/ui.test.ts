@@ -35,6 +35,17 @@ describe("ui3", () => {
       text: dict.orderStatus.paymentLabels.REFUNDED,
     });
   });
+
+  it("names a string leaf of a sub-block that also holds functions", () => {
+    expect(ui3("common", "registry", "filters")).toEqual({
+      key: "common.registry.filters",
+      text: dict.common.registry.filters,
+    });
+    // @ts-expect-error — a function leaf is not a name ui3 may take…
+    void (() => ui3("common", "registry", "filtersApplied"));
+    // @ts-expect-error — …and neither is a key the sub-block does not have.
+    expect(() => ui3("common", "registry", "noSuchKey")).toThrow();
+  });
 });
 
 describe("resolveUiKey / resolveUiText", () => {

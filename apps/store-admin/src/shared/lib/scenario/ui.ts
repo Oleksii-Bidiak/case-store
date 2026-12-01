@@ -23,14 +23,23 @@ export type UiArgs<
   K extends UiKey<B>,
 > = Dictionary[B][K] extends (...args: infer P) => string ? P : [];
 
-/** Second-level keys of `block` that are objects of string leaves. */
+/** Second-level keys of `block` that are objects (sub-blocks), not leaves. */
 export type UiSub<B extends UiBlock> = {
   [K in keyof Dictionary[B]]: Dictionary[B][K] extends Leaf
     ? never
-    : Dictionary[B][K] extends Record<string, string>
+    : Dictionary[B][K] extends object
       ? K
       : never;
 }[keyof Dictionary[B]] &
+  string;
+
+/**
+ * String leaves of the sub-block `sub` — a sub-block may mix them with
+ * functions (`common.registry`, `products.bulk`); only the strings are names.
+ */
+export type UiSubKey<B extends UiBlock, S extends UiSub<B>> = {
+  [K in keyof Dictionary[B][S]]: Dictionary[B][S][K] extends string ? K : never;
+}[keyof Dictionary[B][S]] &
   string;
 
 function leafText(value: unknown, args: readonly unknown[], key: string) {
@@ -65,12 +74,12 @@ export function ui<B extends UiBlock, K extends UiKey<B>>(
 /**
  * A name one level deeper: `ui3("orderStatus", "paymentLabels", "REFUNDED")`
  * → «Кошти повернено». String leaves only — no third-level function is named
- * by a scenario yet.
+ * by a scenario yet; the sub-block itself may hold functions too.
  */
 export function ui3<
   B extends UiBlock,
   S extends UiSub<B>,
-  K extends keyof Dictionary[B][S] & string,
+  K extends UiSubKey<B, S>,
 >(block: B, sub: S, key: K): UiLabel {
   const path = `${block}.${sub}.${key}`;
   const group = (dict[block] as Record<string, unknown>)[sub] as Record<

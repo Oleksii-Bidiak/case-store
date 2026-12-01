@@ -18,5 +18,6 @@ export {
   type UiBlock,
   type UiKey,
   type UiSub,
+  type UiSubKey,
 } from "./ui";
 export { matchRoute, scenariosForPath, stepsOnPath } from "./match";
