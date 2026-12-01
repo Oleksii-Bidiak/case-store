@@ -6279,6 +6279,8 @@ export const dict = {
       homeBlock: "Блоки головної",
       // TASK-668: /admin/preview-tokens → `previewToken.*` (signed draft previews).
       previewToken: "Прев'ю чернеток",
+      // TASK-2528: PUT /admin/dashboard/launch/hidden → `launchChecklist.setHidden`.
+      launchChecklist: "Запуск магазину",
     },
 
     // ── TASK-430: the log in Ukrainian ────────────────────────────────────────
@@ -6427,6 +6429,8 @@ export const dict = {
       // TASK-2041: PUT /admin/seo-settings/logo — the logo chosen from the library.
       setLogoFromLibrary: "обрано логотип з медіатеки",
       returnParcelToStock: "посилку повернуто на склад",
+      // TASK-2528: the «Запуск магазину» card hidden or shown on the dashboard.
+      setHidden: "змінено видимість списку",
     },
 
     /** How the two halves are joined: «Замовлення — змінено статус». */
