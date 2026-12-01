@@ -20,4 +20,9 @@ export {
   type UiSub,
   type UiSubKey,
 } from "./ui";
-export { matchRoute, scenariosForPath, stepsOnPath } from "./match";
+export {
+  STATIC_SIBLINGS,
+  matchRoute,
+  scenariosForPath,
+  stepsOnPath,
+} from "./match";

@@ -7,7 +7,12 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { PERM } from "@/entities/permission";
-import { matchRoute, resolveUiText, type UiLabel } from "@/shared/lib/scenario";
+import {
+  STATIC_SIBLINGS,
+  matchRoute,
+  resolveUiText,
+  type UiLabel,
+} from "@/shared/lib/scenario";
 import { HELP_SECTIONS } from "./help-content";
 import { SCENARIOS } from "./scenarios";
 
@@ -57,6 +62,27 @@ describe("onboarding scenarios (TASK-2526/2527)", () => {
     expect(ROUTES).toEqual(
       expect.arrayContaining(["/", "/orders", "/orders/[id]", "/returns"]),
     );
+  });
+
+  it("lists every literal page a dynamic sibling would otherwise claim", () => {
+    // `/orders/new` beside `/orders/[id]`: Next.js serves the literal page, so
+    // «Ви тут» and the Playwright walk must not take it for an order card.
+    const literal = ROUTES.filter((route) => !route.includes("["));
+    const dynamic = ROUTES.filter((route) => route.includes("["));
+    const claimed = literal.filter((route) =>
+      dynamic.some((pattern) => {
+        const want = pattern.split("/");
+        const have = route.split("/");
+        return (
+          want.length === have.length &&
+          want.every((s, i) => /^\[.+\]$/.test(s) || s === have[i])
+        );
+      }),
+    );
+    expect([...STATIC_SIBLINGS].sort()).toEqual(claimed.sort());
+    for (const route of claimed) {
+      expect(dynamic.some((pattern) => matchRoute(pattern, route))).toBe(false);
+    }
   });
 
   it("keeps the registry to the seven scenarios of B-14 at most", () => {

@@ -9,14 +9,37 @@ function segments(path: string): string[] {
 const DYNAMIC = /^\[[^\]/]+\]$/;
 
 /**
+ * Literal pages that sit beside a dynamic sibling — `/orders/new` beside
+ * `/orders/[id]`. Next.js serves the literal page, so a `[x]` segment must not
+ * claim these paths: otherwise «Ви тут» lights up every order-card step on the
+ * create form. The guard (`widgets/admin-shell/model/scenarios.test.ts`)
+ * derives this list from the app directory and fails when a page is added or
+ * removed without updating it.
+ */
+export const STATIC_SIBLINGS: readonly string[] = [
+  "/orders/new",
+  "/products/new",
+  "/staff/templates",
+];
+
+function isStaticSibling(have: readonly string[]): boolean {
+  const path = `/${have.join("/")}`;
+  return STATIC_SIBLINGS.includes(path);
+}
+
+/**
  * Does `pathname` open the screen of the app-dir `pattern`? Segment by segment:
- * `[x]` takes any one non-empty segment, the rest must be equal. A trailing
+ * `[x]` takes any one non-empty segment, the rest must be equal — except a
+ * path that is itself a literal page ({@link STATIC_SIBLINGS}). A trailing
  * slash, a query and a hash are ignored. `"/"` matches only `"/"`.
  */
 export function matchRoute(pattern: string, pathname: string): boolean {
   const want = segments(pattern);
   const have = segments(pathname);
   if (want.length !== have.length) return false;
+  if (want.some((segment) => DYNAMIC.test(segment)) && isStaticSibling(have)) {
+    return false;
+  }
   return want.every((segment, index) =>
     DYNAMIC.test(segment) ? true : segment === have[index],
   );

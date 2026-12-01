@@ -3,6 +3,17 @@ import type { Scenario } from "./types";
 
 describe("matchRoute", () => {
   it.each([
+    ["/orders/[id]", "/orders/new"],
+    ["/orders/[id]", "/orders/new?copyOf=o1"],
+    ["/staff/[id]", "/staff/templates"],
+  ])("leaves the literal page %s ≠ %s to itself", (pattern, pathname) => {
+    expect(matchRoute(pattern, pathname)).toBe(false);
+    expect(matchRoute(new URL(pathname, "http://x").pathname, pathname)).toBe(
+      true,
+    );
+  });
+
+  it.each([
     ["/returns", "/returns"],
     ["/returns", "/returns/"],
     ["/returns", "/returns?status=APPROVED"],
