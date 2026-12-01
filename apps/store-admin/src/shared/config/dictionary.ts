@@ -131,6 +131,19 @@ export const dict = {
     // `nav`, whose values are all labels (content-map test reads them as such).
     newReturnsBadgeAria: (n: number) =>
       `${countLabel(n, ["нова заявка", "нові заявки", "нових заявок"])} на повернення`,
+    // «Сценарії» in «Довідка розділу» (TASK-2526): end-to-end jobs as steps.
+    sectionHelpTabAbout: "Про розділ",
+    sectionHelpTabScenarios: "Сценарії",
+    scenariosHere: "Для цього екрана",
+    scenariosAll: "Усі сценарії",
+    scenarioStep: (n: number, total: number) => `Крок ${n} з ${total}`,
+    scenarioExpect: "Що має статись:",
+    scenarioOpenScreen: "Відкрити екран",
+    scenarioYouAreHere: "Ви тут",
+    scenarioOutsidePanel: "Поза адмінкою",
+    scenarioNeedsRight: (phrase: string) =>
+      `Потрібне право «${phrase}» — попросіть власника.`,
+    scenarioOwnerOnly: "Цей крок робить власник магазину.",
   },
 
   login: {

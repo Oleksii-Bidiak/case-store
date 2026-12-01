@@ -3,9 +3,11 @@ import {
   screen,
   fireEvent,
   userEvent,
+  waitFor,
   within,
 } from "@/shared/test/render";
 import { dict } from "@/shared/config";
+import { RETURNS_SCENARIO } from "@/features/return-decide/scenario";
 import { AdminHeader } from "./admin-header";
 
 // LogoutButton (rendered inside the header) calls useRouter; the account menu
@@ -354,5 +356,209 @@ describe("AdminHeader — section help (TASK-1034/1035)", () => {
         name: dict.header.sectionHelpTitle(dict.nav.orders),
       }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("AdminHeader — section help «Сценарії» (TASK-2526)", () => {
+  const MANAGER: MockSession = {
+    ...OWNER,
+    isOwner: false,
+    isAdmin: false,
+    role: "MANAGER",
+  };
+
+  const stepById = (id: string) =>
+    RETURNS_SCENARIO.steps.find((step) => step.id === id)!;
+
+  async function openScenarios() {
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: dict.header.sectionHelp }),
+    );
+    const sheet = await screen.findByRole("dialog");
+    await user.click(
+      within(sheet).getByRole("tab", {
+        name: dict.header.sectionHelpTabScenarios,
+      }),
+    );
+    return { user, sheet };
+  }
+
+  async function expandReturns(
+    user: ReturnType<typeof userEvent.setup>,
+    sheet: HTMLElement,
+  ) {
+    const toggle = within(sheet).getByRole("button", {
+      name: RETURNS_SCENARIO.title,
+    });
+    await user.click(toggle);
+    return toggle;
+  }
+
+  it("opens on «Про розділ», with «Сценарії» beside it", async () => {
+    mockPathname = "/returns/abc";
+    renderHeader();
+
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: dict.header.sectionHelp }),
+    );
+    const sheet = await screen.findByRole("dialog");
+
+    expect(
+      within(sheet).getByRole("tab", { name: dict.header.sectionHelpTabAbout }),
+    ).toHaveAttribute("aria-selected", "true");
+    expect(
+      within(sheet).getByRole("tab", {
+        name: dict.header.sectionHelpTabScenarios,
+      }),
+    ).toHaveAttribute("aria-selected", "false");
+    expect(
+      within(sheet).getByText(dict.header.sectionHelpWhat),
+    ).toBeInTheDocument();
+  });
+
+  it("lists the returns scenario under «Для цього екрана» on a return, collapsed", async () => {
+    mockPathname = "/returns/abc";
+    renderHeader();
+
+    const { user, sheet } = await openScenarios();
+
+    const here = within(sheet).getByRole("region", {
+      name: dict.header.scenariosHere,
+    });
+    const toggle = within(here).getByRole("button", {
+      name: RETURNS_SCENARIO.title,
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(here).getByText(RETURNS_SCENARIO.summary)).toBeVisible();
+    // The only scenario is here — the other group has nothing to show.
+    expect(
+      within(sheet).queryByRole("region", { name: dict.header.scenariosAll }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(sheet).queryByText(RETURNS_SCENARIO.steps[0].do),
+    ).not.toBeVisible();
+
+    await expandReturns(user, sheet);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const list = document.getElementById(
+      toggle.getAttribute("aria-controls") ?? "",
+    );
+    expect(list).not.toBeNull();
+    const steps = within(list!).getAllByRole("listitem");
+    expect(steps).toHaveLength(RETURNS_SCENARIO.steps.length);
+    RETURNS_SCENARIO.steps.forEach((step, index) => {
+      if (step.route === "/returns/[id]") {
+        expect(steps[index]).toHaveAttribute("aria-current", "step");
+        expect(
+          within(steps[index]).getByText(dict.header.scenarioYouAreHere),
+        ).toBeInTheDocument();
+      } else {
+        expect(steps[index]).not.toHaveAttribute("aria-current");
+      }
+      expect(
+        within(steps[index]).getByText(
+          dict.header.scenarioStep(index + 1, RETURNS_SCENARIO.steps.length),
+        ),
+      ).toBeInTheDocument();
+      expect(within(steps[index]).getByText(step.do)).toBeVisible();
+    });
+  });
+
+  it("shows only «Усі сценарії» on a screen no scenario visits", async () => {
+    mockPathname = "/brands";
+    renderHeader();
+
+    const { sheet } = await openScenarios();
+
+    expect(
+      within(sheet).queryByRole("region", { name: dict.header.scenariosHere }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(
+        within(sheet).getByRole("region", { name: dict.header.scenariosAll }),
+      ).getByRole("button", { name: RETURNS_SCENARIO.title }),
+    ).toBeInTheDocument();
+  });
+
+  it("tells a manager without payments:refund which right the payout needs", async () => {
+    mockPathname = "/returns/abc";
+    mockSession = {
+      ...MANAGER,
+      permissions: ["returns:read", "returns:write", "orders:read"],
+    };
+    renderHeader();
+
+    const { user, sheet } = await openScenarios();
+    await expandReturns(user, sheet);
+
+    const payout = stepById("returns.payout");
+    const payoutItem = within(sheet).getByText(payout.do).closest("li");
+    expect(payoutItem).not.toBeNull();
+    expect(
+      within(payoutItem!).getByText(
+        dict.header.scenarioNeedsRight(payout.right!.phrase),
+      ),
+    ).toBeInTheDocument();
+    // A right the manager holds is not mentioned.
+    expect(
+      within(sheet).queryByText(
+        dict.header.scenarioNeedsRight(
+          stepById("returns.decide").right!.phrase,
+        ),
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the owner and a deputy admin the same scenarios", async () => {
+    mockPathname = "/returns/abc";
+
+    const contentFor = async (session: MockSession) => {
+      mockSession = session;
+      const view = renderHeader();
+      const { user, sheet } = await openScenarios();
+      await expandReturns(user, sheet);
+      const panel = within(sheet).getByRole("tabpanel");
+      expect(
+        within(panel).queryByText(/попросіть власника|власник магазину/),
+      ).not.toBeInTheDocument();
+      const text = panel.textContent;
+      view.unmount();
+      return text;
+    };
+
+    const owner = await contentFor({ ...OWNER });
+    const deputy = await contentFor({
+      ...OWNER,
+      isOwner: false,
+      isAdmin: true,
+    });
+    expect(deputy).toBe(owner);
+  });
+
+  it("links every step to its screen and closes the sheet on the way", async () => {
+    mockPathname = "/returns/abc";
+    renderHeader();
+
+    const { user, sheet } = await openScenarios();
+    await expandReturns(user, sheet);
+
+    const links = within(sheet).getAllByRole("link", {
+      name: dict.header.scenarioOpenScreen,
+    });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(
+      RETURNS_SCENARIO.steps
+        .filter((step) => !step.surface)
+        .map((step) => step.entry),
+    );
+
+    // jsdom cannot navigate; the sheet closing is what is under test.
+    links[0].addEventListener("click", (event) => event.preventDefault());
+    await user.click(links[0]);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   });
 });

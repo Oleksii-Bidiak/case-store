@@ -1,0 +1,15 @@
+import { RETURNS_SCENARIO } from "@/features/return-decide/scenario";
+import type { Scenario } from "@/shared/lib/scenario";
+
+/**
+ * Every onboarding scenario the «Сценарії» tab of «Довідка розділу» shows
+ * (TASK-2526), in the order of B-14: launch, catalogue, orders, phone order,
+ * returns, promo, staff. Each lives as `scenario.ts` at the root of the
+ * feature slice that owns its main action — a second entry of the slice, so
+ * the shell never loads that feature's UI.
+ *
+ * `e2e/admin-scenarios.spec.ts` imports THIS list and walks every step, and
+ * `scenarios.test.ts` checks routes, names and rights — adding a scenario is
+ * its data file, a line here and its e2e handlers.
+ */
+export const SCENARIOS: readonly Scenario[] = [RETURNS_SCENARIO];
