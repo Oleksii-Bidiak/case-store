@@ -1,4 +1,7 @@
+import { ORDERS_SCENARIO } from "@/features/order-status-update/scenario";
+import { CATALOG_SCENARIO } from "@/features/product-form/scenario";
 import { RETURNS_SCENARIO } from "@/features/return-decide/scenario";
+import { LAUNCH_SCENARIO } from "@/features/site-contact-form/scenario";
 import type { Scenario } from "@/shared/lib/scenario";
 
 /**
@@ -12,4 +15,9 @@ import type { Scenario } from "@/shared/lib/scenario";
  * `scenarios.test.ts` checks routes, names and rights — adding a scenario is
  * its data file, a line here and its e2e handlers.
  */
-export const SCENARIOS: readonly Scenario[] = [RETURNS_SCENARIO];
+export const SCENARIOS: readonly Scenario[] = [
+  LAUNCH_SCENARIO,
+  CATALOG_SCENARIO,
+  ORDERS_SCENARIO,
+  RETURNS_SCENARIO,
+];

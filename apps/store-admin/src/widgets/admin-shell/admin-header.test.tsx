@@ -432,10 +432,15 @@ describe("AdminHeader — section help «Сценарії» (TASK-2526)", () => 
     });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(within(here).getByText(RETURNS_SCENARIO.summary)).toBeVisible();
-    // The only scenario is here — the other group has nothing to show.
-    expect(
-      within(sheet).queryByRole("region", { name: dict.header.scenariosAll }),
-    ).not.toBeInTheDocument();
+    // It is listed here only — not again under «Усі сценарії».
+    const all = within(sheet).queryByRole("region", {
+      name: dict.header.scenariosAll,
+    });
+    if (all) {
+      expect(
+        within(all).queryByRole("button", { name: RETURNS_SCENARIO.title }),
+      ).not.toBeInTheDocument();
+    }
     expect(
       within(sheet).queryByText(RETURNS_SCENARIO.steps[0].do),
     ).not.toBeVisible();
