@@ -2402,6 +2402,54 @@ describe("AdminProductTable — kept selection (TASK-2530)", () => {
     ).toBeInTheDocument();
   });
 
+  it("when every pick was dropped, the line does not come back after a reload (TASK-2709)", async () => {
+    storeSelection(["product-8"]);
+    stubPage([]);
+    const { unmount } = renderTable();
+    await screen.findByText(P1);
+    // Said once, on the idle bar — the selection itself is gone.
+    await screen.findByText(d.selectionPruned(1), { selector: "p" });
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEY)).toBeNull());
+
+    // F5: nothing is kept, so there is nothing for the line to be about.
+    unmount();
+    renderTable();
+    await screen.findByText(P1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByText(d.bulkIdleHint)).toBeInTheDocument();
+    expect(
+      screen.queryByText(d.selectionPruned(1), { selector: "p" }),
+    ).toBeNull();
+    expect(localStorage.getItem(NOTE_KEY)).toBeNull();
+  });
+
+  it.each([
+    ["expired", { resetKey: NO_FILTER, count: 2, savedAt: 0 }],
+    ["under another filter", { resetKey: "|active|||||||", count: 2 }],
+    ["malformed", { resetKey: NO_FILTER, count: "2" }],
+  ])(
+    "a stored line that is %s is dropped, not shown (TASK-2709)",
+    async (_label, note) => {
+      storeSelection(["product-9"]);
+      localStorage.setItem(
+        NOTE_KEY,
+        JSON.stringify({ savedAt: Date.now(), ...note }),
+      );
+      const idQueries = stubPage([OFF_PAGE]);
+      renderTable();
+      await screen.findByText(P1);
+      await screen.findByText(r.bulkSelected(countLabel(1, forms)));
+      await waitFor(() => expect(idQueries).toEqual(["product-9"]));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(
+        screen.queryByText(d.selectionPruned(2), { selector: "p" }),
+      ).toBeNull();
+      expect(localStorage.getItem(NOTE_KEY)).toBeNull();
+    },
+  );
+
   it("a new filter drops the kept pick and the line about dropped rows (TASK-2709)", async () => {
     storeSelection(["product-8", "product-9"]);
     stubPage([OFF_PAGE]);

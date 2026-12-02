@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SELECTION_TTL_MS } from "@/shared/ui";
+import {
+  SELECTION_TTL_MS,
+  localStorageRegistrySelectionStore,
+} from "@/shared/ui";
 
 /**
  * The «N … знято з вибору» line of a kept selection (TASK-2709).
@@ -17,7 +20,9 @@ import { SELECTION_TTL_MS } from "@/shared/ui";
  *
  * It accumulates (`add`) until the selection is cleared (`clear`) or the
  * filter changes — the same moments the selection itself is forgotten. A
- * record under another filter, an expired one or a malformed one is dropped.
+ * record under another filter, an expired one or a malformed one is dropped,
+ * and so is one whose selection is gone (every pick dropped or unticked): the
+ * line is said once on the idle bar, but never comes back after a reload.
  * The key sits under `admin.registry.`, so the sign-out sweep wipes it too.
  */
 
@@ -118,7 +123,12 @@ export function usePrunedSelectionNote({
   // the user or the filter changes; a record under another filter is dropped.
   useEffect(() => {
     if (!userId) return;
-    const count = load(storageKey(tableId, userId), resetKey);
+    const key = storageKey(tableId, userId);
+    if (!localStorageRegistrySelectionStore.load(tableId, userId, resetKey)) {
+      remove(key);
+      return;
+    }
+    const count = load(key, resetKey);
     // Storage is read after mount on purpose — reading it during render would
     // not match the server's (storage-less) render. Same as the selection's
     // own restore in `use-registry-selection.ts`.
