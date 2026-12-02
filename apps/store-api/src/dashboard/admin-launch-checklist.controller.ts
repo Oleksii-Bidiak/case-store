@@ -23,14 +23,15 @@ import {
  */
 @ApiTags('Admin Dashboard')
 @ApiExtraModels(LaunchChecklistResponse, LaunchChecklistDto, LaunchChecklistStepsDto)
+@ApiBearerAuth('access-token')
 @Controller('admin/dashboard/launch')
+// On the class, so a handler added later cannot ship without the guard.
+@UseGuards(PermissionGuard)
+@RequirePermission('onboarding:launch')
 export class AdminLaunchChecklistController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @Get()
-  @UseGuards(PermissionGuard)
-  @RequirePermission('onboarding:launch')
-  @ApiBearerAuth('access-token')
   @ApiOperation({
     summary: 'Get the launch checklist (owner and admins)',
     operationId: 'adminLaunchChecklistControllerGet',
@@ -48,9 +49,6 @@ export class AdminLaunchChecklistController {
   }
 
   @Put('hidden')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('onboarding:launch')
-  @ApiBearerAuth('access-token')
   @ApiOperation({
     summary: 'Hide or show the launch checklist card (owner and admins)',
     operationId: 'adminLaunchChecklistControllerSetHidden',

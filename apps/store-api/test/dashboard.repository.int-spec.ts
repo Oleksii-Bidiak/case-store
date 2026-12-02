@@ -1011,6 +1011,7 @@ describe('DashboardRepository (integration)', () => {
       it.each([
         ['the seed email, recased and padded', { email: '  Support@CaseStore.UA ' }],
         ['the seed phone, formatted differently', { phone: '+38 (044) 000-00-00' }],
+        ['the seed phone without the country code', { phone: '044 000 0000' }],
         ['an empty email', { email: '   ' }],
         ['no email', { email: null }],
         ['a phone without digits', { phone: 'call us' }],

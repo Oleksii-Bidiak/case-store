@@ -364,41 +364,6 @@ export class DashboardRepository {
   }
 
   /**
-   * "Needs action" counters for the dashboard widget + sidebar badges
-   * (TASK-248). Independent reads run in a single `Promise.all` — no N+1, no
-   * joins, mirroring the `getSummary()` parallelization style:
-   *   - `newOrders`       — orders awaiting confirmation (`status = PENDING`)
-   *   - `pendingReviews`  — review TEXTS awaiting a verdict, counted with the exact
-   *                         `where` of `ReviewRepository.findForModeration('pending')`.
-   *                         Deliberately not about ratings: since TASK-585 a rating
-   *                         needs no moderator, so counting invisible ratings here
-   *                         would send an operator to a queue with nothing to do —
-   *                         which is what `textStatus = PENDING` alone did until
-   *                         TASK-598, because star-only rows are written PENDING too
-   *   - `unpaidInTransit` — active-but-unpaid orders ({@link unrealizedOrderWhere})
-   *   - `failedMails`     — EMAIL outbox rows permanently failed (`status = FAILED`).
-   *                         EMAIL only since TASK-1090: plan 187 put Telegram rows in
-   *                         the same outbox, and a dead bot counted as unsent mail
-   *                         would send the operator to the wrong screen
-   *   - `failedTelegram`  — TELEGRAM outbox rows for the SHOP's own chats permanently
-   *                         failed; the card links to `/settings/notifications`
-   *                         (TASK-1090). Shop types only ({@link SHOP_NOTIFICATION_TYPES}):
-   *                         a buyer's row (TASK-680) fails when they disconnect or
-   *                         block the bot, that screen lists shop chats only, and the
-   *                         owner can fix nothing — so it must not light the card
-   *   - `ratingAbuse`     — bursts and one-star runs, each situation once
-   *                         ({@link getRatingAbuseSignals}); `ratingAbuseSignals`
-   *                         names them so the card can link to the series (TASK-601)
-   *   - `unavailableItems`— open orders with a line that can no longer be supplied
-   *                         ({@link unavailableItemsOrderWhere}, TASK-470). The one
-   *                         counter here that nothing ELSE in the system reacts to:
-   *                         the owner's decision (B-1 §3) is that the buyer is told
-   *                         by a person, so this tile is the only notification there is
-   *   - `paidAfterCancel` — late-paid orders still cancelled
-   *                         ({@link paidAfterCancelOrderWhere}, TASK-352): money the
-   *                         shop holds for an order it is not fulfilling
-   */
-  /**
    * The counts behind the launch checklist «Запуск магазину» (TASK-2528), one
    * `Promise.all` of COUNTs (and the four delivery switches of their singleton) — no
    * row is fetched. What each count MEANS is the service's call; here they are only
@@ -509,14 +474,16 @@ export class DashboardRepository {
    */
   private async countFilledContacts(): Promise<number> {
     const seedEmail = SEED_CONTACT_EMAIL.trim().toLowerCase();
-    const seedPhoneDigits = SEED_CONTACT_PHONE.replace(/\D/g, '');
+    // The last nine digits — the subscriber number without the country code — so the
+    // seed's `+380 44 000 0000` retyped as `044 000 0000` is still the seed's.
+    const seedPhoneTail = SEED_CONTACT_PHONE.replace(/\D/g, '').slice(-9);
     const [row] = await this.prisma.$queryRaw<[{ count: number }]>`
       SELECT count(*)::int AS "count"
         FROM "site_contact_settings"
        WHERE "id" = ${SITE_CONTACT_SINGLETON_ID}
          AND "email" ~ '[^[:space:]]'
          AND lower(btrim("email")) <> ${seedEmail}
-         AND regexp_replace("phone", '[^0-9]', '', 'g') NOT IN ('', ${seedPhoneDigits})
+         AND right(regexp_replace("phone", '[^0-9]', '', 'g'), 9) NOT IN ('', ${seedPhoneTail})
          AND "working_hours" ~ '[^[:space:]]'`;
     return row.count;
   }
@@ -545,6 +512,41 @@ export class DashboardRepository {
     return row.count;
   }
 
+  /**
+   * "Needs action" counters for the dashboard widget + sidebar badges
+   * (TASK-248). Independent reads run in a single `Promise.all` — no N+1, no
+   * joins, mirroring the `getSummary()` parallelization style:
+   *   - `newOrders`       — orders awaiting confirmation (`status = PENDING`)
+   *   - `pendingReviews`  — review TEXTS awaiting a verdict, counted with the exact
+   *                         `where` of `ReviewRepository.findForModeration('pending')`.
+   *                         Deliberately not about ratings: since TASK-585 a rating
+   *                         needs no moderator, so counting invisible ratings here
+   *                         would send an operator to a queue with nothing to do —
+   *                         which is what `textStatus = PENDING` alone did until
+   *                         TASK-598, because star-only rows are written PENDING too
+   *   - `unpaidInTransit` — active-but-unpaid orders ({@link unrealizedOrderWhere})
+   *   - `failedMails`     — EMAIL outbox rows permanently failed (`status = FAILED`).
+   *                         EMAIL only since TASK-1090: plan 187 put Telegram rows in
+   *                         the same outbox, and a dead bot counted as unsent mail
+   *                         would send the operator to the wrong screen
+   *   - `failedTelegram`  — TELEGRAM outbox rows for the SHOP's own chats permanently
+   *                         failed; the card links to `/settings/notifications`
+   *                         (TASK-1090). Shop types only ({@link SHOP_NOTIFICATION_TYPES}):
+   *                         a buyer's row (TASK-680) fails when they disconnect or
+   *                         block the bot, that screen lists shop chats only, and the
+   *                         owner can fix nothing — so it must not light the card
+   *   - `ratingAbuse`     — bursts and one-star runs, each situation once
+   *                         ({@link getRatingAbuseSignals}); `ratingAbuseSignals`
+   *                         names them so the card can link to the series (TASK-601)
+   *   - `unavailableItems`— open orders with a line that can no longer be supplied
+   *                         ({@link unavailableItemsOrderWhere}, TASK-470). The one
+   *                         counter here that nothing ELSE in the system reacts to:
+   *                         the owner's decision (B-1 §3) is that the buyer is told
+   *                         by a person, so this tile is the only notification there is
+   *   - `paidAfterCancel` — late-paid orders still cancelled
+   *                         ({@link paidAfterCancelOrderWhere}, TASK-352): money the
+   *                         shop holds for an order it is not fulfilling
+   */
   async getNeedsAction(): Promise<NeedsAction> {
     const [
       newOrders,
