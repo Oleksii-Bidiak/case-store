@@ -6,6 +6,9 @@ import {
   waitFor,
   within,
 } from "@/shared/test/render";
+import { http, HttpResponse } from "msw";
+import { server } from "@/shared/test/msw-server";
+import { makeLaunchChecklist } from "@/shared/test/msw-handlers";
 import { dict } from "@/shared/config";
 import { RETURNS_SCENARIO } from "@/features/return-decide/scenario";
 import { STAFF_SCENARIO } from "@/features/staff-create/scenario";
@@ -357,6 +360,80 @@ describe("AdminHeader — section help (TASK-1034/1035)", () => {
         name: dict.header.sectionHelpTitle(dict.nav.orders),
       }),
     ).toBeInTheDocument();
+  });
+
+  describe("«Показати список «Запуск магазину»» (TASK-2528)", () => {
+    const restoreName = dict.header.sectionHelpLaunchRestore;
+
+    function serveHidden() {
+      const requests: string[] = [];
+      server.use(
+        http.get("*/api/admin/dashboard/launch", () => {
+          requests.push("GET");
+          return HttpResponse.json({
+            data: makeLaunchChecklist({ hidden: true }),
+          });
+        }),
+      );
+      return requests;
+    }
+
+    it("is offered on the dashboard while the list is hidden; it brings it back and closes", async () => {
+      serveHidden();
+      const bodies: unknown[] = [];
+      server.use(
+        http.put("*/api/admin/dashboard/launch/hidden", async ({ request }) => {
+          bodies.push(await request.json());
+          return HttpResponse.json({ data: makeLaunchChecklist() });
+        }),
+      );
+      mockPathname = "/";
+      renderHeader();
+
+      const sheet = await openHelp();
+      const user = userEvent.setup();
+      await user.click(
+        await within(sheet).findByRole("button", { name: restoreName }),
+      );
+
+      await waitFor(() => expect(bodies).toEqual([{ hidden: false }]));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+    });
+
+    it("is not asked for on any other section", async () => {
+      const requests = serveHidden();
+      mockPathname = "/orders";
+      renderHeader();
+
+      const sheet = await openHelp();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(requests).toEqual([]);
+      expect(
+        within(sheet).queryByRole("button", { name: restoreName }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("is not offered to a manager", async () => {
+      const requests = serveHidden();
+      mockSession = {
+        ...OWNER,
+        isOwner: false,
+        isAdmin: false,
+        role: "MANAGER",
+        permissions: ["analytics:read"],
+      };
+      mockPathname = "/";
+      renderHeader();
+
+      const sheet = await openHelp();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(requests).toEqual([]);
+      expect(
+        within(sheet).queryByRole("button", { name: restoreName }),
+      ).not.toBeInTheDocument();
+    });
   });
 });
 

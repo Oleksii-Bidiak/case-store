@@ -152,6 +152,11 @@ export const dict = {
     scenarioStepShort: (n: number, total: number) => `${n}/${total}`,
     scenarioPanelExpand: "Показати крок",
     scenarioPanelCollapse: "Сховати крок",
+    // TASK-2528 — «Про розділ» on the dashboard brings back the hidden
+    // «Запуск магазину» list (owner and admins, while a step is still open).
+    sectionHelpLaunchRestore: "Показати список «Запуск магазину»",
+    sectionHelpLaunchRestoreError:
+      "Не вдалося показати список. Спробуйте ще раз.",
   },
 
   login: {
@@ -334,6 +339,36 @@ export const dict = {
     // пошти. Плитка веде на /settings/notifications, де видно, який чат
     // відпав.
     needsActionFailedTelegram: "Telegram не доставив",
+    // TASK-2528 — «Запуск магазину»: eight steps the server marks done from the
+    // shop's own data. Owner and admins only; «Сховати» is one flag per shop and
+    // «Довідка розділу» on this page brings the list back.
+    launchTitle: "Запуск магазину",
+    launchProgress: (done: number, total: number) =>
+      `Виконано ${done} з ${total}`,
+    launchHide: "Сховати",
+    launchStepsAria: "Кроки запуску магазину",
+    // The step's label follows in a visually hidden « «…»», so each of the
+    // sixteen actions has a name of its own.
+    launchOpenScreen: "Відкрити екран",
+    launchShowInScenario: "Показати в сценарії",
+    launchPaymentNote:
+      "Оплата при отриманні працює завжди. Оплату карткою підключає розробник у налаштуваннях сервера.",
+    launchLoadError: "Не вдалося завантажити список «Запуск магазину».",
+    launchHidden:
+      "Список «Запуск магазину» сховано. Повернути його можна в «Довідка розділу» на цій сторінці.",
+    launchHideError: "Не вдалося сховати список. Спробуйте ще раз.",
+    // Read as `ui3("dashboard", "launchSteps", key)` by
+    // `features/launch-checklist/model/steps.ts` — one per step of the API.
+    launchSteps: {
+      contacts: "Контакти: пошта, телефон, години роботи",
+      storeIdentity: "Назва магазину й логотип",
+      legalPages: "Юридичні сторінки без заглушок",
+      delivery: "Способи доставки",
+      category: "Категорія на сайті",
+      product: "Товар на сайті: фото, ціна, залишок",
+      firstOrder: "Пробне замовлення",
+      secondStaff: "Другий співробітник",
+    },
   },
 
   // Shared field rules and server field errors (TASK-1984, forms convention

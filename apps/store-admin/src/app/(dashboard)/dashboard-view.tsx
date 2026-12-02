@@ -1,14 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useAdminDashboardControllerGetSummary } from "@/entities/dashboard";
+import {
+  useAdminDashboardControllerGetSummary,
+  useAdminLaunchChecklistControllerGet,
+} from "@/entities/dashboard";
 import { PERM } from "@/entities/permission";
 import { useAuth } from "@/entities/session";
+import { isLaunchComplete } from "@/features/launch-checklist";
 import {
   AdminDashboardStats,
   AdminDashboardStatsError,
   DashboardCharts,
   DashboardLastOrdersTable,
+  DashboardLaunchChecklist,
+  DashboardLaunchChecklistError,
+  DashboardSectionSkeleton,
   DashboardLowStockTable,
   DashboardTopProductsTable,
   DashboardTrafficCard,
@@ -43,7 +50,21 @@ import {
  * re-asks its own request; the loading placeholders have the loaded layout.
  */
 export function DashboardView() {
-  const { can } = useAuth();
+  const { can, isAdmin, arePermissionsLoading } = useAuth();
+
+  // TASK-2528 — «Запуск магазину»: the owner and admins (no grantable right
+  // covers it; the API guards it with the non-grantable `onboarding:launch`).
+  const canSeeLaunch = isAdmin && !arePermissionsLoading;
+  const launch = useAdminLaunchChecklistControllerGet({
+    query: { enabled: canSeeLaunch },
+  });
+  const checklist = launch.data?.data;
+  // Hidden or finished → nothing at all, not even the separator above it.
+  const launchShown =
+    canSeeLaunch &&
+    (checklist
+      ? !checklist.hidden && !isLaunchComplete(checklist.steps)
+      : launch.isLoading || launch.isError);
 
   const canSeeAnalytics = can(PERM.analyticsRead);
   const canSeeOrders = can(PERM.ordersRead);
@@ -66,6 +87,23 @@ export function DashboardView() {
           canSeeAnalytics && data ? formatTime(dataUpdatedAt) : undefined
         }
       />
+
+      {launchShown && (
+        <>
+          <Separator className="my-6" />
+
+          {checklist ? (
+            <DashboardLaunchChecklist checklist={checklist} />
+          ) : launch.isLoading ? (
+            <DashboardSectionSkeleton />
+          ) : (
+            <DashboardLaunchChecklistError
+              onRetry={() => void launch.refetch()}
+              isRetrying={launch.isFetching}
+            />
+          )}
+        </>
+      )}
 
       {canSeeAnalytics && (
         <>

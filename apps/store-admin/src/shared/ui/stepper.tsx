@@ -12,6 +12,11 @@ export interface StepperStep {
   /** Sub-label: what was entered, or what the step is about. */
   description?: string;
   state: StepState;
+  /**
+   * Controls under the title (the dashboard «Запуск магазину», TASK-2528):
+   * the step's ways in, kept inside its list item so each belongs to its step.
+   */
+  actions?: React.ReactNode;
 }
 
 export interface StepperProps {
@@ -85,6 +90,11 @@ export function Stepper({
             {step.description ? (
               <span className="truncate text-xs text-muted-foreground">
                 {step.description}
+              </span>
+            ) : null}
+            {step.actions ? (
+              <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                {step.actions}
               </span>
             ) : null}
           </span>

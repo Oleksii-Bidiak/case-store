@@ -129,6 +129,11 @@ export {
   DashboardLastOrdersTableSkeleton,
 } from "./dashboard-last-orders";
 export { DashboardTrafficCard } from "./dashboard-traffic";
+// TASK-2528 — «Запуск магазину» (owner and admins).
+export {
+  DashboardLaunchChecklist,
+  DashboardLaunchChecklistError,
+} from "./dashboard-launch-checklist";
 // TASK-692 — /analytics: five reports over one period.
 export {
   AnalyticsView,

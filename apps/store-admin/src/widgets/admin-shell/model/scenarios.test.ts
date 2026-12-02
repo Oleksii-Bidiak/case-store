@@ -7,6 +7,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { PERM } from "@/entities/permission";
+import { LAUNCH_STEPS, scenarioStepIndex } from "@/features/launch-checklist";
 import {
   STATIC_SIBLINGS,
   matchRoute,
@@ -152,4 +153,29 @@ describe("onboarding scenarios (TASK-2526/2527)", () => {
     const keys = step.rights!.map((right) => right.permission);
     expect(new Set(keys).size).toBe(keys.length);
   });
+});
+
+/**
+ * «Запуск магазину» (TASK-2528): each step of the dashboard list opens a real
+ * screen and pins a scenario step that exists — the same guard as above, for
+ * the links the list takes from `features/launch-checklist/model/steps.ts`.
+ */
+describe("launch checklist links (TASK-2528)", () => {
+  it.each(LAUNCH_STEPS.map((step) => [step.key, step] as const))(
+    "%s opens a real screen",
+    (_key, step) => {
+      const pathname = step.entry.split("?")[0];
+      expect(pathname).not.toMatch(/\[/);
+      expect(ROUTES).toContain(pathname);
+    },
+  );
+
+  it.each(LAUNCH_STEPS.map((step) => [step.key, step] as const))(
+    "%s pins a scenario step of the registry",
+    (_key, step) => {
+      expect(
+        scenarioStepIndex(SCENARIOS, step.scenario),
+      ).toBeGreaterThanOrEqual(0);
+    },
+  );
 });
