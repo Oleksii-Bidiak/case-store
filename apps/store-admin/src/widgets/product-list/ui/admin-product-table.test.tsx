@@ -1,5 +1,7 @@
 import { http, HttpResponse } from "msw";
+import { focusManager } from "@tanstack/react-query";
 import {
+  act,
   renderWithProviders,
   screen,
   userEvent,
@@ -2222,6 +2224,7 @@ describe("AdminProductTable — undo the last bulk action (TASK-837)", () => {
 
 describe("AdminProductTable — kept selection (TASK-2530)", () => {
   const STORAGE_KEY = "admin.registry.selection.products.admin-1";
+  const NOTE_KEY = "admin.registry.selection-pruned.products.admin-1";
   // The filter key of an unfiltered list: nine empty URL params.
   const NO_FILTER = "||||||||";
 
@@ -2342,6 +2345,134 @@ describe("AdminProductTable — kept selection (TASK-2530)", () => {
     );
   });
 
+  it("the line about dropped picks survives a reload after the drop (TASK-2709, AD-PROD-86)", async () => {
+    // Three picked under «Статус: показані»; the page shows product-1 only.
+    mockSearchParamsRef.current = new URLSearchParams("status=active");
+    storeSelection(["product-1", "product-8", "product-9"], "|active|||||||");
+    const shown = new Map(
+      ["product-8", "product-9"].map((id) => [
+        id,
+        makeProductRow({ id, name: id, slug: id }),
+      ]),
+    );
+    stubPage([]);
+    server.use(
+      http.get("*/api/products/admin/list", ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        const ids = params.get("ids");
+        const rows =
+          ids === null
+            ? [makeProductRow({ isActive: true })]
+            : ids.split(",").flatMap((id) => shown.get(id) ?? []);
+        return HttpResponse.json({
+          data: rows,
+          meta: { total: rows.length, page: 1, limit: 20, totalPages: 1 },
+        });
+      }),
+    );
+    const { unmount } = renderTable();
+    await screen.findByText(P1);
+    await screen.findByText(r.bulkSelected(countLabel(3, forms)));
+
+    // In another tab: product-9 hidden, product-8 deleted. Coming back to
+    // this tab refetches what is on screen — the re-check included.
+    shown.clear();
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    focusManager.setFocused(undefined);
+    await screen.findByText(d.selectionPruned(2), { selector: "p" });
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}").ids).toEqual(
+        ["product-1"],
+      ),
+    );
+
+    // F5.
+    unmount();
+    renderTable();
+    await screen.findByText(P1);
+
+    expect(
+      await screen.findByText(r.bulkSelected(countLabel(1, forms))),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(d.selectionPruned(2), { selector: "p" }),
+    ).toBeInTheDocument();
+  });
+
+  it("when every pick was dropped, the line does not come back after a reload (TASK-2709)", async () => {
+    storeSelection(["product-8"]);
+    stubPage([]);
+    const { unmount } = renderTable();
+    await screen.findByText(P1);
+    // Said once, on the idle bar — the selection itself is gone.
+    await screen.findByText(d.selectionPruned(1), { selector: "p" });
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEY)).toBeNull());
+
+    // F5: nothing is kept, so there is nothing for the line to be about.
+    unmount();
+    renderTable();
+    await screen.findByText(P1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByText(d.bulkIdleHint)).toBeInTheDocument();
+    expect(
+      screen.queryByText(d.selectionPruned(1), { selector: "p" }),
+    ).toBeNull();
+    expect(localStorage.getItem(NOTE_KEY)).toBeNull();
+  });
+
+  it.each([
+    ["expired", { resetKey: NO_FILTER, count: 2, savedAt: 0 }],
+    ["under another filter", { resetKey: "|active|||||||", count: 2 }],
+    ["malformed", { resetKey: NO_FILTER, count: "2" }],
+  ])(
+    "a stored line that is %s is dropped, not shown (TASK-2709)",
+    async (_label, note) => {
+      storeSelection(["product-9"]);
+      localStorage.setItem(
+        NOTE_KEY,
+        JSON.stringify({ savedAt: Date.now(), ...note }),
+      );
+      const idQueries = stubPage([OFF_PAGE]);
+      renderTable();
+      await screen.findByText(P1);
+      await screen.findByText(r.bulkSelected(countLabel(1, forms)));
+      await waitFor(() => expect(idQueries).toEqual(["product-9"]));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(
+        screen.queryByText(d.selectionPruned(2), { selector: "p" }),
+      ).toBeNull();
+      expect(localStorage.getItem(NOTE_KEY)).toBeNull();
+    },
+  );
+
+  it("a new filter drops the kept pick and the line about dropped rows (TASK-2709)", async () => {
+    storeSelection(["product-8", "product-9"]);
+    stubPage([OFF_PAGE]);
+    const { rerender } = renderTable();
+    await screen.findByText(P1);
+    await screen.findByText(d.selectionPruned(1), { selector: "p" });
+
+    mockSearchParamsRef.current = new URLSearchParams("search=case");
+    rerender(
+      <WithAuth isOwner permissions={[]}>
+        <AdminProductTable />
+      </WithAuth>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText(d.bulkIdleHint)).toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByText(d.selectionPruned(1), { selector: "p" }),
+    ).toBeNull();
+    await waitFor(() => expect(localStorage.getItem(NOTE_KEY)).toBeNull());
+  });
+
   it("a failed re-check never empties the selection", async () => {
     storeSelection(["product-8", "product-9"]);
     const idQueries = stubPage([OFF_PAGE], { failIds: true });
@@ -2393,6 +2524,7 @@ describe("AdminProductTable — kept selection (TASK-2530)", () => {
       screen.queryByText(d.selectionPruned(1), { selector: "p" }),
     ).toBeNull();
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    await waitFor(() => expect(localStorage.getItem(NOTE_KEY)).toBeNull());
   });
 
   it("ignores a selection kept under another filter", async () => {

@@ -8,14 +8,17 @@ import {
   type CategoryEntity,
 } from "@/entities/category";
 import { dict, H2_CLASS, PAGE_CONTAINER } from "@/shared/config";
-import { CategoryIcon, CategoryTileImage } from "@/shared/ui";
+import { CategoryIcon } from "@/shared/ui";
 import { CategoryNavSkeleton } from "./category-nav-skeleton";
 
 /**
- * CategoryTile — one homepage category tile. Shows `Category.image` (admin-set
- * URL, TASK-083) in the 48px slot when present/loadable; otherwise the
- * admin-chosen `Category.icon` from the sprite (TASK-1956) on a neutral pad —
- * categories never take a colour tint (Д3 colour rule), and an icon-less
+ * CategoryTile — one homepage category tile. The 48px slot ALWAYS shows the
+ * admin-chosen `Category.icon` from the duotone sprite (TASK-1956) on a neutral
+ * pad, even when the category has an `image` (owner decision 2026-11-04, Д3
+ * mockup, TASK-2391): category photos belong to the mega-menu and /categories,
+ * the home showcase reads as one calm row of icons. Categories never take a
+ * colour tint (Д3 colour rule) — the sprite paints with `currentColor`, so
+ * `text-foreground` on `bg-muted` follows both themes — and an icon-less
  * category gets the generic folder.
  */
 function CategoryTile({ category }: { category: CategoryEntity }) {
@@ -28,20 +31,13 @@ function CategoryTile({ category }: { category: CategoryEntity }) {
         className="inline-flex size-12 items-center justify-center overflow-hidden rounded-xl"
         aria-hidden="true"
       >
-        <CategoryTileImage
-          src={category.image}
-          alt=""
-          className="size-full object-cover"
-          fallback={
-            <span className="flex size-full items-center justify-center bg-muted text-foreground">
-              <CategoryIcon
-                icon={category.icon}
-                size={22}
-                className="transition-transform duration-200 group-hover:scale-110 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
-              />
-            </span>
-          }
-        />
+        <span className="flex size-full items-center justify-center bg-muted text-foreground">
+          <CategoryIcon
+            icon={category.icon}
+            size={22}
+            className="transition-transform duration-200 group-hover:scale-110 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+          />
+        </span>
       </span>
       <span className="font-semibold text-card-foreground">
         {category.name}

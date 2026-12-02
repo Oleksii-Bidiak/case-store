@@ -60,7 +60,8 @@ interface EditCarouselViewProps {
  * the heading with its status and place, «⋯» with «Дублювати» / «Видалити…»,
  * then the form. The item list is part of the form's ONE «Зберегти»: the saved
  * list is read from `GET …/items`, edits live in a draft over it, and saving
- * writes the carousel first and the list right after — only if it changed.
+ * writes the carousel first and the list right after — each only if it
+ * changed (an untouched page still re-saves the carousel).
  *
  * The draft is an OVERLAY, not a seeded copy (forms.md): `null` means «the
  * saved list», so a background refetch shows through until the operator
@@ -72,6 +73,9 @@ interface EditCarouselViewProps {
  * above the list). Neither write moves the other's token, so the one
  * «Зберегти» never refuses its own second step; each answer goes straight
  * into its cache, so the next save does not send the version it replaced.
+ * The carousel is written only when its own fields changed (TASK-2706): every
+ * PUT moves `updatedAt`, so a list-only save must not — or a colleague's open
+ * page would refuse in the bar instead of showing the panel above the list.
  * «Залишити мої зміни» on the list keeps the operator's whole list — the list
  * is one value, there is no per-product merge.
  */
@@ -154,34 +158,41 @@ export function EditCarouselView({ carouselId }: EditCarouselViewProps) {
     setError: CarouselFormSetError,
     save: CarouselSaveLock,
   ): Promise<boolean> => {
-    try {
-      const response = await update.mutateAsync({
-        id: carouselId,
-        data: {
-          ...carouselFormValuesToUpdateDto(values),
-          expectedUpdatedAt: save.expectedUpdatedAt,
-        },
-      });
-      // The new `updatedAt` into the cache the token is read from: the form
-      // turns pristine once this resolves, and its next edit must not start
-      // from the version this save just replaced.
-      queryClient.setQueryData(
-        getAdminCarouselControllerFindByIdQueryKey(carouselId),
-        response,
-      );
-    } catch (error) {
-      // A colleague saved first: the panel in the bar — checked before any
-      // field mapping, which shares the status.
-      if (save.onSaveError(error)) return false;
-      // TASK-1984 Rule 6b: a refused field lands under it; anything else is a
-      // toast in the server's words.
-      if (!placeCarouselSaveError(error, setError)) {
-        toast.error(refusalMessage(error) ?? d.toastUpdateFailed);
+    const writeItems = values.source === "MANUAL" && itemsDirty;
+    // TASK-2706: the carousel itself only when its own fields changed (as the
+    // product card does) — every PUT moves `updatedAt`, so a list-only save
+    // that still wrote it would make a colleague's open page stale in the bar
+    // instead of above the list. Nothing changed at all still writes it.
+    if (save.isDirty || !writeItems) {
+      try {
+        const response = await update.mutateAsync({
+          id: carouselId,
+          data: {
+            ...carouselFormValuesToUpdateDto(values),
+            expectedUpdatedAt: save.expectedUpdatedAt,
+          },
+        });
+        // The new `updatedAt` into the cache the token is read from: the form
+        // turns pristine once this resolves, and its next edit must not start
+        // from the version this save just replaced.
+        queryClient.setQueryData(
+          getAdminCarouselControllerFindByIdQueryKey(carouselId),
+          response,
+        );
+      } catch (error) {
+        // A colleague saved first: the panel in the bar — checked before any
+        // field mapping, which shares the status.
+        if (save.onSaveError(error)) return false;
+        // TASK-1984 Rule 6b: a refused field lands under it; anything else is
+        // a toast in the server's words.
+        if (!placeCarouselSaveError(error, setError)) {
+          toast.error(refusalMessage(error) ?? d.toastUpdateFailed);
+        }
+        return false;
       }
-      return false;
     }
 
-    if (values.source === "MANUAL" && itemsDirty) {
+    if (writeItems) {
       try {
         const response = await setItems.mutateAsync({
           id: carouselId,

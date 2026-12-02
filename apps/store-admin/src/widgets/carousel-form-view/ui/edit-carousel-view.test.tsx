@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import {
+  fireEvent,
   renderWithProviders,
   screen,
   userEvent,
@@ -209,6 +210,11 @@ describe("EditCarouselView — the list saves with the one «Зберегти» 
     expect(
       screen.getByText(dict.canon.unsavedChanges(c.heading)),
     ).toBeInTheDocument();
+    // TASK-2706: the carousel is written only when its own fields changed.
+    await userEvent.type(
+      screen.getByRole("textbox", { name: f.title }),
+      " 2026",
+    );
 
     await userEvent.click(
       screen.getByRole("button", { name: dict.common.save }),
@@ -506,7 +512,8 @@ describe("EditCarouselView — a colleague saved first (TASK-2537, TASK-2538)", 
     expect(saveButton()).not.toBeDisabled();
 
     // «Залишити мої зміни» keeps the operator's whole list; the next save
-    // overwrites with the fresh version and passes.
+    // overwrites with the fresh version and passes. The carousel's fields
+    // saved already, so only the list is written (TASK-2706).
     await user.click(
       screen.getByRole("button", { name: k.staleWriteKeepMine }),
     );
@@ -517,10 +524,96 @@ describe("EditCarouselView — a colleague saved first (TASK-2537, TASK-2538)", 
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/carousels"));
     expect(puts.slice(2).map((put) => [put.kind, put.status])).toEqual([
-      ["carousel", 200],
       ["items", 200],
     ]);
-    expect(puts[3].body.items).toEqual([{ productId: "p2", sortOrder: 0 }]);
+    expect(puts[2].body.items).toEqual([{ productId: "p2", sortOrder: 0 }]);
+  });
+
+  describe("only the list changed (TASK-2706, AD-UX-34)", () => {
+    /**
+     * One more browser tab on the same carousel, with its own cache. Its
+     * «Зберегти» targets the form by id — the FIRST tab's form in this shared
+     * document — so a second tab submits its own form element directly.
+     */
+    async function renderTab() {
+      const { container, unmount } = renderWithProviders(
+        <EditCarouselView carouselId={carouselId} />,
+        { auth: { permissions: [PERM.carouselsWrite] } },
+      );
+      const root = container as HTMLElement;
+      const tab = within(root);
+      await tab.findByText("iPhone 16 Pro 128");
+      return { tab, form: root.querySelector("form")!, unmount };
+    }
+
+    it("writes only the list — no carousel PUT — and leaves the page", async () => {
+      const user = userEvent.setup();
+      const { puts } = enforcingServer("MANUAL");
+      await renderGuarded();
+      await screen.findByText("iPhone 16 Pro 128");
+
+      await removeFirst();
+      await user.click(saveButton());
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/carousels"));
+      expect(puts.map((put) => [put.kind, put.status])).toEqual([
+        ["items", 200],
+      ]);
+      expect(puts[0].body.items).toEqual([{ productId: "p2", sortOrder: 0 }]);
+    });
+
+    it("a colleague saved only the list: the panel above the list, and «Залишити мої зміни» saves my list on the first retry", async () => {
+      const user = userEvent.setup();
+      const { puts } = enforcingServer("MANUAL");
+      const mine = await renderTab();
+      const colleague = await renderTab();
+
+      // The colleague drops the second product in the other tab and saves.
+      await user.click(
+        colleague.tab.getByRole("button", {
+          name: c.removeAria("iPhone 16 Pro 256"),
+        }),
+      );
+      fireEvent.submit(colleague.form);
+      await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+      colleague.unmount();
+
+      // Mine drops the first one, from the load before that save.
+      await user.click(
+        mine.tab.getByRole("button", {
+          name: c.removeAria("iPhone 16 Pro 128"),
+        }),
+      );
+      await user.click(
+        mine.tab.getByRole("button", { name: dict.common.save }),
+      );
+
+      const title = await mine.tab.findByText(k.staleWriteTitle);
+      expect(
+        mine.tab.getByRole("region", { name: c.heading }),
+      ).toContainElement(title);
+      expect(mine.tab.getAllByText(k.staleWriteTitle)).toHaveLength(1);
+
+      await user.click(
+        mine.tab.getByRole("button", { name: k.staleWriteKeepMine }),
+      );
+      await waitFor(() =>
+        expect(mine.tab.queryByText(k.staleWriteTitle)).not.toBeInTheDocument(),
+      );
+      await user.click(
+        mine.tab.getByRole("button", { name: dict.common.save }),
+      );
+
+      await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
+      expect(puts.map((put) => [put.kind, put.status])).toEqual([
+        ["items", 200],
+        ["items", 409],
+        ["items", 200],
+      ]);
+      // My whole list — no merge with the colleague's.
+      expect(puts[2].body.items).toEqual([{ productId: "p2", sortOrder: 0 }]);
+      expect(mine.tab.queryByText(k.staleWriteTitle)).not.toBeInTheDocument();
+    });
   });
 
   it("saves the fields AND the list from one load — both pass, and so does the next save (no self-409)", async () => {

@@ -79,7 +79,8 @@ interface EditCategoryViewProps {
  *
  * The save runs the sections in a FIXED order and stops at the first that
  * fails, saying what did save:
- *   1. the category itself (Основне, Зображення, SEO — one PUT);
+ *   1. the category itself (Основне, Зображення, SEO — one PUT), only when
+ *      its own fields changed — or when nothing changed at all;
  *   2. the add-on services template, only when it was changed.
  * Characteristics are not in that list on purpose: each of their writes goes
  * to its own endpoint at once (as before), so there is nothing to hold back.
@@ -88,8 +89,11 @@ interface EditCategoryViewProps {
  * Two writes, two tokens: the category goes with its `updatedAt` (`lock`, the
  * panel in the bar), the add-on template with its `templateVersion` (the
  * picker's own panel). Neither write moves the other's token, so the one
- * «Зберегти» never refuses its own second step. Each characteristic carries
- * its own `updatedAt` in its dialog.
+ * «Зберегти» never refuses its own second step. The category is written only
+ * when its own fields changed (TASK-2706): every PUT moves `updatedAt`, so a
+ * services-only save must not — or a colleague's open card would refuse in
+ * the bar instead of showing the panel in the services. Each characteristic
+ * carries its own `updatedAt` in its dialog.
  *
  * A missing category (404) redirects back to the list.
  *
@@ -278,45 +282,53 @@ function EditableCategoryBody({
 
     setSaving(true);
     try {
-      // 1. The category itself.
-      try {
-        await updateAsync({
-          id: categoryId,
-          data: {
-            ...categoryFormValuesToDto(values, { isUpdate: true }),
-            expectedUpdatedAt: save.expectedUpdatedAt,
-          },
-        });
-      } catch (error) {
-        // A colleague saved first: the panel in the bar — checked before the
-        // slug-taken 409, which shares the status.
-        if (save.onSaveError(error)) return false;
-        // TASK-1984 Rule 6b: under the field when it is about one; a refusal
-        // no field takes (4xx) in the server's own words; a failure (5xx, no
-        // answer) names the section that did not save.
-        if (!placeCategorySaveError(error, setError)) {
-          toast.error(
-            refusalMessage(error) ??
-              dict.categories.saveStepFailed("", f.sectionMain),
-          );
+      // 1. The category itself — only when its own fields changed (TASK-2706),
+      // as the product card does. Every PUT moves `updatedAt`, so a
+      // services-only save that still wrote the category would make a
+      // colleague's open card stale in the bar instead of in the services.
+      // Nothing changed at all still writes it: a harmless re-save, never a
+      // no-op that looks like it worked.
+      const writeCategory = save.isDirty || !addonTemplate.isDirty;
+      if (writeCategory) {
+        try {
+          await updateAsync({
+            id: categoryId,
+            data: {
+              ...categoryFormValuesToDto(values, { isUpdate: true }),
+              expectedUpdatedAt: save.expectedUpdatedAt,
+            },
+          });
+        } catch (error) {
+          // A colleague saved first: the panel in the bar — checked before
+          // the slug-taken 409, which shares the status.
+          if (save.onSaveError(error)) return false;
+          // TASK-1984 Rule 6b: under the field when it is about one; a
+          // refusal no field takes (4xx) in the server's own words; a failure
+          // (5xx, no answer) names the section that did not save.
+          if (!placeCategorySaveError(error, setError)) {
+            toast.error(
+              refusalMessage(error) ??
+                dict.categories.saveStepFailed("", f.sectionMain),
+            );
+          }
+          return false;
         }
-        return false;
+        void queryClient.invalidateQueries({
+          queryKey: getAdminCategoryControllerFindAllWithProductCountQueryKey(),
+        });
+        // Awaited (TASK-2537): the form turns pristine once this returns, and
+        // its next edit takes the token from the cache — which must already
+        // carry the `updatedAt` this save produced, or it would refuse itself.
+        await queryClient.invalidateQueries({
+          queryKey: getAdminCategoryControllerFindByIdQueryKey(categoryId),
+        });
+        // §3.11: the treegrid reads the admin-tree query, which nothing
+        // invalidated before TASK-291 — a rename or a parent change made
+        // through the kept <Select> would leave the tree stale until reload.
+        void queryClient.invalidateQueries({
+          queryKey: getCategoryControllerGetAdminTreeQueryKey(),
+        });
       }
-      void queryClient.invalidateQueries({
-        queryKey: getAdminCategoryControllerFindAllWithProductCountQueryKey(),
-      });
-      // Awaited (TASK-2537): the form turns pristine once this returns, and
-      // its next edit takes the token from the cache — which must already
-      // carry the `updatedAt` this save produced, or it would refuse itself.
-      await queryClient.invalidateQueries({
-        queryKey: getAdminCategoryControllerFindByIdQueryKey(categoryId),
-      });
-      // §3.11: the treegrid reads the admin-tree query, which nothing
-      // invalidated before TASK-291 — a rename or a parent change made through
-      // the kept <Select> would leave the tree stale until reload.
-      void queryClient.invalidateQueries({
-        queryKey: getCategoryControllerGetAdminTreeQueryKey(),
-      });
 
       // 2. The add-on services, only when they were changed.
       if (addonTemplate.isDirty) {
@@ -324,12 +336,15 @@ function EditableCategoryBody({
           await addonTemplate.save();
         } catch (error) {
           // A colleague changed the template: its panel in the picker says so.
-          // The category DID save — its form takes the new baseline.
+          // The category saved (or had nothing to save) — its form takes the
+          // new baseline.
           if (isStaleWriteError(error)) return true;
           toast.error(
-            dict.categories.saveStepFailed(f.sectionMain, f.sectionAddons),
+            dict.categories.saveStepFailed(
+              writeCategory ? f.sectionMain : "",
+              f.sectionAddons,
+            ),
           );
-          // The category DID save — its form takes the new baseline.
           return true;
         }
       }

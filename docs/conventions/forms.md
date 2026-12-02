@@ -347,7 +347,10 @@ section or dialog that owns the save. «Перечитати» resets onto the f
 (`reset(fresh, { keepDirtyValues: false })`); «Залишити мої зміни» keeps the draft and holds the
 fresh token — untouched fields refresh only if the form follows Rule 2a. `fetchFresh` uses
 `staleTime: 0`. After a save, write the response into the cache and `rebaseAfterSave` it. Sections
-with their own version (product main / specs / compatibility) never move each other's. References:
+with their own version (product main / specs / compatibility) never move each other's. A page that
+saves an entity together with a section that has its own version writes the entity only when the
+entity's own fields changed (as `edit-product-view.tsx` does), so a colleague's section-only save
+never surfaces as the entity's stale panel. References:
 `features/discount-form`, `widgets/product-form-view/ui/edit-product-view.tsx`,
 `features/category-addon-template-picker`, `features/permission-template-form`.
 
