@@ -12,12 +12,23 @@ export interface StepperStep {
   /** Sub-label: what was entered, or what the step is about. */
   description?: string;
   state: StepState;
+  /**
+   * Controls under the title (the dashboard «Запуск магазину», TASK-2528):
+   * the step's ways in, kept inside its list item so each belongs to its step.
+   */
+  actions?: React.ReactNode;
 }
 
 export interface StepperProps {
   steps: readonly StepperStep[];
   "aria-label": string;
   className?: string;
+  /**
+   * Say «не виконано» after a «todo» step too. For a checklist whose steps are
+   * not in order (the dashboard «Запуск магазину», TASK-2528); a wizard's
+   * «todo» is merely a later step and stays silent.
+   */
+  announceTodo?: boolean;
 }
 
 const COLUMNS: Record<number, string> = {
@@ -37,6 +48,7 @@ export function Stepper({
   steps,
   "aria-label": ariaLabel,
   className,
+  announceTodo = false,
 }: StepperProps) {
   return (
     <ol
@@ -81,10 +93,18 @@ export function Stepper({
                   {`, ${step.state === "done" ? dict.canon.stepDone : dict.canon.stepSkipped}`}
                 </span>
               ) : null}
+              {announceTodo && step.state === "todo" ? (
+                <span className="sr-only">{`, ${dict.canon.stepNotDone}`}</span>
+              ) : null}
             </span>
             {step.description ? (
               <span className="truncate text-xs text-muted-foreground">
                 {step.description}
+              </span>
+            ) : null}
+            {step.actions ? (
+              <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                {step.actions}
               </span>
             ) : null}
           </span>

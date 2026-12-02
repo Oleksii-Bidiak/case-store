@@ -34,7 +34,8 @@ export class CreatePermissionTemplateDto {
   @ApiProperty({
     description:
       'The permission keys this template carries. Non-grantable keys (staff:read, staff:write, ' +
-      'audit:read) are refused with 400 — a template must not be a way round that.',
+      'audit:read, onboarding:launch) are refused with 400 — a template must not be a way ' +
+      'round that.',
     type: [String],
     example: ['orders:read', 'orders:write'],
   })

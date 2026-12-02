@@ -26,7 +26,8 @@ export class UpdateStaffPermissionsDto {
   @ApiProperty({
     description:
       'The complete set of permission keys this person should hold. An empty array revokes ' +
-      'everything. Non-grantable keys (staff:read, staff:write, audit:read) are refused with 400.',
+      'everything. Non-grantable keys (staff:read, staff:write, audit:read, onboarding:launch) ' +
+      'are refused with 400.',
     type: [String],
     example: ['orders:read', 'orders:write'],
   })

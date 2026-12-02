@@ -327,6 +327,14 @@ export const PERMISSIONS = [
     label: 'Читати журнал дій',
     grantable: false,
   },
+  // TASK-2528: the dashboard's «Запуск магазину» card and its hide switch. The owner's
+  // and the deputy's job, never an operator's — so not grantable, and held by level.
+  {
+    key: 'onboarding:launch',
+    zone: PERMISSION_ZONES.STAFF,
+    label: 'Список «Запуск магазину»',
+    grantable: false,
+  },
 ] as const satisfies ReadonlyArray<PermissionDefinition>;
 
 /** Every valid permission key, as a union type. */

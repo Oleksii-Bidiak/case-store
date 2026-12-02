@@ -65,6 +65,8 @@ const DYNAMIC_ACCESS: Record<string, string> = {
     "entities/category/model/category-icons.ts — labels[icon] per icon key",
   "auditLog.entityLabels":
     "features/audit-entry/model/action-label.ts, widgets/audit-log/ui/AuditLogView.tsx — per entity type",
+  "dashboard.launchSteps":
+    'features/launch-checklist/model/steps.ts — ui3("dashboard", "launchSteps", key) per step',
   "auditLog.actionVerbs":
     "features/audit-entry/model/action-label.ts — verb per action",
   "auditLog.entityNouns":

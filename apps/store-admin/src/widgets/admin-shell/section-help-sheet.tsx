@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDownIcon } from "lucide-react";
 import { useAuth } from "@/entities/session";
+import { LaunchChecklistRestore } from "@/features/launch-checklist";
 import {
   Badge,
   Button,
@@ -103,6 +104,13 @@ export function SectionHelpSheet({
                   <li key={line}>{line}</li>
                 ))}
               </ul>
+              {/* TASK-2528: the way back after «Сховати» on the dashboard. It
+                  decides itself whether to show (admin, hidden, not done). */}
+              {pathname === "/" ? (
+                <LaunchChecklistRestore
+                  onRestored={() => onOpenChange(false)}
+                />
+              ) : null}
             </section>
 
             <section className="flex flex-col gap-2">

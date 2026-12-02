@@ -4,6 +4,7 @@ import { PrismaModule } from '../prisma';
 import { DashboardRepository } from './dashboard.repository';
 import { DashboardService } from './dashboard.service';
 import { DashboardController } from './dashboard.controller';
+import { AdminLaunchChecklistController } from './admin-launch-checklist.controller';
 
 /**
  * Admin dashboard. Imports the `/analytics` {@link ReportsModule} for its
@@ -12,7 +13,7 @@ import { DashboardController } from './dashboard.controller';
  */
 @Module({
   imports: [PrismaModule, ReportsModule],
-  controllers: [DashboardController],
+  controllers: [DashboardController, AdminLaunchChecklistController],
   providers: [DashboardRepository, DashboardService],
   exports: [DashboardService],
 })

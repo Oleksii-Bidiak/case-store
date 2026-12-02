@@ -48,9 +48,10 @@ const METHOD_FLAG: Readonly<Record<DeliveryMethod, MethodFlag>> = {
 /**
  * What the method switches read as while the singleton was never written: the TASK-642
  * schema defaults — Nova Poshta and the free-text path on, pickup and courier off. Kept
- * in step with `schema.prisma` by the "defaults when unwritten" tests.
+ * in step with `schema.prisma` by the "defaults when unwritten" tests. Exported for the
+ * launch checklist (TASK-2528), which reads a never-written row the same way.
  */
-const UNWRITTEN_METHODS: Readonly<
+export const UNWRITTEN_METHODS: Readonly<
   Pick<DeliverySettingDto, MethodFlag | 'courierPrice' | 'courierFreeFrom' | 'courierCityName'>
 > = {
   npEnabled: true,

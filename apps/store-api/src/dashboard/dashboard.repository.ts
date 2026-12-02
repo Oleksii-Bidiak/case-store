@@ -4,10 +4,20 @@ import {
   NotificationOutboxStatus,
   OrderHistoryNote,
   OrderStatus,
+  PageKind,
   PaymentStatus,
   Prisma,
+  PublishStatus,
   ReviewTextStatus,
 } from '@prisma/client';
+import { ensureSingleton } from '../common/concurrency';
+import { UNFILLED_PLACEHOLDER_PG_PATTERN } from '../common/content';
+import { DELIVERY_SETTINGS_SINGLETON_ID } from '../delivery';
+import { PUBLIC_PRODUCT_WHERE } from '../product';
+import { SEO_SETTINGS_SINGLETON_ID } from '../seo-settings';
+import { SEED_CONTACT_EMAIL, SEED_CONTACT_PHONE, SITE_CONTACT_SINGLETON_ID } from '../site-contact';
+import { STAFF_ROLES } from '../staff';
+import { SEED_IMAGE_URL_PATTERN } from '../storage';
 import {
   ProductsReportRepository,
   SalesRepository,
@@ -26,12 +36,14 @@ import {
   ONE_STAR_RUN_THRESHOLD,
   ONE_STAR_RUN_WINDOW_HOURS,
   PENDING_STALE_HOURS,
+  REQUIRED_LEGAL_PAGE_SLUGS,
   RATING_BURST_THRESHOLD,
   RATING_BURST_WINDOW_HOURS,
   REPEAT_BUYER_WINDOW_DAYS,
   TOP_PRODUCTS_LIMIT,
   type DailyDataPoint,
   type DashboardSummaryBase,
+  type LaunchChecklistCounts,
   type LowStockProduct,
   type NeedsAction,
   type RatingAbuseSignals,
@@ -349,6 +361,155 @@ export class DashboardRepository {
         row.userId === null ? [] : [{ userId: row.userId, count: row._count.id }],
       ),
     );
+  }
+
+  /**
+   * The counts behind the launch checklist «Запуск магазину» (TASK-2528), one
+   * `Promise.all` of COUNTs (and the four delivery switches of their singleton) — no
+   * row is fetched. What each count MEANS is the service's call; here they are only
+   * counted, each under the owner-approved predicate:
+   *
+   *   - `contactsFilled` — the contacts singleton has an email, phone digits and working
+   *     hours, and neither the email nor the phone digits are the seed's dummy ones
+   *     ({@link SEED_CONTACT_EMAIL}, {@link SEED_CONTACT_PHONE}). The schedule is not
+   *     compared to the seed: a real shop may well keep those hours.
+   *   - `storeIdentityFilled` — the SEO singleton has a store name (the seeded one
+   *     counts) and a logo that is not a seed image ({@link SEED_IMAGE_URL_PATTERN}; an
+   *     upload is named by a UUID and can never match).
+   *   - `requiredLegalPagesPublished` / `legalPagesWithPlaceholders` — over published
+   *     LEGAL pages; the placeholder test is the storefront's rule in Postgres form.
+   *   - the catalogue counts reuse the storefront's own visibility predicates.
+   */
+  async getLaunchChecklistCounts(): Promise<LaunchChecklistCounts> {
+    const [
+      contactsFilled,
+      storeIdentityFilled,
+      requiredLegalPagesPublished,
+      legalPagesWithPlaceholders,
+      deliveryMethods,
+      activePickupPoints,
+      liveCategories,
+      sellableProducts,
+      orders,
+      activeNonOwnerStaff,
+    ] = await Promise.all([
+      this.countFilledContacts(),
+      this.countStoreIdentity(),
+      this.prisma.page.count({
+        where: {
+          kind: PageKind.LEGAL,
+          status: PublishStatus.PUBLISHED,
+          slug: { in: [...REQUIRED_LEGAL_PAGE_SLUGS] },
+        },
+      }),
+      this.countLegalPagesWithPlaceholders(),
+      this.prisma.deliverySetting.findUnique({
+        where: { id: DELIVERY_SETTINGS_SINGLETON_ID },
+        select: { npEnabled: true, pickupEnabled: true, courierEnabled: true, otherEnabled: true },
+      }),
+      this.prisma.pickupPoint.count({ where: { isActive: true } }),
+      this.prisma.category.count({
+        where: { isActive: true, ancestorsActive: true, deletedAt: null },
+      }),
+      this.prisma.product.count({
+        where: {
+          ...PUBLIC_PRODUCT_WHERE,
+          price: { gt: 0 },
+          stock: { gt: 0 },
+          images: { some: {} },
+        },
+      }),
+      this.prisma.order.count({ where: { deletedAt: null } }),
+      this.prisma.user.count({
+        where: {
+          isOwner: false,
+          isActive: true,
+          deletedAt: null,
+          role: { in: [...STAFF_ROLES] },
+        },
+      }),
+    ]);
+    return {
+      contactsFilled,
+      storeIdentityFilled,
+      requiredLegalPagesPublished,
+      legalPagesWithPlaceholders,
+      deliveryMethods,
+      activePickupPoints,
+      liveCategories,
+      sellableProducts,
+      orders,
+      activeNonOwnerStaff,
+    };
+  }
+
+  /** Whether the owner hid the launch checklist card; false while the SEO row does not exist. */
+  async getLaunchChecklistHidden(): Promise<boolean> {
+    const row = await this.prisma.seoSettings.findUnique({
+      where: { id: SEO_SETTINGS_SINGLETON_ID },
+      select: { launchChecklistHidden: true },
+    });
+    return row?.launchChecklistHidden ?? false;
+  }
+
+  /**
+   * Hide or show the launch checklist card. Raw SQL on purpose, like
+   * `PreviewTokenRepository.bumpVersion`: the row's `updated_at` is the SEO form's edit
+   * version (TASK-2537), and Prisma's `@updatedAt` would move it — an owner with the SEO
+   * form open would then be refused with 409 STALE_WRITE for a change that is not on the
+   * form. The row is ensured first because the UPDATE needs one to write to.
+   */
+  async setLaunchChecklistHidden(hidden: boolean): Promise<void> {
+    await ensureSingleton(this.prisma.seoSettings, SEO_SETTINGS_SINGLETON_ID);
+    await this.prisma.$executeRaw`
+      UPDATE "seo_settings"
+         SET "launch_checklist_hidden" = ${hidden}
+       WHERE "id" = ${SEO_SETTINGS_SINGLETON_ID}`;
+  }
+
+  /**
+   * 1 when the contacts singleton passes the contacts rule, else 0 (a missing row is 0).
+   * "Non-empty after trim" is spelled `~ '[^[:space:]]'` — holds a non-space character;
+   * a NULL column fails every predicate, as it should.
+   */
+  private async countFilledContacts(): Promise<number> {
+    const seedEmail = SEED_CONTACT_EMAIL.trim().toLowerCase();
+    // The last nine digits — the subscriber number without the country code — so the
+    // seed's `+380 44 000 0000` retyped as `044 000 0000` is still the seed's.
+    const seedPhoneTail = SEED_CONTACT_PHONE.replace(/\D/g, '').slice(-9);
+    const [row] = await this.prisma.$queryRaw<[{ count: number }]>`
+      SELECT count(*)::int AS "count"
+        FROM "site_contact_settings"
+       WHERE "id" = ${SITE_CONTACT_SINGLETON_ID}
+         AND "email" ~ '[^[:space:]]'
+         AND lower(btrim("email")) <> ${seedEmail}
+         AND right(regexp_replace("phone", '[^0-9]', '', 'g'), 9) NOT IN ('', ${seedPhoneTail})
+         AND "working_hours" ~ '[^[:space:]]'`;
+    return row.count;
+  }
+
+  /** 1 when the SEO singleton has a store name and a logo that is not a seed image, else 0. */
+  private async countStoreIdentity(): Promise<number> {
+    const [row] = await this.prisma.$queryRaw<[{ count: number }]>`
+      SELECT count(*)::int AS "count"
+        FROM "seo_settings"
+       WHERE "id" = ${SEO_SETTINGS_SINGLETON_ID}
+         AND "site_name" ~ '[^[:space:]]'
+         AND "logo_url" IS NOT NULL
+         AND "logo_url" !~ ${SEED_IMAGE_URL_PATTERN}`;
+    return row.count;
+  }
+
+  /** Published LEGAL pages whose content or excerpt still holds an unfilled `[placeholder]`. */
+  private async countLegalPagesWithPlaceholders(): Promise<number> {
+    const [row] = await this.prisma.$queryRaw<[{ count: number }]>`
+      SELECT count(*)::int AS "count"
+        FROM "pages"
+       WHERE "kind" = 'LEGAL'
+         AND "status" = 'PUBLISHED'
+         AND ("content" ~ ${UNFILLED_PLACEHOLDER_PG_PATTERN}
+              OR coalesce("excerpt", '') ~ ${UNFILLED_PLACEHOLDER_PG_PATTERN})`;
+    return row.count;
   }
 
   /**

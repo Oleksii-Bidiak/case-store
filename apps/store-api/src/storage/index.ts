@@ -14,3 +14,4 @@ export { LocalDiskStorageService } from './local-disk-storage.service';
 export { ImageProcessor, type ImageProbe, type ProcessedImage } from './image-processor.service';
 export { sanitizeSvg } from './sanitize-svg';
 export { GifStructureError, stripGifMetadata } from './strip-gif-metadata';
+export { SEED_IMAGE_FILE_NAME_SOURCE, SEED_IMAGE_URL_PATTERN } from './seed-image-name';

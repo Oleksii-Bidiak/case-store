@@ -3,7 +3,11 @@ import { UserRole } from '@prisma/client';
 import { DashboardService } from './dashboard.service';
 import { DashboardRepository } from './dashboard.repository';
 import { PermissionRepository, PermissionService, type PermissionActor } from '../auth/permissions';
-import type { DashboardSummaryBase, RevenueMetrics } from './dashboard.types';
+import type {
+  DashboardSummaryBase,
+  LaunchChecklistCounts,
+  RevenueMetrics,
+} from './dashboard.types';
 
 /**
  * Where the money is cut out of the dashboard (TASK-684, plan 188).
@@ -167,5 +171,194 @@ describe('DashboardService — the revenue split (TASK-684)', () => {
       expect(result.revenue).toEqual(revenueFixture);
       expect(result.products.topProducts[0].totalRevenue).toBe(900);
     });
+  });
+});
+
+/**
+ * The launch checklist «Запуск магазину» (TASK-2528): the repository counts, the
+ * service decides what each count means. Every step is a boolean, and each rule below
+ * is the owner-approved definition of «done» for that step.
+ */
+describe('DashboardService — the launch checklist (TASK-2528)', () => {
+  let service: DashboardService;
+
+  /** A shop where every step is done. Each test breaks exactly one thing. */
+  const doneCounts = (): LaunchChecklistCounts => ({
+    contactsFilled: 1,
+    storeIdentityFilled: 1,
+    requiredLegalPagesPublished: 2,
+    legalPagesWithPlaceholders: 0,
+    deliveryMethods: {
+      npEnabled: true,
+      pickupEnabled: false,
+      courierEnabled: false,
+      otherEnabled: false,
+    },
+    activePickupPoints: 0,
+    liveCategories: 3,
+    sellableProducts: 12,
+    orders: 1,
+    activeNonOwnerStaff: 1,
+  });
+
+  const allMethodsOff = {
+    npEnabled: false,
+    pickupEnabled: false,
+    courierEnabled: false,
+    otherEnabled: false,
+  };
+
+  const repositoryMock = {
+    getLaunchChecklistCounts: jest.fn(),
+    getLaunchChecklistHidden: jest.fn(),
+    setLaunchChecklistHidden: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    repositoryMock.getLaunchChecklistCounts.mockResolvedValue(doneCounts());
+    repositoryMock.getLaunchChecklistHidden.mockResolvedValue(false);
+    repositoryMock.setLaunchChecklistHidden.mockResolvedValue(undefined);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        DashboardService,
+        PermissionService,
+        { provide: DashboardRepository, useValue: repositoryMock },
+        { provide: PermissionRepository, useValue: {} },
+      ],
+    }).compile();
+
+    service = module.get(DashboardService);
+  });
+
+  async function stepsWith(overrides: Partial<LaunchChecklistCounts>) {
+    repositoryMock.getLaunchChecklistCounts.mockResolvedValue({ ...doneCounts(), ...overrides });
+    return (await service.getLaunchChecklist()).steps;
+  }
+
+  it('answers every step true for a shop that has done everything', async () => {
+    const result = await service.getLaunchChecklist();
+
+    expect(result).toEqual({
+      hidden: false,
+      steps: {
+        contacts: true,
+        storeIdentity: true,
+        legalPages: true,
+        delivery: true,
+        category: true,
+        product: true,
+        firstOrder: true,
+        secondStaff: true,
+      },
+    });
+  });
+
+  it('answers every step false for an empty shop with every delivery method off', async () => {
+    const steps = await stepsWith({
+      contactsFilled: 0,
+      storeIdentityFilled: 0,
+      requiredLegalPagesPublished: 0,
+      legalPagesWithPlaceholders: 0,
+      deliveryMethods: allMethodsOff,
+      activePickupPoints: 0,
+      liveCategories: 0,
+      sellableProducts: 0,
+      orders: 0,
+      activeNonOwnerStaff: 0,
+    });
+
+    expect(Object.values(steps).every((done) => done === false)).toBe(true);
+  });
+
+  it.each([
+    ['contacts', { contactsFilled: 0 }],
+    ['storeIdentity', { storeIdentityFilled: 0 }],
+    ['category', { liveCategories: 0 }],
+    ['product', { sellableProducts: 0 }],
+    ['firstOrder', { orders: 0 }],
+    ['secondStaff', { activeNonOwnerStaff: 0 }],
+  ] as const)('%s is false when its count is 0', async (step, overrides) => {
+    const steps = await stepsWith(overrides);
+
+    expect(steps[step]).toBe(false);
+  });
+
+  describe('legalPages', () => {
+    it('is false while only one of the two required pages is published', async () => {
+      expect((await stepsWith({ requiredLegalPagesPublished: 1 })).legalPages).toBe(false);
+    });
+
+    it('is false while any published legal page still holds a placeholder', async () => {
+      expect((await stepsWith({ legalPagesWithPlaceholders: 1 })).legalPages).toBe(false);
+    });
+  });
+
+  describe('delivery', () => {
+    it('reads a never-written settings row as the defaults (NP + OTHER on) — done', async () => {
+      expect((await stepsWith({ deliveryMethods: null })).delivery).toBe(true);
+    });
+
+    it('is false when every method is switched off', async () => {
+      expect((await stepsWith({ deliveryMethods: allMethodsOff })).delivery).toBe(false);
+    });
+
+    it.each(['npEnabled', 'courierEnabled', 'otherEnabled'] as const)(
+      'is true with %s alone',
+      async (flag) => {
+        const steps = await stepsWith({ deliveryMethods: { ...allMethodsOff, [flag]: true } });
+
+        expect(steps.delivery).toBe(true);
+      },
+    );
+
+    it('is true with pickup alone when an active pickup point exists', async () => {
+      const steps = await stepsWith({
+        deliveryMethods: { ...allMethodsOff, pickupEnabled: true },
+        activePickupPoints: 1,
+      });
+
+      expect(steps.delivery).toBe(true);
+    });
+
+    it('is false with pickup alone and no active point', async () => {
+      const steps = await stepsWith({
+        deliveryMethods: { ...allMethodsOff, pickupEnabled: true },
+        activePickupPoints: 0,
+      });
+
+      expect(steps.delivery).toBe(false);
+    });
+
+    it('is false when pickup is on without a point, even with Nova Poshta on too', async () => {
+      // A customer can choose pickup at checkout and find nowhere to collect from.
+      const steps = await stepsWith({
+        deliveryMethods: { ...allMethodsOff, npEnabled: true, pickupEnabled: true },
+        activePickupPoints: 0,
+      });
+
+      expect(steps.delivery).toBe(false);
+    });
+  });
+
+  it('passes the hidden flag through', async () => {
+    repositoryMock.getLaunchChecklistHidden.mockResolvedValue(true);
+
+    expect((await service.getLaunchChecklist()).hidden).toBe(true);
+  });
+
+  it('writes the hidden flag and answers with the fresh state', async () => {
+    repositoryMock.getLaunchChecklistHidden.mockResolvedValue(true);
+
+    const result = await service.setLaunchChecklistHidden(true);
+
+    expect(repositoryMock.setLaunchChecklistHidden).toHaveBeenCalledWith(true);
+    expect(result.hidden).toBe(true);
+    expect(result.steps.contacts).toBe(true);
+    // The write lands before the read, or the answer would show the old flag.
+    expect(repositoryMock.setLaunchChecklistHidden.mock.invocationCallOrder[0]).toBeLessThan(
+      repositoryMock.getLaunchChecklistHidden.mock.invocationCallOrder[0],
+    );
   });
 });

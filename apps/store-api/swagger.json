@@ -16861,6 +16861,85 @@
         ]
       }
     },
+    "/api/admin/dashboard/launch": {
+      "get": {
+        "operationId": "adminLaunchChecklistControllerGet",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The checklist: whether the card is hidden, and eight booleans",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchChecklistResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden — owner or admin required"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Get the launch checklist (owner and admins)",
+        "tags": [
+          "Admin Dashboard"
+        ]
+      }
+    },
+    "/api/admin/dashboard/launch/hidden": {
+      "put": {
+        "operationId": "adminLaunchChecklistControllerSetHidden",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLaunchChecklistHiddenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The checklist after the change — the same envelope as the GET",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchChecklistResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`hidden` is missing or not a boolean"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden — owner or admin required"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Hide or show the launch checklist card (owner and admins)",
+        "tags": [
+          "Admin Dashboard"
+        ]
+      }
+    },
     "/api/admin/analytics/reports/money-flow": {
       "get": {
         "description": "Read from the order money ledger. An entry counts on the Kyiv calendar day of its `occurredAt` (when the money moved). A reversal (сторно) keeps its original’s kind and direction and is subtracted on ITS own day, so an earlier period never changes. Voided entries never moved money and are excluded everywhere. LiqPay refunds still REQUESTED are counted and also reported apart. All amounts are integer kopecks. Requires analytics:read (the route) plus analytics:revenue AND payments:read, checked before the period. Not cached. `rows` is always the 8 ledger kinds (IN kinds, then OUT kinds), zero rows included. `totals` (in, out, net = in − out, requested out) are compared with the previous range. `balances` is a snapshot as of now, independent of the period: `debt` = DELIVERED orders with a positive balance (order list `hasDebt=true`), `owedToCustomer` = orders of any status with a negative balance (order list `owedToCustomer=true`).",
@@ -26846,7 +26925,7 @@
         "type": "object",
         "properties": {
           "permissions": {
-            "description": "The complete set of permission keys this person should hold. An empty array revokes everything. Non-grantable keys (staff:read, staff:write, audit:read) are refused with 400.",
+            "description": "The complete set of permission keys this person should hold. An empty array revokes everything. Non-grantable keys (staff:read, staff:write, audit:read, onboarding:launch) are refused with 400.",
             "example": [
               "orders:read",
               "orders:write"
@@ -27024,7 +27103,7 @@
             "nullable": true
           },
           "permissions": {
-            "description": "The permission keys this template carries. Non-grantable keys (staff:read, staff:write, audit:read) are refused with 400 — a template must not be a way round that.",
+            "description": "The permission keys this template carries. Non-grantable keys (staff:read, staff:write, audit:read, onboarding:launch) are refused with 400 — a template must not be a way round that.",
             "example": [
               "orders:read",
               "orders:write"
@@ -36487,6 +36566,102 @@
         },
         "required": [
           "data"
+        ]
+      },
+      "LaunchChecklistStepsDto": {
+        "type": "object",
+        "properties": {
+          "contacts": {
+            "type": "boolean",
+            "description": "Email, phone and working hours filled in Settings → Contacts, and neither the email nor the phone is the seed dummy",
+            "example": true
+          },
+          "storeIdentity": {
+            "type": "boolean",
+            "description": "A store name and a logo of the owner’s own (not the seeded monogram)",
+            "example": false
+          },
+          "legalPages": {
+            "type": "boolean",
+            "description": "The `offer` and `privacy-policy` legal pages are published, and no published legal page holds an unfilled `[placeholder]`",
+            "example": false
+          },
+          "delivery": {
+            "type": "boolean",
+            "description": "At least one delivery method a customer can use, and pickup is not offered without an active pickup point",
+            "example": true
+          },
+          "category": {
+            "type": "boolean",
+            "description": "At least one category visible on the storefront",
+            "example": true
+          },
+          "product": {
+            "type": "boolean",
+            "description": "At least one public product with a price, stock and a photo",
+            "example": false
+          },
+          "firstOrder": {
+            "type": "boolean",
+            "description": "At least one order, any status",
+            "example": false
+          },
+          "secondStaff": {
+            "type": "boolean",
+            "description": "At least one active staff account besides the owner",
+            "example": false
+          }
+        },
+        "required": [
+          "contacts",
+          "storeIdentity",
+          "legalPages",
+          "delivery",
+          "category",
+          "product",
+          "firstOrder",
+          "secondStaff"
+        ]
+      },
+      "LaunchChecklistDto": {
+        "type": "object",
+        "properties": {
+          "hidden": {
+            "type": "boolean",
+            "description": "The owner hid the checklist card on the dashboard",
+            "example": false
+          },
+          "steps": {
+            "$ref": "#/components/schemas/LaunchChecklistStepsDto"
+          }
+        },
+        "required": [
+          "hidden",
+          "steps"
+        ]
+      },
+      "LaunchChecklistResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LaunchChecklistDto"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "SetLaunchChecklistHiddenDto": {
+        "type": "object",
+        "properties": {
+          "hidden": {
+            "type": "boolean",
+            "description": "true hides the checklist card, false shows it again",
+            "example": true
+          }
+        },
+        "required": [
+          "hidden"
         ]
       },
       "ReportPreset": {

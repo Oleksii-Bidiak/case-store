@@ -10,6 +10,7 @@ import { AuthRepository } from '../src/auth/auth.repository';
 import { DashboardRepository } from '../src/dashboard/dashboard.repository';
 import type {
   DashboardSummaryBase,
+  LaunchChecklistCounts,
   NeedsAction,
   RevenueMetrics,
 } from '../src/dashboard/dashboard.types';
@@ -121,11 +122,33 @@ describe('Admin Dashboard (e2e)', () => {
     getSummary: jest.fn().mockResolvedValue(summaryFixture),
     getRevenueMetrics: jest.fn().mockResolvedValue(revenueFixture),
     getNeedsAction: jest.fn().mockResolvedValue(needsActionFixture),
+    getLaunchChecklistCounts: jest.fn(),
+    getLaunchChecklistHidden: jest.fn(),
+    setLaunchChecklistHidden: jest.fn(),
+  };
+
+  // TASK-2528: a shop half-way through its launch — contacts and a category done.
+  const launchCountsFixture: LaunchChecklistCounts = {
+    contactsFilled: 1,
+    storeIdentityFilled: 0,
+    requiredLegalPagesPublished: 1,
+    legalPagesWithPlaceholders: 3,
+    deliveryMethods: null,
+    activePickupPoints: 0,
+    liveCategories: 4,
+    sellableProducts: 0,
+    orders: 0,
+    activeNonOwnerStaff: 0,
   };
 
   // Held, not inlined: the TASK-684 cases below hand a manager `analytics:read`
   // alone, then both keys, and read the body each time.
-  const permissionRepositoryMock = createPermissionRepositoryMock();
+  // TASK-2528: a `deputy-admin-*` id is an ADMIN who is NOT the owner, so the launch
+  // checklist can be shown to open for a deputy by level too. Every other admin id stays
+  // the owner, as before.
+  const permissionRepositoryMock = createPermissionRepositoryMock({
+    isOwnerFor: (userId) => /admin/i.test(userId) && !/deputy/i.test(userId),
+  });
 
   const authRepositoryMock = {
     findByEmail: jest.fn(),
@@ -449,6 +472,154 @@ describe('Admin Dashboard (e2e)', () => {
         .expect(200);
 
       expect(response.body.data).toEqual(quiet);
+    });
+  });
+
+  /**
+   * The launch checklist «Запуск магазину» (TASK-2528). Owner and admins only, through
+   * the non-grantable `onboarding:launch` — a manager who opens the dashboard with
+   * `analytics:read` must not get this card, whatever else they hold.
+   */
+  describe('the launch checklist (TASK-2528)', () => {
+    const STEP_KEYS = [
+      'category',
+      'contacts',
+      'delivery',
+      'firstOrder',
+      'legalPages',
+      'product',
+      'secondStaff',
+      'storeIdentity',
+    ];
+
+    beforeEach(() => {
+      dashboardRepositoryMock.getLaunchChecklistCounts.mockResolvedValue(launchCountsFixture);
+      dashboardRepositoryMock.getLaunchChecklistHidden.mockResolvedValue(false);
+      dashboardRepositoryMock.setLaunchChecklistHidden.mockResolvedValue(undefined);
+    });
+
+    describe('GET /api/admin/dashboard/launch', () => {
+      it('returns 401 without an auth token', async () => {
+        await request(app.getHttpServer()).get('/api/admin/dashboard/launch').expect(401);
+      });
+
+      it('returns 403 for a customer', async () => {
+        const token = generateAccessToken('customer-e2e-1', 'CUSTOMER');
+
+        await request(app.getHttpServer())
+          .get('/api/admin/dashboard/launch')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(403);
+      });
+
+      it('returns 403 for a manager, even one holding every analytics key', async () => {
+        permissionRepositoryMock.setGrants(UserRole.MANAGER, [
+          'analytics:read',
+          'analytics:revenue',
+        ]);
+        const token = generateAccessToken('manager-e2e-1', 'MANAGER');
+
+        await request(app.getHttpServer())
+          .get('/api/admin/dashboard/launch')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(403);
+        expect(dashboardRepositoryMock.getLaunchChecklistCounts).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['the owner', 'admin-e2e-1'],
+        ['a deputy admin, by level', 'deputy-admin-e2e-1'],
+      ])('returns 200 for %s', async (_label, userId) => {
+        const token = generateAccessToken(userId, 'ADMIN');
+
+        const response = await request(app.getHttpServer())
+          .get('/api/admin/dashboard/launch')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200);
+
+        expect(response.body).toEqual({
+          data: {
+            hidden: false,
+            steps: {
+              contacts: true,
+              storeIdentity: false,
+              legalPages: false,
+              delivery: true,
+              category: true,
+              product: false,
+              firstOrder: false,
+              secondStaff: false,
+            },
+          },
+        });
+      });
+
+      it('carries exactly the hidden flag and eight booleans — no counts', async () => {
+        const token = generateAccessToken('admin-e2e-1', 'ADMIN');
+
+        const response = await request(app.getHttpServer())
+          .get('/api/admin/dashboard/launch')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200);
+
+        expect(Object.keys(response.body)).toEqual(['data']);
+        expect(Object.keys(response.body.data).sort()).toEqual(['hidden', 'steps']);
+        expect(typeof response.body.data.hidden).toBe('boolean');
+        expect(Object.keys(response.body.data.steps).sort()).toEqual(STEP_KEYS);
+        for (const done of Object.values(response.body.data.steps)) {
+          expect(typeof done).toBe('boolean');
+        }
+      });
+    });
+
+    describe('PUT /api/admin/dashboard/launch/hidden', () => {
+      it('returns 401 without an auth token', async () => {
+        await request(app.getHttpServer())
+          .put('/api/admin/dashboard/launch/hidden')
+          .send({ hidden: true })
+          .expect(401);
+      });
+
+      it('returns 403 for a manager holding analytics:read', async () => {
+        permissionRepositoryMock.setGrants(UserRole.MANAGER, ['analytics:read']);
+        const token = generateAccessToken('manager-e2e-1', 'MANAGER');
+
+        await request(app.getHttpServer())
+          .put('/api/admin/dashboard/launch/hidden')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ hidden: true })
+          .expect(403);
+        expect(dashboardRepositoryMock.setLaunchChecklistHidden).not.toHaveBeenCalled();
+      });
+
+      it.each([[{ hidden: 'yes' }], [{ hidden: 1 }], [{}]])(
+        'returns 400 for the body %j',
+        async (body) => {
+          const token = generateAccessToken('admin-e2e-1', 'ADMIN');
+
+          await request(app.getHttpServer())
+            .put('/api/admin/dashboard/launch/hidden')
+            .set('Authorization', `Bearer ${token}`)
+            .send(body)
+            .expect(400);
+          expect(dashboardRepositoryMock.setLaunchChecklistHidden).not.toHaveBeenCalled();
+        },
+      );
+
+      it('stores the flag and answers with the same envelope as the GET', async () => {
+        dashboardRepositoryMock.getLaunchChecklistHidden.mockResolvedValue(true);
+        const token = generateAccessToken('deputy-admin-e2e-1', 'ADMIN');
+
+        const response = await request(app.getHttpServer())
+          .put('/api/admin/dashboard/launch/hidden')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ hidden: true })
+          .expect(200);
+
+        expect(dashboardRepositoryMock.setLaunchChecklistHidden).toHaveBeenCalledWith(true);
+        expect(response.body.data.hidden).toBe(true);
+        expect(Object.keys(response.body.data.steps).sort()).toEqual(STEP_KEYS);
+      });
     });
   });
 });

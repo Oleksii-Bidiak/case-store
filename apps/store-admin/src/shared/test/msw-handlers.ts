@@ -9,6 +9,41 @@ import {
   salesReport,
 } from "./analytics-report-fixtures";
 
+/** The launch checklist steps (TASK-2528), as the API names them. */
+export interface LaunchChecklistStepsFixture {
+  contacts: boolean;
+  storeIdentity: boolean;
+  legalPages: boolean;
+  delivery: boolean;
+  category: boolean;
+  product: boolean;
+  firstOrder: boolean;
+  secondStaff: boolean;
+}
+
+/** Default: shown, contacts / delivery / category done, the rest still open. */
+export function makeLaunchChecklist(
+  overrides: {
+    hidden?: boolean;
+    steps?: Partial<LaunchChecklistStepsFixture>;
+  } = {},
+) {
+  return {
+    hidden: overrides.hidden ?? false,
+    steps: {
+      contacts: true,
+      storeIdentity: false,
+      legalPages: false,
+      delivery: true,
+      category: true,
+      product: false,
+      firstOrder: false,
+      secondStaff: false,
+      ...overrides.steps,
+    },
+  };
+}
+
 /**
  * Default MSW handlers for store-admin component tests. Patterns use a leading
  * `*` so the origin (NEXT_PUBLIC_API_URL, default http://localhost:3001) is
@@ -396,6 +431,19 @@ export const handlers = [
   http.get("*/api/csrf-token", () =>
     HttpResponse.json({ data: { csrfToken: "test-csrf" } }),
   ),
+
+  // «Запуск магазину» (TASK-2528) — shown, three of eight steps done. In the
+  // default payload because every dashboard and dashboard-help suite with an
+  // admin session asks for it. The PUT echoes the flag onto the same steps.
+  http.get("*/api/admin/dashboard/launch", () =>
+    HttpResponse.json({ data: makeLaunchChecklist() }),
+  ),
+  http.put("*/api/admin/dashboard/launch/hidden", async ({ request }) => {
+    const body = (await request.json()) as { hidden: boolean };
+    return HttpResponse.json({
+      data: makeLaunchChecklist({ hidden: body.hidden }),
+    });
+  }),
 
   // Applying a permission template (TASK-638): the hiring wizard now calls this
   // after creating the account, so a suite that walks the wizard to the end

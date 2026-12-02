@@ -11,3 +11,5 @@ export {
   UpdateStaffRoleDto,
   UpdateStaffStatusDto,
 } from './dto';
+// TASK-2528: the launch checklist counts staff with the same role set.
+export { STAFF_ROLES } from './staff.repository';

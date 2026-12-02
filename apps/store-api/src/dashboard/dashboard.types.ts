@@ -234,6 +234,73 @@ export interface RatingAbuseSignals {
   createdIps: string[];
 }
 
+/**
+ * The launch checklist «Запуск магазину» (TASK-2528): eight things a new shop has to do
+ * before it opens. Booleans only — the owner sees «done / not yet», never how many.
+ * Plain mirror of `LaunchChecklistStepsDto`.
+ */
+export interface LaunchChecklistSteps {
+  /** Email, phone and working hours filled, and not the seed's dummy email or phone. */
+  contacts: boolean;
+  /** A store name and a logo of the owner's own (not the seed monogram). */
+  storeIdentity: boolean;
+  /** The offer and the privacy policy published, and no published legal page holds a `[placeholder]`. */
+  legalPages: boolean;
+  /** At least one delivery method a customer can actually use. */
+  delivery: boolean;
+  /** At least one category visible on the storefront. */
+  category: boolean;
+  /** At least one product a customer can buy: visible, priced, in stock, with a photo. */
+  product: boolean;
+  /** At least one order, in any status. */
+  firstOrder: boolean;
+  /** At least one active staff account besides the owner. */
+  secondStaff: boolean;
+}
+
+/** The checklist as the admin reads it: the steps, and whether the owner hid the card. */
+export interface LaunchChecklist {
+  hidden: boolean;
+  steps: LaunchChecklistSteps;
+}
+
+/** The four delivery switches of the `DeliverySetting` singleton. */
+export interface DeliveryMethodFlags {
+  npEnabled: boolean;
+  pickupEnabled: boolean;
+  courierEnabled: boolean;
+  otherEnabled: boolean;
+}
+
+/**
+ * What the repository counts for the launch checklist (TASK-2528). Raw numbers; the
+ * service decides what «done» means for each.
+ */
+export interface LaunchChecklistCounts {
+  /** 1 when the contacts singleton passes the contacts rule, else 0. */
+  contactsFilled: number;
+  /** 1 when the SEO singleton has a store name and a non-seed logo, else 0. */
+  storeIdentityFilled: number;
+  /** Published LEGAL pages among {@link REQUIRED_LEGAL_PAGE_SLUGS}. */
+  requiredLegalPagesPublished: number;
+  /** Published LEGAL pages whose content or excerpt holds an unfilled placeholder. */
+  legalPagesWithPlaceholders: number;
+  /** The delivery switches; null while the singleton was never written. */
+  deliveryMethods: DeliveryMethodFlags | null;
+  activePickupPoints: number;
+  /** Categories visible on the storefront (active, ancestors active, not deleted). */
+  liveCategories: number;
+  /** Public products with a price, stock and at least one photo. */
+  sellableProducts: number;
+  /** Orders that are not tombstoned, any status. */
+  orders: number;
+  /** Active, non-deleted staff accounts other than the owner. */
+  activeNonOwnerStaff: number;
+}
+
+/** The legal pages a shop may not open without (TASK-2528). */
+export const REQUIRED_LEGAL_PAGE_SLUGS = ['offer', 'privacy-policy'] as const;
+
 /** Rolling window (in days) used for all time-series metrics. */
 export const DASHBOARD_WINDOW_DAYS = 30;
 

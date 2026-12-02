@@ -8,6 +8,10 @@ export {
   getAdminDashboardControllerGetSummaryQueryKey,
   useAdminDashboardControllerGetNeedsAction,
   getAdminDashboardControllerGetNeedsActionQueryKey,
+  // TASK-2528 — «Запуск магазину» (owner and admins).
+  useAdminLaunchChecklistControllerGet,
+  getAdminLaunchChecklistControllerGetQueryKey,
+  useAdminLaunchChecklistControllerSetHidden,
 } from "@/shared/api";
 
 export type {
@@ -25,4 +29,7 @@ export type {
   NeedsActionDto,
   NeedsActionResponse,
   OperationsMetricsDto,
+  LaunchChecklistDto,
+  LaunchChecklistResponse,
+  LaunchChecklistStepsDto,
 } from "@/shared/api";
