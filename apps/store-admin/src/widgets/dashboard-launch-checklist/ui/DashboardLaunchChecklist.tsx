@@ -90,6 +90,11 @@ function StepActions({ step }: { step: LaunchStep }) {
 interface DashboardLaunchChecklistProps {
   /** The checklist as the server counts it — the dashboard fetches it. */
   checklist: LaunchChecklistDto;
+  /**
+   * Called once «Сховати» succeeded. The button leaves the page with the card,
+   * so the dashboard moves keyboard focus somewhere that stays.
+   */
+  onHidden?: () => void;
 }
 
 /**
@@ -104,6 +109,7 @@ interface DashboardLaunchChecklistProps {
  */
 export function DashboardLaunchChecklist({
   checklist,
+  onHidden,
 }: DashboardLaunchChecklistProps) {
   const { setHidden, isPending } = useSetLaunchChecklistHidden();
   const { steps } = checklist;
@@ -117,10 +123,11 @@ export function DashboardLaunchChecklist({
           size="sm"
           disabled={isPending}
           onClick={() =>
-            setHidden(true, {
-              success: d.launchHidden,
-              error: d.launchHideError,
-            })
+            setHidden(
+              true,
+              { success: d.launchHidden, error: d.launchHideError },
+              onHidden,
+            )
           }
         >
           {d.launchHide}
@@ -132,6 +139,7 @@ export function DashboardLaunchChecklist({
       </p>
       <Stepper
         aria-label={d.launchStepsAria}
+        announceTodo
         className="md:grid-cols-2"
         steps={LAUNCH_STEPS.map((step) => ({
           id: step.key,

@@ -8047,6 +8047,7 @@ export const dict = {
     // Stepper — read after the step title.
     stepDone: "виконано",
     stepSkipped: "пропущено",
+    stepNotDone: "не виконано",
     // FormActionsBar (sticky variant)
     unsavedChanges: (sections: string) => `Незбережені зміни: ${sections}`,
     discardChanges: "Скасувати зміни",

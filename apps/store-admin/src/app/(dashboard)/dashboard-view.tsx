@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import Link from "next/link";
 import {
   useAdminDashboardControllerGetSummary,
@@ -51,12 +52,15 @@ import {
  */
 export function DashboardView() {
   const { can, isAdmin, arePermissionsLoading } = useAuth();
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // TASK-2528 — «Запуск магазину»: the owner and admins (no grantable right
   // covers it; the API guards it with the non-grantable `onboarding:launch`).
   const canSeeLaunch = isAdmin && !arePermissionsLoading;
   const launch = useAdminLaunchChecklistControllerGet({
-    query: { enabled: canSeeLaunch },
+    // Every visit re-counts: the owner fills a step on its own screen and comes
+    // back, and the default 5-minute staleTime would still show it undone.
+    query: { enabled: canSeeLaunch, refetchOnMount: "always" },
   });
   const checklist = launch.data?.data;
   // Hidden or finished → nothing at all, not even the separator above it.
@@ -83,6 +87,7 @@ export function DashboardView() {
   return (
     <div>
       <DashboardHeading
+        headingRef={headingRef}
         updatedAt={
           canSeeAnalytics && data ? formatTime(dataUpdatedAt) : undefined
         }
@@ -93,7 +98,11 @@ export function DashboardView() {
           <Separator className="my-6" />
 
           {checklist ? (
-            <DashboardLaunchChecklist checklist={checklist} />
+            <DashboardLaunchChecklist
+              checklist={checklist}
+              // «Сховати» removes the focused button with the card.
+              onHidden={() => headingRef.current?.focus()}
+            />
           ) : launch.isLoading ? (
             <DashboardSectionSkeleton />
           ) : (

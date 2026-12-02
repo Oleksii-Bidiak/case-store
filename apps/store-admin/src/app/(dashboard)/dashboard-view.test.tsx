@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import { QueryClient } from "@tanstack/react-query";
 import {
   renderWithProviders,
   screen,
@@ -117,6 +118,33 @@ describe("DashboardView — «Запуск магазину» (TASK-2528)", () =
 
     await waitFor(() => expect(launchRegion()).not.toBeInTheDocument());
     expect(bodies).toEqual([{ hidden: true }]);
+    // The focused button left with the card — focus lands on the heading,
+    // not on <body>, so a keyboard user does not start over from the top.
+    expect(screen.getByRole("heading", { name: d.heading })).toHaveFocus();
+  });
+
+  it("re-counts on every visit, even while the cached list is fresh", async () => {
+    const requests = serveLaunch();
+    // The app's own defaults: a 5-minute staleTime, the cache kept on unmount.
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 5 * 60 * 1000 },
+      },
+    });
+    const first = renderWithProviders(<DashboardView />, {
+      auth: { isAdmin: true },
+      queryClient,
+    });
+    await waitFor(() => expect(requests).toEqual(["GET"]));
+    first.unmount();
+
+    renderWithProviders(<DashboardView />, {
+      auth: { isAdmin: true },
+      queryClient,
+    });
+
+    await waitFor(() => expect(requests).toEqual(["GET", "GET"]));
+    queryClient.clear();
   });
 
   it("says when the list failed to load, with «Повторити»", async () => {

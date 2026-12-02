@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import {
   AdminDashboardStatsSkeleton,
   DashboardChartsSkeleton,
@@ -11,10 +12,21 @@ import { dict } from "@/shared/config";
  * route-level loading UI (TASK-1037, П3), so the heading does not jump or
  * vanish while the page streams in.
  */
-export function DashboardHeading({ updatedAt }: { updatedAt?: string }) {
+export function DashboardHeading({
+  updatedAt,
+  headingRef,
+}: {
+  updatedAt?: string;
+  /** Lets the page move focus here (after «Сховати» on «Запуск магазину»). */
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   return (
     <section className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="font-display text-2xl font-semibold tracking-tight text-foreground"
+      >
         {dict.dashboard.heading}
       </h2>
       {updatedAt ? (

@@ -23,6 +23,12 @@ export interface StepperProps {
   steps: readonly StepperStep[];
   "aria-label": string;
   className?: string;
+  /**
+   * Say «не виконано» after a «todo» step too. For a checklist whose steps are
+   * not in order (the dashboard «Запуск магазину», TASK-2528); a wizard's
+   * «todo» is merely a later step and stays silent.
+   */
+  announceTodo?: boolean;
 }
 
 const COLUMNS: Record<number, string> = {
@@ -42,6 +48,7 @@ export function Stepper({
   steps,
   "aria-label": ariaLabel,
   className,
+  announceTodo = false,
 }: StepperProps) {
   return (
     <ol
@@ -85,6 +92,9 @@ export function Stepper({
                 <span className="sr-only">
                   {`, ${step.state === "done" ? dict.canon.stepDone : dict.canon.stepSkipped}`}
                 </span>
+              ) : null}
+              {announceTodo && step.state === "todo" ? (
+                <span className="sr-only">{`, ${dict.canon.stepNotDone}`}</span>
               ) : null}
             </span>
             {step.description ? (

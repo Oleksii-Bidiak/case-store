@@ -57,6 +57,19 @@ describe("Stepper", () => {
     expect(skipped).toHaveTextContent(dict.canon.stepSkipped);
   });
 
+  it("says «не виконано» for a todo step only when asked (a checklist)", () => {
+    const { rerender } = render(<Stepper aria-label="Кроки" steps={steps} />);
+    // A wizard's later step stays silent.
+    expect(screen.getAllByRole("listitem")[2]).not.toHaveTextContent(
+      dict.canon.stepNotDone,
+    );
+
+    rerender(<Stepper aria-label="Кроки" steps={steps} announceTodo />);
+    const [who, , invite] = screen.getAllByRole("listitem");
+    expect(invite).toHaveTextContent(dict.canon.stepNotDone);
+    expect(who).not.toHaveTextContent(dict.canon.stepNotDone);
+  });
+
   it("stacks on mobile and lays out in columns from md", () => {
     render(<Stepper aria-label="Кроки" steps={steps} />);
     expect(screen.getByRole("list")).toHaveClass(
