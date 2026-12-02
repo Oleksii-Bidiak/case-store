@@ -18,6 +18,7 @@ import {
   useProductSelectionPrune,
   type ProductSelectionFilter,
 } from "../model/use-product-selection-prune";
+import { usePrunedSelectionNote } from "../model/use-pruned-selection-note";
 import { useProductGroupControllerFindAll } from "@/entities/product-group";
 import { useAuth } from "@/entities/session";
 import { useProductStatusSetter } from "@/features/product-status-toggle";
@@ -350,14 +351,14 @@ function AdminProductTableView() {
   /* ── kept selection: re-checked against the filter (TASK-2530) ─────── */
 
   const { announcePolite } = useAnnouncer();
-  const [prunedCount, setPrunedCount] = useState(0);
-  // A new filter starts a new selection — and so drops the old line about it
-  // (render-time guard, forms.md rule 1a).
-  const [prunedFilterKey, setPrunedFilterKey] = useState(filterKey);
-  if (prunedFilterKey !== filterKey) {
-    setPrunedFilterKey(filterKey);
-    setPrunedCount(0);
-  }
+  // TASK-2709: the line about dropped picks is kept with the selection, so it
+  // outlives a reload; a new filter drops it, as it drops the selection.
+  const prunedNote = usePrunedSelectionNote({
+    tableId: PRODUCT_TABLE_ID,
+    userId,
+    resetKey: filterKey,
+  });
+  const { add: addPruned } = prunedNote;
   const pageIds = useMemo(() => products.map(getProductId), [products]);
   const { deselect } = selection;
   const rememberRows = useCallback((rows: readonly ProductEntity[]) => {
@@ -366,10 +367,10 @@ function AdminProductTableView() {
   const dropPruned = useCallback(
     (ids: string[]) => {
       deselect(ids);
-      setPrunedCount(ids.length);
+      addPruned(ids.length);
       announcePolite(d.selectionPruned(ids.length));
     },
-    [announcePolite, deselect, setPrunedCount],
+    [addPruned, announcePolite, deselect],
   );
   const isRecheckingSelection = useProductSelectionPrune({
     selectedIds: selection.selectedIds,
@@ -805,9 +806,12 @@ function AdminProductTableView() {
           isPending: isMutating,
           overflowWhenIdle: true,
           overflow: [undoItem],
-          notice: prunedCount > 0 ? d.selectionPruned(prunedCount) : undefined,
+          notice:
+            prunedNote.count > 0
+              ? d.selectionPruned(prunedNote.count)
+              : undefined,
           // The line is about the selection just cleared — it goes with it.
-          onCleared: () => setPrunedCount(0),
+          onCleared: prunedNote.clear,
           actions: (
             <>
               {canEditCompat ? (

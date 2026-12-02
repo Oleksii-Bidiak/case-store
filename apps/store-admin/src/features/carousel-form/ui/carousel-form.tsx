@@ -78,6 +78,11 @@ export interface CarouselSaveLock {
   /** Send as `expectedUpdatedAt`. Empty in create mode. */
   expectedUpdatedAt: string;
   /**
+   * The carousel's OWN fields changed (TASK-2706) — the host's item list is
+   * not counted. A page that saves the list alone skips the carousel's write.
+   */
+  isDirty: boolean;
+  /**
    * Call FIRST when the carousel's write fails: `true` — a stale 409, the
    * panel in the bar handles it (no toast, no field error).
    */
@@ -266,6 +271,7 @@ export function CarouselForm({
     void handleSubmit(async (values) => {
       const saved = await onSubmit(values, setError, {
         expectedUpdatedAt: stale.token,
+        isDirty: ownDirty,
         onSaveError: stale.onSaveError,
       });
       // The carousel went through: what was submitted is the new baseline.

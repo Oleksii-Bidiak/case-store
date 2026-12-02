@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import {
+  fireEvent,
   renderWithProviders,
   screen,
   userEvent,
@@ -213,6 +214,12 @@ async function renderAndWaitForForm(
   return { ...stubs, queryClient };
 }
 
+const editName = () =>
+  userEvent.type(
+    screen.getByRole("textbox", { name: dict.categoryForm.name }),
+    " нові",
+  );
+
 const submit = () =>
   userEvent.click(screen.getByRole("button", { name: dict.common.save }));
 
@@ -370,10 +377,14 @@ describe("EditCategoryView — CategoriesProposal КТ5 (wave 198)", () => {
       makeCategory(false),
     );
 
+    // TASK-2706: the category is written only when its own fields changed.
+    await editName();
     await userEvent.click(await screen.findByLabelText("Гарантія"));
     const bar = document.querySelector('[data-slot="form-actions-bar"]');
     expect(bar).toHaveTextContent(
-      dict.canon.unsavedChanges(dict.categoryForm.sectionAddons),
+      dict.canon.unsavedChanges(
+        `${dict.categoryForm.sectionMain}, ${dict.categoryForm.sectionAddons}`,
+      ),
     );
 
     await submit();
@@ -403,6 +414,8 @@ describe("EditCategoryView — CategoriesProposal КТ5 (wave 198)", () => {
       putStatus: 500,
     });
 
+    // TASK-2706: the category is written only when its own fields changed.
+    await editName();
     await userEvent.click(await screen.findByLabelText("Гарантія"));
     await submit();
 
@@ -472,6 +485,8 @@ describe("EditCategoryView — CategoriesProposal КТ5 (wave 198)", () => {
       addonStatus: 500,
     });
 
+    // TASK-2706: the category is written only when its own fields changed.
+    await editName();
     await userEvent.click(await screen.findByLabelText("Гарантія"));
     await submit();
 
@@ -487,6 +502,22 @@ describe("EditCategoryView — CategoriesProposal КТ5 (wave 198)", () => {
     expect(mockPush).not.toHaveBeenCalled();
     // The add-on edit is still on screen, still unsaved.
     expect(screen.getByLabelText("Гарантія")).toBeChecked();
+  });
+
+  it("a services-only save that fails does not claim the category saved (TASK-2706)", async () => {
+    const { calls } = await renderAndWaitForForm(makeCategory(false), {
+      addonStatus: 500,
+    });
+
+    await userEvent.click(await screen.findByLabelText("Гарантія"));
+    await submit();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        dict.categories.saveStepFailed("", dict.categoryForm.sectionAddons),
+      ),
+    );
+    expect(calls).toEqual(["addons"]);
   });
 });
 
@@ -705,6 +736,144 @@ describe("EditCategoryView — a colleague saved first (TASK-2537, TASK-2538)", 
     expect(
       screen.getByRole("button", { name: dict.common.save }),
     ).not.toBeDisabled();
+  });
+
+  describe("only the add-on services changed (TASK-2706, AD-UX-29)", () => {
+    /** Two services to tick, so each tab can pick a different one. */
+    function twoServices() {
+      server.use(
+        http.get("*/api/addon-services/admin/active", () =>
+          HttpResponse.json({
+            data: ["Гарантія", "Захисне скло"].map((name, index) => ({
+              id: `svc-${index + 1}`,
+              name,
+              description: null,
+              price: "499.00",
+              isActive: true,
+              createdAt: "2026-07-01T00:00:00.000Z",
+              updatedAt: "2026-07-01T00:00:00.000Z",
+            })),
+          }),
+        ),
+      );
+    }
+
+    /**
+     * One more browser tab on the same card, with its own cache. Two React
+     * roots repeat each other's `useId`s, so a label in the SECOND tab points
+     * at the first tab's control — the second tab is driven by its own DOM.
+     */
+    async function renderTab() {
+      const { container, unmount } = renderWithProviders(
+        <EditCategoryView categoryId={CATEGORY_ID} />,
+        { auth: WRITER },
+      );
+      const root = container as HTMLElement;
+      const control = (serviceId: string) =>
+        root.querySelector<HTMLInputElement>(`#addon-template-${serviceId}`);
+      await waitFor(() => expect(control("svc-2")).not.toBeNull());
+      const form = root.querySelector("form")!;
+      return { tab: within(root), control, form, unmount };
+    }
+
+    it("writes only the template — no category PUT — and leaves the page", async () => {
+      const user = userEvent.setup();
+      const { puts, patches } = enforcingServer();
+      await renderGuarded();
+
+      await user.click(await screen.findByLabelText("Гарантія"));
+      await submit();
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/categories"));
+      expect(puts).toHaveLength(0);
+      expect(patches).toEqual([
+        { addonServiceIds: ["svc-1"], expectedVersion: TEMPLATE_V1 },
+      ]);
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("a colleague saved only the services: the panel in the services block, and «Залишити мої зміни» saves both ticks on the first retry", async () => {
+      const user = userEvent.setup();
+      const { puts, patches } = enforcingServer();
+      twoServices();
+      const { tab: mine } = await renderTab();
+      const colleague = await renderTab();
+
+      // The colleague ticks one service in the other tab and saves. Its
+      // «Зберегти» targets `form="category-form"` — the FIRST tab's form in
+      // this shared document — so its own form is submitted directly.
+      await user.click(colleague.control("svc-2")!);
+      fireEvent.submit(colleague.form);
+      await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
+      expect(patches).toEqual([
+        { addonServiceIds: ["svc-2"], expectedVersion: TEMPLATE_V1 },
+      ]);
+      colleague.unmount();
+
+      // Mine ticks a different one, from the load before that save.
+      await user.click(mine.getByLabelText("Гарантія"));
+      await user.click(mine.getByRole("button", { name: dict.common.save }));
+
+      const title = await mine.findByText(c.staleWriteTitle);
+      expect(
+        mine.getByRole("region", { name: dict.categoryForm.sectionAddons }),
+      ).toContainElement(title);
+      expect(mine.getAllByText(c.staleWriteTitle)).toHaveLength(1);
+      expect(puts).toHaveLength(0);
+      expect(toast.error).not.toHaveBeenCalled();
+
+      await user.click(
+        mine.getByRole("button", { name: c.staleWriteKeepMine }),
+      );
+      await waitFor(() =>
+        expect(mine.queryByText(c.staleWriteTitle)).not.toBeInTheDocument(),
+      );
+      // My tick kept, the colleague's pulled in.
+      await waitFor(() =>
+        expect(mine.getByLabelText("Захисне скло")).toBeChecked(),
+      );
+      expect(mine.getByLabelText("Гарантія")).toBeChecked();
+
+      await user.click(mine.getByRole("button", { name: dict.common.save }));
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(2));
+      expect(patches).toHaveLength(3);
+      expect(patches[2].addonServiceIds).toEqual(
+        expect.arrayContaining(["svc-1", "svc-2"]),
+      );
+      expect(patches[2].addonServiceIds).toHaveLength(2);
+      expect(puts).toHaveLength(0);
+      expect(mine.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+    });
+
+    it("the fields and the services twice in one tab: both saves pass, no panel", async () => {
+      const user = userEvent.setup();
+      const { puts, patches } = enforcingServer();
+      await renderGuarded();
+
+      await user.type(nameInput(), " нові");
+      await user.click(await screen.findByLabelText("Гарантія"));
+      await submit();
+      await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
+
+      await waitFor(() => expect(nameInput()).toHaveValue("Чохли нові"));
+      await user.type(nameInput(), "!");
+      await user.click(screen.getByLabelText("Гарантія"));
+      await submit();
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(2));
+      expect(puts).toHaveLength(2);
+      expect(puts[1]).toMatchObject({
+        name: "Чохли нові!",
+        expectedUpdatedAt: NEXT_AT,
+      });
+      expect(patches).toEqual([
+        { addonServiceIds: ["svc-1"], expectedVersion: TEMPLATE_V1 },
+        { addonServiceIds: [], expectedVersion: TEMPLATE_V2 },
+      ]);
+      expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
   });
 
   it("asks before the menu drops a draft — the fields or the template — and lets a clean card go", async () => {
