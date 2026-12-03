@@ -100,6 +100,11 @@ const componentTransformIgnore = [
 ];
 
 module.exports = {
+  // Half the cores, not Jest's default of cores - 1 (TASK-2635) — same reason
+  // as store-admin: each `component` worker is a full jsdom + React + MSW
+  // process, and 15 of them on a 16-thread machine pushed checkout-view past
+  // the 5 s test timeout. A global option: it cannot be set per project.
+  maxWorkers: "50%",
   projects: [
     {
       displayName: "unit",
