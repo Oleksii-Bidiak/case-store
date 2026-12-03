@@ -6,7 +6,7 @@ import { translatePrismaError } from './prisma-error.translator';
 import { RetryAfterException } from './retry-after.exception';
 import { ValidationFailedException } from './validation-failed.exception';
 import { redactUrlSecrets } from '../security';
-import { ProductNotReadyException } from '../../product';
+import { ProductNotReadyException, ProductStockChangedException } from '../../product';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -113,6 +113,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // product lacks, so the panel can point at the section to fill in.
     if (exception instanceof ProductNotReadyException) {
       responseBody.blockers = exception.blockers;
+    }
+
+    // TASK-2704: the fourth. A form's stock edit refused because a sale or a return
+    // moved the stock: the panel shows the stock as it is now and re-bases on it.
+    if (exception instanceof ProductStockChangedException) {
+      responseBody.currentStock = exception.currentStock;
     }
 
     response.status(status).json(responseBody);

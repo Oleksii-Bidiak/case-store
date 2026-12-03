@@ -1,5 +1,9 @@
 import { dict } from "@/shared/config";
-import { productSaveErrorMessage } from "./save-error";
+import {
+  placeProductSaveError,
+  productSaveErrorMessage,
+  productStockChangedTo,
+} from "./save-error";
 
 /** The shape axios rejects with, as far as the error helpers read it. */
 function apiError(status: number, data: Record<string, unknown>) {
@@ -54,5 +58,45 @@ describe("productSaveErrorMessage", () => {
 
   it("is undefined when the server said nothing, so the caller falls back", () => {
     expect(productSaveErrorMessage(new Error("network"))).toBeUndefined();
+  });
+});
+
+/**
+ * TASK-2704: a sale or a return moved the stock while the form was open. The
+ * refusal is about one field — «Вільно, шт» — so it lands there (Rule 6b).
+ */
+describe("a 409 STOCK_CHANGED", () => {
+  const stockChanged = (currentStock: unknown) =>
+    apiError(409, {
+      statusCode: 409,
+      error: "STOCK_CHANGED",
+      message: "The stock changed",
+      currentStock,
+    });
+
+  it("productStockChangedTo names the stock the product holds now", () => {
+    expect(productStockChangedTo(stockChanged(8))).toBe(8);
+  });
+
+  it("productStockChangedTo is undefined for anything else — the status decides", () => {
+    expect(
+      productStockChangedTo(
+        apiError(400, { error: "STOCK_CHANGED", currentStock: 8 }),
+      ),
+    ).toBeUndefined();
+    expect(
+      productStockChangedTo(apiError(409, { error: "STALE_WRITE" })),
+    ).toBeUndefined();
+    expect(productStockChangedTo(stockChanged("8"))).toBeUndefined();
+  });
+
+  it("placeProductSaveError puts it under the stock field, naming the stock now", () => {
+    const setError = jest.fn();
+
+    expect(placeProductSaveError(stockChanged(8), setError)).toBe(true);
+    expect(setError).toHaveBeenCalledWith("stock", {
+      type: "server",
+      message: dict.productForm.errors.stockChanged(8),
+    });
   });
 });

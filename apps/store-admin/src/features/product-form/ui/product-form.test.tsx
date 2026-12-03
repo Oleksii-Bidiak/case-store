@@ -445,6 +445,28 @@ describe("productFormValuesToDto — SEO meta mapping (TASK-241)", () => {
     expect(dto.metaDescription).toBeUndefined();
   });
 
+  // TASK-2704: a sale no longer moves the product's version, so the stock is
+  // sent only when the operator changed it, with the stock the form loaded.
+  it("CREATE: always sends the stock, never an expectedStock", () => {
+    const dto = productFormValuesToDto({ ...baseValues, stock: 5 });
+    expect(dto.stock).toBe(5);
+    expect(dto).not.toHaveProperty("expectedStock");
+  });
+
+  it("UPDATE without an expectedStock: the stock is left out entirely", () => {
+    const dto = productFormValuesToDto(baseValues, { isUpdate: true });
+    expect(dto).not.toHaveProperty("stock");
+    expect(dto).not.toHaveProperty("expectedStock");
+  });
+
+  it("UPDATE with an expectedStock: the stock and the stock it was loaded as", () => {
+    const dto = productFormValuesToDto(
+      { ...baseValues, stock: 7 },
+      { isUpdate: true, expectedStock: 10 },
+    );
+    expect(dto).toMatchObject({ stock: 7, expectedStock: 10 });
+  });
+
   it("UPDATE: blank meta fields → null (explicit clear back to auto-derived, TASK-245)", () => {
     const dto = productFormValuesToDto(baseValues, { isUpdate: true });
     expect(dto.metaTitle).toBeNull();
@@ -1070,6 +1092,9 @@ describe("ProductForm — sections, dots and the one sticky bar (TASK-1050)", ()
       // Create-mode form here: no lock, so no token to carry.
       expectedUpdatedAt: "",
       onSaveError: expect.any(Function),
+      // TASK-2704: the stock was not edited — no base to send.
+      expectedStock: undefined,
+      rebaseStock: expect.any(Function),
     });
     await waitFor(() =>
       expect(

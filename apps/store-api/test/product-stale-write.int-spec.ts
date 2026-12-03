@@ -258,6 +258,35 @@ describe('product admin writes — a stale save never overwrites a newer one (in
       const row = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
       expect(row.stock).toBe(4);
     });
+
+    // The form's stock is guarded by the stock it loaded, so a save from before the sale
+    // cannot put the sold unit back on sale.
+    it('a stock edit from before a sale is refused — 409 STOCK_CHANGED with the current stock', async () => {
+      const loaded = await load();
+      const version = new Date(loaded.updatedAt).toISOString();
+      await takeStock(prisma, productId, 1);
+
+      const caught = await products
+        .update(productId, { stock: 7, expectedStock: loaded.stock }, version)
+        .catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(409);
+      expect((caught as HttpException).getResponse()).toMatchObject({ error: 'STOCK_CHANGED' });
+      expect(caught).toMatchObject({ currentStock: 4 });
+      const row = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+      expect(row.stock).toBe(4);
+    });
+
+    it('the retry with the stock the 409 named goes through', async () => {
+      const loaded = await load();
+      const version = new Date(loaded.updatedAt).toISOString();
+      await takeStock(prisma, productId, 1);
+
+      const saved = await products.update(productId, { stock: 7, expectedStock: 4 }, version);
+
+      expect(saved.stock).toBe(7);
+    });
   });
 
   // ─── PATCH /products/:id/activate | /deactivate (TASK-2673) ─────────────────

@@ -1,5 +1,10 @@
 import type { UseFormSetError } from "react-hook-form";
-import { apiErrorCode, apiErrorMessage, apiErrorStatus } from "@/shared/lib";
+import {
+  apiErrorCode,
+  apiErrorCurrentStock,
+  apiErrorMessage,
+  apiErrorStatus,
+} from "@/shared/lib";
 import {
   applyServerFieldErrors,
   type ServerFieldMap,
@@ -37,6 +42,17 @@ export function productSaveErrorMessage(error: unknown): string | undefined {
 }
 
 /**
+ * The stock a product holds now, when a save was refused with 409
+ * `STOCK_CHANGED` (TASK-2704): a sale or a return moved the stock after the
+ * form loaded it. `undefined` for every other failure.
+ */
+export function productStockChangedTo(error: unknown): number | undefined {
+  if (apiErrorStatus(error) !== 409) return undefined;
+  if (apiErrorCode(error) !== "STOCK_CHANGED") return undefined;
+  return apiErrorCurrentStock(error);
+}
+
+/**
  * `CreateProductDto` / `UpdateProductDto` paths → form fields (forms Rule 6b).
  * `attributes` is left out on purpose: the key-value rows have no single field
  * to hold a refusal of the object, so it stays a toast.
@@ -68,6 +84,7 @@ export const PRODUCT_FIELD_MAP: ServerFieldMap = {
  *
  * - 409 `PRODUCT_SLUG_CONFLICT` / `PRODUCT_SKU_CONFLICT` — the slug / SKU is
  *   held by another product (the codes the restore dialog keys off too);
+ * - 409 `STOCK_CHANGED` — a sale or a return moved the stock (TASK-2704);
  * - 400 `PRODUCT_CATEGORY_GONE` — the picked category was deleted meanwhile;
  * - any other 400 — through the API's `fieldErrors`.
  */
@@ -84,6 +101,14 @@ export function placeProductSaveError(
   }
   if (status === 409 && code === "PRODUCT_SKU_CONFLICT") {
     setError("sku", { type: "server", message: e.skuTaken });
+    return true;
+  }
+  const currentStock = productStockChangedTo(error);
+  if (currentStock !== undefined) {
+    setError("stock", {
+      type: "server",
+      message: e.stockChanged(currentStock),
+    });
     return true;
   }
   if (status === 400 && code === "PRODUCT_CATEGORY_GONE") {

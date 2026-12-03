@@ -10,6 +10,7 @@ export {
   apiErrorStatus,
   apiErrorCode,
   apiErrorBlockers,
+  apiErrorCurrentStock,
   isStaleWriteError,
 } from "./api-error-message";
 export {

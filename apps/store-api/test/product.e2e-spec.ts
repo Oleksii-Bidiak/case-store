@@ -1063,7 +1063,12 @@ describe('ProductController (e2e)', () => {
       const response = await request(app.getHttpServer())
         .put('/api/products/product-e2e-1')
         .set('Authorization', `Bearer ${token}`)
-        .send({ expectedUpdatedAt: LOADED_AT, stock: 3, groupId: SEED_SHAPED_GROUP_ID })
+        .send({
+          expectedUpdatedAt: LOADED_AT,
+          stock: 3,
+          expectedStock: 12,
+          groupId: SEED_SHAPED_GROUP_ID,
+        })
         .expect(200);
 
       expect(response.body.data.stock).toBe(3);
@@ -1071,9 +1076,27 @@ describe('ProductController (e2e)', () => {
         string,
         Record<string, unknown>,
       ];
+      // TASK-2704: the stock the form loaded travels to the repository's guard.
       expect(updatePayload).toEqual(
-        expect.objectContaining({ stock: 3, groupId: SEED_SHAPED_GROUP_ID }),
+        expect.objectContaining({ stock: 3, expectedStock: 12, groupId: SEED_SHAPED_GROUP_ID }),
       );
+    });
+
+    // TASK-2704: a sale no longer moves `updatedAt`, so a stock write without the stock
+    // it started from could silently undo a sale — refused before it reaches the service.
+    it('refuses a stock write without expectedStock — 400 on that field (TASK-2704)', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      const response = await request(app.getHttpServer())
+        .put('/api/products/product-e2e-1')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: LOADED_AT, stock: 3 })
+        .expect(400);
+
+      expect(response.body.fieldErrors).toEqual(
+        expect.arrayContaining([expect.objectContaining({ field: 'expectedStock' })]),
+      );
+      expect(productRepositoryMock.update).not.toHaveBeenCalled();
     });
 
     it('still rejects an id that is not a UUID at all (TASK-397)', async () => {

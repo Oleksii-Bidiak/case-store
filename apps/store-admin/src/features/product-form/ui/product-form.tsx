@@ -191,12 +191,25 @@ export interface ProductFormSubmitContext {
    * 409 and the panel in the bar now handles it (no toast, no field error).
    */
   onSaveError: (error: unknown) => boolean;
+  /**
+   * TASK-2704 — set only while «Вільно, шт» is edited: the stock this edit
+   * started from. Send it as `expectedStock` with the stock; without it the
+   * stock is not sent at all (a sale moves the stock, not `updatedAt`).
+   */
+  expectedStock?: number;
+  /**
+   * A save was refused with 409 `STOCK_CHANGED`: judge the next save by the
+   * stock the product holds now. The typed value stays.
+   */
+  rebaseStock: (currentStock: number) => void;
 }
 
 /** Edit mode: the version the form is judged against (TASK-2537). */
 export interface ProductFormLock {
   /** The product's `updatedAt` as loaded. */
   current: string;
+  /** The product's stock as loaded — the base of a stock edit (TASK-2704). */
+  stock: number;
   /** The product past the cache, mapped to form values. */
   fetchFresh: () => Promise<StaleWriteFresh<Partial<ProductFormInput>>>;
 }
@@ -404,6 +417,19 @@ export function ProductForm({
     setHeldAttributes(null);
   }
 
+  // TASK-2704: a sale or a return moves the stock without moving `updatedAt`,
+  // so a stock edit is judged by the stock it started from — held on the first
+  // dirty render (the `heldAttributes` shape above; a refetch under the edit
+  // must not move it), released once pristine, re-based by a STOCK_CHANGED 409.
+  const stockDirty = Boolean(dirtyFields.stock);
+  const [heldStock, setHeldStock] = React.useState<number | null>(null);
+  if (stockDirty && heldStock === null && lock) {
+    setHeldStock(lock.stock);
+  } else if (!stockDirty && heldStock !== null) {
+    setHeldStock(null);
+  }
+  const expectedStock = stockDirty ? (heldStock ?? lock?.stock) : undefined;
+
   const {
     fields: attributeFields,
     append: appendAttribute,
@@ -594,6 +620,8 @@ export function ProductForm({
       setError: setServerError,
       expectedUpdatedAt: stale.token,
       onSaveError: stale.onSaveError,
+      expectedStock,
+      rebaseStock: setHeldStock,
     });
     if (result?.mainSaved) {
       // Pristine at what was just written; the refetch then lands on equal

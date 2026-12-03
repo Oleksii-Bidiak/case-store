@@ -1350,6 +1350,10 @@ export const dict = {
       groupInvalid: "Оберіть коректну групу",
       brandInvalid: "Оберіть коректний бренд",
       positionInt: "Порядок позиції має бути цілим числом ≥ 0",
+      // TASK-2704: the API's 409 STOCK_CHANGED — a sale or a return moved the
+      // stock while the form was open; the form now judges the next save by it.
+      stockChanged: (current: number) =>
+        `Залишок змінився: зараз ${current} шт. (продаж або повернення). Перевірте й збережіть ще раз.`,
     },
 
     // Type-to-filter pickers (TASK-423). The category, group and brand selects

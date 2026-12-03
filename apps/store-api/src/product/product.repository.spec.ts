@@ -149,6 +149,98 @@ describe('ProductRepository (soft-delete behaviour)', () => {
     });
   });
 
+  // ─── the form's stock edit (TASK-2704) ───────────────────────────────────────
+  // A sale no longer moves `updatedAt`, so the form's stock is judged by the stock
+  // it loaded: `expectedStock` joins the guarded WHERE whenever `stock` is written.
+
+  describe('update — the form’s stock edit is guarded by the stock it loaded', () => {
+    const LOADED_AT = '2026-01-01T00:00:00.000Z';
+    const guardedTx = (count: number, ...reads: unknown[]) => {
+      const findFirst = jest.fn();
+      for (const read of reads) findFirst.mockResolvedValueOnce(read);
+      const tx = {
+        product: {
+          updateMany: jest.fn().mockResolvedValue({ count }),
+          findFirst,
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'product-1', stock: 7 }),
+        },
+      };
+      prismaMock.$transaction.mockImplementationOnce(
+        (cb: (t: never) => Promise<unknown>) => cb(tx as never) as never,
+      );
+      return tx;
+    };
+
+    it('writes the new stock only while the row still holds the stock the form loaded', async () => {
+      const tx = guardedTx(1);
+
+      await repository.update('product-1', { stock: 7, expectedStock: 5 }, undefined, LOADED_AT);
+
+      expect(tx.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 'product-1', deletedAt: null, stock: 5, updatedAt: new Date(LOADED_AT) },
+        data: { stock: 7 },
+      });
+    });
+
+    it('refuses with 409 STOCK_CHANGED and the current stock when only the stock moved', async () => {
+      // guardedUpdate's own "gone or moved?" read matches nothing (its WHERE carries the
+      // stock), so the repository reads the row once more to say which it was.
+      guardedTx(0, null, { updatedAt: new Date(LOADED_AT), stock: 4 });
+
+      await expect(
+        repository.update('product-1', { stock: 7, expectedStock: 5 }, undefined, LOADED_AT),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'STOCK_CHANGED' },
+        currentStock: 4,
+      });
+    });
+
+    it('keeps 409 STALE_WRITE when the product itself was edited meanwhile', async () => {
+      const moved = new Date('2026-01-02T00:00:00.000Z');
+      guardedTx(0, null, { updatedAt: moved, stock: 4 });
+
+      await expect(
+        repository.update('product-1', { stock: 7, expectedStock: 5 }, undefined, LOADED_AT),
+      ).rejects.toMatchObject({ response: { error: 'STALE_WRITE' } });
+    });
+
+    it('keeps 404 for a product gone meanwhile', async () => {
+      guardedTx(0, null, null);
+
+      await expect(
+        repository.update('product-1', { stock: 7, expectedStock: 5 }, undefined, LOADED_AT),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('ignores a stray expectedStock sent without stock — no stock guard, never written', async () => {
+      const tx = guardedTx(1);
+
+      await repository.update(
+        'product-1',
+        { name: 'Renamed', expectedStock: 5 },
+        undefined,
+        LOADED_AT,
+      );
+
+      expect(tx.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 'product-1', deletedAt: null, updatedAt: new Date(LOADED_AT) },
+        data: { name: 'Renamed' },
+      });
+    });
+
+    it('never writes expectedStock as a column on the plain path (the catalog import)', async () => {
+      prismaMock.product.update.mockResolvedValue({ id: 'product-1' });
+
+      await repository.update('product-1', { stock: 3, expectedStock: 2 }, undefined, null);
+
+      expect(prismaMock.product.update).toHaveBeenCalledWith({
+        where: { id: 'product-1' },
+        data: { stock: 3 },
+      });
+    });
+  });
+
   // ─── update + slug-redirect recording (TASK-285-G) ──────────────────────────
 
   describe('update (slug rename)', () => {
