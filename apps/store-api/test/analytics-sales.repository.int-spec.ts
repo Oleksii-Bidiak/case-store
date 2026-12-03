@@ -108,7 +108,14 @@ describe('SalesRepository (integration)', () => {
   /** One IN entry of the ledger, in kopecks; returns its id. */
   async function addIn(
     orderId: string,
-    opts: { amountKop: number; at: string; kind?: MoneyEntryKind },
+    opts: {
+      amountKop: number;
+      at: string;
+      kind?: MoneyEntryKind;
+      reversalOfId?: string;
+      voidedAt?: string;
+      providerState?: MoneyProviderState;
+    },
   ): Promise<string> {
     const entry = await prisma.orderMoneyEntry.create({
       data: {
@@ -117,6 +124,10 @@ describe('SalesRepository (integration)', () => {
         kind: opts.kind ?? MoneyEntryKind.PAID_AT_POINT,
         amountKop: opts.amountKop,
         occurredAt: new Date(opts.at),
+        reversalOfId: opts.reversalOfId ?? null,
+        voidedAt: opts.voidedAt ? new Date(opts.voidedAt) : null,
+        providerState: opts.providerState ?? null,
+        ...(opts.reversalOfId ? { reason: 'помилка' } : {}),
       },
     });
     return entry.id;
@@ -453,6 +464,56 @@ describe('SalesRepository (integration)', () => {
 
       expect(Math.round(totals.refunds * 100)).toBe(outKop);
       expect(Math.round((totals.sales - totals.refunds) * 100)).toBe(inKop - outKop);
+    });
+
+    it('subtracts a reversed receipt: IN 800 by mistake, its сторно, IN 500, OUT 500 → sales 500', async () => {
+      const orderId = await createOrder({
+        createdAt: '2025-08-10T09:00:00Z',
+        total: '2000.00',
+        paymentStatus: PaymentStatus.REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      const mistake = await addIn(orderId, { amountKop: 80_000, at: '2025-08-10T10:00:00Z' });
+      await addIn(orderId, {
+        amountKop: 80_000,
+        at: '2025-08-10T10:05:00Z',
+        reversalOfId: mistake,
+      });
+      await addIn(orderId, { amountKop: 50_000, at: '2025-08-10T10:10:00Z' });
+      await addOut(orderId, { amountKop: 50_000, at: '2025-08-12T10:00:00Z' });
+
+      expect(await repo.getTotals(AUG)).toEqual({ sales: 500, refunds: 500, orders: 1 });
+    });
+
+    it('ignores a voided LiqPay request: a voided IN 2000, then IN 500 at the point → sales 500', async () => {
+      const orderId = await createOrder({
+        createdAt: '2025-08-10T09:00:00Z',
+        total: '2000.00',
+        paymentStatus: PaymentStatus.REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      await addIn(orderId, {
+        amountKop: 200_000,
+        at: '2025-08-10T09:30:00Z',
+        kind: MoneyEntryKind.LIQPAY_PAYMENT,
+        providerState: MoneyProviderState.REQUESTED,
+        voidedAt: '2025-08-10T09:45:00Z',
+      });
+      await addIn(orderId, { amountKop: 50_000, at: '2025-08-10T10:00:00Z' });
+      await addOut(orderId, { amountKop: 50_000, at: '2025-08-12T10:00:00Z' });
+
+      expect(await repo.getTotals(AUG)).toEqual({ sales: 500, refunds: 500, orders: 1 });
+    });
+
+    it('caps an overpayment at the order total: total 300, IN 350 → sales 300', async () => {
+      const orderId = await createOrder({
+        createdAt: '2025-08-14T09:00:00Z',
+        total: '300.00',
+        paymentStatus: PaymentStatus.PAID,
+      });
+      await addIn(orderId, { amountKop: 35_000, at: '2025-08-14T10:00:00Z' });
+
+      expect(await repo.getTotals(AUG)).toEqual({ sales: 300, refunds: 0, orders: 1 });
     });
   });
 
