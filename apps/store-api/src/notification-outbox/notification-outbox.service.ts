@@ -63,6 +63,17 @@ export class NotificationOutboxService {
   private readonly isProduction: boolean;
   private readonly adapters: ReadonlyMap<NotificationChannel, NotificationChannelAdapter>;
 
+  /**
+   * "Tick in progress" guard (TASK-2580). `claimDue` is a pure read, so a pass
+   * that outlives the cron interval (a batch against a down SMTP can take
+   * minutes) would let the next tick claim — and send — the same PENDING rows.
+   * In-process on purpose: prod runs a single store-api instance, while a DB
+   * claim would need a SENDING status, a migration and a lease longer than the
+   * worst batch (~30 min of delay after a crash). Multi-instance dispatch stays
+   * out of scope (plan 092).
+   */
+  private dispatchInProgress = false;
+
   constructor(
     private readonly repository: NotificationOutboxRepository,
     @Inject(NOTIFICATION_CHANNEL_ADAPTERS) adapters: NotificationChannelAdapter[],
@@ -308,8 +319,28 @@ export class NotificationOutboxService {
    * of that channel (TASK-673). Claiming and the "transport disabled" branch are
    * both per channel, so a blocked channel — whose rows stay PENDING and due —
    * never holds back another channel's rows, and vice versa.
+   *
+   * A call that arrives while a previous pass is still running returns zeroed
+   * counts without claiming anything (TASK-2580) — see {@link dispatchInProgress}.
    */
   async dispatchDue(): Promise<DispatchResult> {
+    if (this.dispatchInProgress) {
+      this.logger.debug(
+        { event: 'mailOutbox.dispatch.skipped' },
+        'Outbox dispatch skipped — the previous pass is still running',
+      );
+      return { sent: 0, retried: 0, failed: 0 };
+    }
+    this.dispatchInProgress = true;
+    try {
+      return await this.dispatchDuePass();
+    } finally {
+      this.dispatchInProgress = false;
+    }
+  }
+
+  /** One dispatch pass over every channel — the body {@link dispatchDue} guards. */
+  private async dispatchDuePass(): Promise<DispatchResult> {
     const now = this.clock.now();
     const result: DispatchResult = { sent: 0, retried: 0, failed: 0 };
 
