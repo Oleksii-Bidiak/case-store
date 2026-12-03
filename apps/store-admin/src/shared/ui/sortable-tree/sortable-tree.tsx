@@ -379,6 +379,11 @@ export interface SortableTreeProps {
     next: TreeItem[],
     movingId: string,
   ) => void;
+  /**
+   * `true` when a pointer drag picks a row up, `false` when it is dropped or
+   * cancelled — so the consumer can hold off replacing `items` mid-drag.
+   */
+  onDragActiveChange?: (active: boolean) => void;
   announcements?: Partial<SortableTreeAnnouncements>;
   /** Disables dragging entirely (e.g. while a search filter is active, §3.11). */
   disabled?: boolean;
@@ -393,6 +398,7 @@ export function SortableTree({
   maxDepth = MAX_TREE_LEVELS,
   renderRow,
   onMove,
+  onDragActiveChange,
   announcements,
   disabled = false,
   indentationWidth = DEFAULT_INDENTATION_WIDTH,
@@ -474,6 +480,7 @@ export function SortableTree({
     setActiveId(id);
     setOffsetLeft(0);
     setOverId(null);
+    onDragActiveChange?.(true);
     const item = byId.get(id);
     if (item && announcements?.grabbed) {
       announcePolite(announcements.grabbed(item));
@@ -489,11 +496,13 @@ export function SortableTree({
     setOverId(over ? String(over.id) : null);
   };
 
+  // The end of every drag — a drop and a cancel alike.
   const reset = () => {
     setActiveId(null);
     setOffsetLeft(0);
     setOverId(null);
     paintedRef.current = null;
+    onDragActiveChange?.(false);
   };
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {

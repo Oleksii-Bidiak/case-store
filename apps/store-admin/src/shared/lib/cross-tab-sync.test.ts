@@ -182,4 +182,30 @@ describe("refetchesInBackground", () => {
     stop();
     client.clear();
   });
+
+  // TASK-2690: an observer's option may remember that it refused (to catch the
+  // re-read up later) — so it is asked even when an earlier one already said no.
+  it("asks every observer's function option, also after one has refused", () => {
+    const client = new QueryClient();
+    const queryFn = () => Promise.resolve(1);
+    const first = jest.fn(() => false);
+    const second = jest.fn(() => false);
+    const stop = [first, second].map((option) =>
+      new QueryObserver(client, {
+        queryKey: ["tree"],
+        queryFn,
+        refetchOnWindowFocus: option,
+      }).subscribe(() => {}),
+    );
+    const query = client.getQueryCache().find({ queryKey: ["tree"] })!;
+    first.mockClear();
+    second.mockClear();
+
+    expect(refetchesInBackground(query)).toBe(false);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    stop.forEach((unsubscribe) => unsubscribe());
+    client.clear();
+  });
 });

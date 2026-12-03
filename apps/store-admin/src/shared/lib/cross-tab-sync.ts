@@ -107,11 +107,15 @@ export function subscribeToWrites(listener: WriteListener): () => void {
  * (`use-admin-category-tree-query.ts`, plan 158 §5, TASK-2690): it opts out
  * only while a move is in progress — a refetch then would make the rows jump —
  * and a forced refetch must honour that the same way the focus one does.
+ *
+ * EVERY observer is asked — no short-circuit after the first refusal: the
+ * treegrid's option remembers a refusal to make the re-read once the move is
+ * over, and another observer of the same query may come first.
  */
 export function refetchesInBackground(query: Query): boolean {
-  return !query.observers.some((observer) => {
+  const answers = query.observers.map((observer) => {
     const option = observer.options.refetchOnWindowFocus;
-    const resolved = typeof option === "function" ? option(query) : option;
-    return resolved === false;
+    return typeof option === "function" ? option(query) : option;
   });
+  return !answers.includes(false);
 }

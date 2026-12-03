@@ -56,6 +56,30 @@ jest.mock("@/shared/ui/toast", () => ({
 }));
 const undoToast = toast.undo as jest.Mock;
 
+// TASK-2690: the one seam into a pointer drag. The REAL `DndContext` still
+// renders; a test only hands the primitive the start / end / cancel events
+// dnd-kit would emit, to check what the grid does WHILE a drag is held. No
+// drop is ever projected through it (see the header).
+type DndHandler = (event: unknown) => void;
+const mockDndProps: {
+  current: {
+    onDragStart?: DndHandler;
+    onDragEnd?: DndHandler;
+    onDragCancel?: DndHandler;
+  } | null;
+} = { current: null };
+jest.mock("@dnd-kit/core", () => {
+  const actual = jest.requireActual("@dnd-kit/core");
+  const { createElement } = jest.requireActual("react");
+  return {
+    ...actual,
+    DndContext: (props: Record<string, unknown>) => {
+      mockDndProps.current = props;
+      return createElement(actual.DndContext, props);
+    },
+  };
+});
+
 /* ─────────────────────────────── fixtures ──────────────────────────────── */
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; // Аксесуари (root, 2 children)
@@ -2194,6 +2218,81 @@ describe("AdminCategoryTree — background re-reads (TASK-2690)", () => {
 
     returnToTab();
     refocusWindow();
+    await settle();
+
+    expect(treeReads).toBe(before);
+  });
+
+  /** The primitive's dnd-kit handlers, as the grid rendered them. */
+  const dnd = () => {
+    const current = mockDndProps.current;
+    if (!current) throw new Error("DndContext was not rendered");
+    return current;
+  };
+
+  it("does not re-read while a row is held in a pointer drag", async () => {
+    mockReorder();
+    await renderTreeWithReturn();
+    act(() => dnd().onDragStart?.({ active: { id: B } }));
+    const before = treeReads;
+
+    returnToTab();
+    refocusWindow();
+    await settle();
+
+    expect(treeReads).toBe(before);
+    act(() => dnd().onDragCancel?.({ active: { id: B } }));
+  });
+
+  it("makes the re-read skipped during a pointer drag once the drag ends — exactly once", async () => {
+    mockReorder();
+    await renderTreeWithReturn();
+    act(() => dnd().onDragStart?.({ active: { id: B } }));
+    const before = treeReads;
+    returnToTab();
+    refocusWindow();
+    await settle();
+    expect(treeReads).toBe(before);
+
+    // Released over nothing: no move, no PATCH — only the caught-up re-read.
+    act(() => dnd().onDragEnd?.({ active: { id: B }, over: null }));
+
+    await waitFor(() => expect(treeReads).toBe(before + 1));
+    await settle();
+    expect(treeReads).toBe(before + 1);
+    expect(bodies).toEqual([]);
+  });
+
+  it("makes the re-read skipped while «Перемістити в…» was open once it is cancelled", async () => {
+    mockReorder();
+    await renderTreeWithReturn();
+    rowEl(A1).focus();
+    fireEvent.keyDown(rowEl(A1), { key: "F10", shiftKey: true });
+    fireEvent.click(await screen.findByRole("menuitem", { name: tt.moveTo }));
+    const dialog = await screen.findByRole("dialog");
+    const before = treeReads;
+    returnToTab();
+    await settle();
+    expect(treeReads).toBe(before);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: tt.moveDialog.cancel }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    await waitFor(() => expect(treeReads).toBe(before + 1));
+    await settle();
+    expect(treeReads).toBe(before + 1);
+  });
+
+  it("a drag with nothing skipped re-reads nothing when it ends", async () => {
+    mockReorder();
+    await renderTreeWithReturn();
+    const before = treeReads;
+    act(() => dnd().onDragStart?.({ active: { id: B } }));
+    act(() => dnd().onDragEnd?.({ active: { id: B }, over: null }));
     await settle();
 
     expect(treeReads).toBe(before);
