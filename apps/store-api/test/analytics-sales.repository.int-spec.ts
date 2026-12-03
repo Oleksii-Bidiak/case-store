@@ -456,6 +456,48 @@ describe('SalesRepository (integration)', () => {
     });
   });
 
+  // ── «Залік» to a copy is neither a sale nor a refund (TASK-2514, TASK-2501) ─
+
+  describe('the offset pair of «Створити копію» (TASK-2514)', () => {
+    it('counts the copy once at what it received and no refund on the original', async () => {
+      // The original: 500 ₴ paid, then cancelled and its money moved to the copy.
+      const original = await createOrder({
+        createdAt: '2025-08-10T09:00:00Z',
+        total: '500.00',
+        paymentStatus: PaymentStatus.REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      await addIn(original, { amountKop: 50_000, at: '2025-08-10T10:00:00Z' });
+      await addOut(original, {
+        amountKop: 50_000,
+        at: '2025-08-12T10:00:00Z',
+        kind: MoneyEntryKind.OFFSET_TO_ORDER,
+      });
+      // The copy: 700 ₴, 500 carried over + 200 paid on top.
+      const copy = await createOrder({
+        createdAt: '2025-08-12T10:00:00Z',
+        total: '700.00',
+        paymentStatus: PaymentStatus.PAID,
+      });
+      await addIn(copy, {
+        amountKop: 50_000,
+        at: '2025-08-12T10:00:00Z',
+        kind: MoneyEntryKind.OFFSET_FROM_ORDER,
+      });
+      await addIn(copy, { amountKop: 20_000, at: '2025-08-13T10:00:00Z' });
+
+      const totals = await repo.getTotals(AUG);
+      expect(totals).toEqual({ sales: 700, refunds: 0, orders: 1 });
+
+      const byKind = await moneyFlow.getByKind(AUG);
+      const netKop = (direction: MoneyDirection): number =>
+        byKind.filter((k) => k.direction === direction).reduce((sum, k) => sum + k.netKop, 0);
+      expect(Math.round((totals.sales - totals.refunds) * 100)).toBe(
+        netKop(MoneyDirection.IN) - netKop(MoneyDirection.OUT),
+      );
+    });
+  });
+
   // ── Whose day ─────────────────────────────────────────────────────────────
 
   describe('Kyiv day boundaries', () => {

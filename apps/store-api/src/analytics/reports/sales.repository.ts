@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { MoneyEntryKind, Prisma } from '@prisma/client';
 import { kyivDaySql } from '../../common/time';
+// eslint-disable-next-line local/no-deep-module-import -- cycle: order barrel > order.module > order.repository > dashboard barrel > dashboard.module > reports.module > this file
+import { OFFSET_KINDS } from '../../order/order-money';
 import { PrismaService } from '../../prisma';
 import { ReportRange } from './report-period';
 import { SALES_BASE_STATUSES } from './sales-base';
@@ -166,6 +168,10 @@ function inRange(range: ReportRange | null): Prisma.Sql {
  * their own day. So a refunded prepayment of 500 on a 2000 order is a sale of
  * 500, not 2000. An order that received nothing is no sale and no order.
  *
+ * «Залік» (TASK-2514): OFFSET_FROM_ORDER is part of the copy's `received` —
+ * that money did pay for it — and OFFSET_TO_ORDER is taken off the original's,
+ * so money carried over to a copy is sold once, on the copy.
+ *
  * The R2 backfill wrote an IN entry for every PAID / PARTIALLY_REFUNDED /
  * REFUNDED order, so there is no `orders.total` fallback.
  */
@@ -177,11 +183,13 @@ function saleEvents(): Prisma.Sql {
       FROM orders o
       LEFT JOIN (
         SELECT m.order_id,
-               SUM(CASE WHEN m.reversal_of_id IS NULL THEN m.amount_kop ELSE -m.amount_kop END)::numeric
-                 / 100 AS received
+               SUM(
+                 (CASE WHEN m.direction = 'IN' THEN 1 ELSE -1 END)
+                 * (CASE WHEN m.reversal_of_id IS NULL THEN m.amount_kop ELSE -m.amount_kop END)
+               )::numeric / 100 AS received
         FROM order_money_entries m
-        WHERE m.direction = 'IN'
-          AND m.voided_at IS NULL
+        WHERE m.voided_at IS NULL
+          AND (m.direction = 'IN' OR m.kind::text = ${MoneyEntryKind.OFFSET_TO_ORDER})
         GROUP BY m.order_id
       ) r ON r.order_id = o.id
       WHERE o.payment_status IN ${SALES_BASE}
@@ -201,6 +209,10 @@ function saleEvents(): Prisma.Sql {
  * rewritten (the same rule that keeps a refund out of its sale's month). A
  * voided LiqPay request never moved money and is left out.
  *
+ * OFFSET_TO_ORDER («Залік», TASK-2514) is no refund: the money went on to a
+ * copy, not back to the customer — left out exactly as in «Рух коштів»
+ * (`money-flow.repository.ts`), so the two reports' refunds stay the same rows.
+ *
  * This replaces the pre-R2 rule — REFUNDED Return rows plus a "full-refund
  * residual" dated from the payment-status history — which could not see partial
  * LiqPay refunds at all; the R2 backfill wrote those residuals as entries.
@@ -213,5 +225,6 @@ function refundEvents(): Prisma.Sql {
     FROM order_money_entries m
     WHERE m.direction = 'OUT'
       AND m.voided_at IS NULL
+      AND m.kind::text NOT IN (${Prisma.join([...OFFSET_KINDS])})
   `;
 }
