@@ -1498,6 +1498,76 @@ describe("CategoryDeleteDialog — a hidden target (TASK-1837)", () => {
       expect(screen.getByText(d.productsSubHidden)).toBeInTheDocument();
     },
   );
+
+  // TASK-2624: the storefront hides a category under ANY hidden ancestor, so
+  // a target shown itself but lying in a hidden branch is a hidden target.
+  it("a shown target under a hidden ANCESTOR: marked, warned with the ancestor's name, and the consent is sent", async () => {
+    const user = userEvent.setup();
+    stub();
+    serveTree(() => treeHiding([ACC]));
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(targetBox());
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: /^Аудіоаксесуари\s*у прихованій · \d+ тов\.$/,
+      }),
+    );
+
+    expect(
+      screen.getByText(
+        d.hiddenAncestorWarning("Аудіоаксесуари", "Аксесуари", 15, 1),
+      ),
+    ).toHaveTextContent(
+      "«Аудіоаксесуари» лежить у прихованій «Аксесуари»: після переїзду 15 товарів зникнуть із сайту, а 1 карусель головної нічого не показуватиме, доки ви не покажете «Аксесуари».",
+    );
+    // Not the self-hidden wording: «Аудіоаксесуари» itself is shown.
+    expect(
+      screen.queryByText(/прихована: після переїзду/),
+    ).not.toBeInTheDocument();
+    expect(targetBox()).toHaveAccessibleDescription(
+      expect.stringContaining(d.targetSelectedUnderHidden),
+    );
+    expect(screen.queryByText(d.productsSub)).not.toBeInTheDocument();
+    expect(screen.getByText(d.productsSubHidden).closest("li")).toHaveAttribute(
+      "data-tone",
+      "warning",
+    );
+    expect(
+      screen.getByText(d.carouselsSubHidden(1)).closest("li"),
+    ).toHaveAttribute("data-tone", "warning");
+
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(bodies).toEqual([
+      {
+        moveToId: AUDIO,
+        allowHiddenTarget: true,
+        expectedBranchVersion: BRANCH_VERSION,
+      },
+    ]);
+  });
+
+  it("a target whose whole chain is shown: no ancestor warning, no consent", async () => {
+    const user = userEvent.setup();
+    stub();
+    const { onDeleted } = renderDialog();
+    await ready();
+    await pickTarget(user, "Аудіоаксесуари");
+
+    expect(screen.queryByText(/лежить у прихованій/)).not.toBeInTheDocument();
+    expect(targetBox()).not.toHaveAccessibleDescription(
+      expect.stringContaining(d.targetSelectedUnderHidden),
+    );
+    expect(screen.getByText(d.productsSub)).toBeInTheDocument();
+
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(bodies).toEqual([
+      { moveToId: AUDIO, expectedBranchVersion: BRANCH_VERSION },
+    ]);
+  });
 });
 
 describe("CategoryDeleteDialog — the branch the operator saw (TASK-2551)", () => {

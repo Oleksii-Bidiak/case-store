@@ -775,14 +775,18 @@ describe('CategoryRepository — deleteSubtreeWithMove (TASK-652)', () => {
   const SEEN = branchFingerprint(['node', 'child', 'grandchild'], ['p1', 'p2', 'p3'], []);
   const lockKeys = (): unknown[] => tx.$executeRaw.mock.calls.map((args) => args[1]);
   const liveUnless =
-    (missing: string[], hidden: string[] = []) =>
+    (missing: string[], hidden: string[] = [], underHidden: string[] = []) =>
     ({ where }: { where: { id: string } }): Promise<unknown> =>
       Promise.resolve(
         missing.includes(where.id)
           ? null
           : where.id === 'node'
             ? { id: 'node', parentId: 'parent' }
-            : { id: where.id, isActive: !hidden.includes(where.id) },
+            : {
+                id: where.id,
+                isActive: !hidden.includes(where.id),
+                ancestorsActive: !underHidden.includes(where.id),
+              },
       );
 
   beforeEach(async () => {
@@ -944,7 +948,7 @@ describe('CategoryRepository — deleteSubtreeWithMove (TASK-652)', () => {
       ).rejects.toBeInstanceOf(CategoryMoveTargetHiddenError);
       expect(tx.category.findFirst).toHaveBeenCalledWith({
         where: { id: 'target', deletedAt: null },
-        select: { id: true, isActive: true },
+        select: { id: true, isActive: true, ancestorsActive: true },
       });
       expect(lockKeys()[0]).toBe('categories:__tree__');
       expect(tx.product.updateMany).not.toHaveBeenCalled();
@@ -983,6 +987,43 @@ describe('CategoryRepository — deleteSubtreeWithMove (TASK-652)', () => {
     });
 
     it('does not need consent for a visible target', async () => {
+      tx.category.findFirst.mockImplementation(liveUnless([]));
+
+      await expect(
+        repo.deleteSubtreeWithMove('node', { kind: 'existing', id: 'target' }, SEEN, NOW),
+      ).resolves.toEqual(expect.objectContaining({ targetId: 'target' }));
+    });
+  });
+
+  // TASK-2624: the storefront hides a category under a hidden ancestor too
+  // (`isCategoryOnSale`), so such a target is a hidden target.
+  describe('shown target under a hidden ancestor', () => {
+    beforeEach(() => {
+      tx.category.findFirst.mockImplementation(liveUnless([], [], ['target']));
+    });
+
+    it('refuses it without consent — nothing written', async () => {
+      await expect(
+        repo.deleteSubtreeWithMove('node', { kind: 'existing', id: 'target' }, SEEN, NOW),
+      ).rejects.toBeInstanceOf(CategoryMoveTargetHiddenError);
+      expect(tx.product.updateMany).not.toHaveBeenCalled();
+      expect(tx.carousel.updateMany).not.toHaveBeenCalled();
+      expect(tx.category.update).not.toHaveBeenCalled();
+    });
+
+    it('moves into it with consent', async () => {
+      const result = await repo.deleteSubtreeWithMove(
+        'node',
+        { kind: 'existing', id: 'target', allowHidden: true },
+        SEEN,
+        NOW,
+      );
+
+      expect(result.targetId).toBe('target');
+      expect(result.movedLiveProducts).toBe(3);
+    });
+
+    it('does not need consent when the whole chain is shown', async () => {
       tx.category.findFirst.mockImplementation(liveUnless([]));
 
       await expect(
@@ -1182,7 +1223,9 @@ describe('CategoryRepository — deleteSubtreeWithMove × the previewed branch (
     jest.clearAllMocks();
     tx.category.findFirst.mockImplementation(({ where }: { where: { id: string } }) =>
       Promise.resolve(
-        where.id === 'node' ? { id: 'node', parentId: 'parent' } : { id: where.id, isActive: true },
+        where.id === 'node'
+          ? { id: 'node', parentId: 'parent' }
+          : { id: where.id, isActive: true, ancestorsActive: true },
       ),
     );
     tx.$queryRaw.mockResolvedValue([{ id: 'node' }, { id: 'child' }, { id: 'grandchild' }]);

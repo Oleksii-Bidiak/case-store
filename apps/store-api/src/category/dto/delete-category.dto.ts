@@ -66,8 +66,9 @@ export class DeleteCategoryMoveToNewDto {
  * error code the admin panel keys its announcement off.
  *
  * `allowHiddenTarget` (TASK-1837) is the operator's explicit consent to move the
- * products into a HIDDEN (`isActive = false`) existing target — a product is public only
- * while its own category is active, so such a move takes them off the storefront.
+ * products into a HIDDEN existing target — hidden itself (`isActive = false`) or under a
+ * hidden ancestor (`ancestorsActive = false`, TASK-2624). A product is public only while
+ * its category and every ancestor are active, so such a move takes them off the storefront.
  * Without it the repository refuses a hidden target with 409
  * `CATEGORY_MOVE_TARGET_HIDDEN`, decided under the tree lock, so a target hidden after
  * the dialog loaded never silently hides the products.
@@ -119,8 +120,9 @@ export class DeleteCategoryDto {
 
   @ApiProperty({
     description:
-      'Consent to move the products into a HIDDEN (inactive) `moveToId` target — they ' +
-      'then disappear from the storefront until that category is shown again. Without ' +
+      'Consent to move the products into a HIDDEN `moveToId` target — inactive itself or ' +
+      'under an inactive ancestor; they then disappear from the storefront until that ' +
+      'category (or the hidden ancestor) is shown again. Without ' +
       'it a hidden target is refused with 409 `CATEGORY_MOVE_TARGET_HIDDEN` and nothing ' +
       'changes. Ignored for `moveToNew` (the new category is always created active).',
     example: true,

@@ -2112,7 +2112,7 @@
             "description": "Category not found, or CATEGORY_MOVE_TARGET_NOT_FOUND"
           },
           "409": {
-            "description": "CATEGORY_SLUG_CONFLICT (the new target slug is taken), CATEGORY_TREE_STALE (the subtree changed concurrently, or the branch — its subcategories, products or the carousels pointing into it (TASK-2612) — changed since the dialog read it: expectedBranchVersion no longer matches; reload and retry, nothing changed) or CATEGORY_MOVE_TARGET_HIDDEN (the moveToId target is hidden and allowHiddenTarget was not true — nothing changed)"
+            "description": "CATEGORY_SLUG_CONFLICT (the new target slug is taken), CATEGORY_TREE_STALE (the subtree changed concurrently, or the branch — its subcategories, products or the carousels pointing into it (TASK-2612) — changed since the dialog read it: expectedBranchVersion no longer matches; reload and retry, nothing changed) or CATEGORY_MOVE_TARGET_HIDDEN (the moveToId target is hidden itself or under a hidden ancestor and allowHiddenTarget was not true — nothing changed)"
           }
         },
         "security": [
@@ -20216,7 +20216,7 @@
           },
           "allowHiddenTarget": {
             "type": "boolean",
-            "description": "Consent to move the products into a HIDDEN (inactive) `moveToId` target — they then disappear from the storefront until that category is shown again. Without it a hidden target is refused with 409 `CATEGORY_MOVE_TARGET_HIDDEN` and nothing changes. Ignored for `moveToNew` (the new category is always created active).",
+            "description": "Consent to move the products into a HIDDEN `moveToId` target — inactive itself or under an inactive ancestor; they then disappear from the storefront until that category (or the hidden ancestor) is shown again. Without it a hidden target is refused with 409 `CATEGORY_MOVE_TARGET_HIDDEN` and nothing changes. Ignored for `moveToNew` (the new category is always created active).",
             "example": true
           }
         },

@@ -619,8 +619,8 @@ describe('Category deletion (integration, TASK-652/653)', () => {
   });
 
   // ─── Hidden move target (TASK-1837) ─────────────────────────────────────────────
-  // A product is public only while its OWN category is active, so moving into a hidden
-  // target takes it off the storefront. That needs the operator's explicit consent,
+  // A product is public only while its category AND every ancestor are active, so moving
+  // into a hidden target (or one under a hidden ancestor, TASK-2624) takes it off the storefront. That needs the operator's explicit consent,
   // checked under the lock against the target's state at that moment.
 
   describe('moving into a HIDDEN target (TASK-1837)', () => {
@@ -679,6 +679,32 @@ describe('Category deletion (integration, TASK-652/653)', () => {
       expect(await publicCount([pOne, pTwo])).toBe(0);
       await prisma.category.update({ where: { id: hidden }, data: { isActive: true } });
       expect(await publicCount([pOne, pTwo])).toBe(2);
+    });
+
+    // TASK-2624: a target shown itself but under a hidden ancestor is off the storefront
+    // all the same (`isCategoryOnSale`), so it needs the same consent.
+    it('treats a shown target under a HIDDEN ancestor as hidden', async () => {
+      const doomed = await makeCategory('under-hidden-doomed', anchor, 76);
+      const hiddenParent = await makeCategory('under-hidden-parent', anchor, 77);
+      const target = await makeCategory('under-hidden-target', hiddenParent);
+      await prisma.category.update({ where: { id: hiddenParent }, data: { isActive: false } });
+      // What the admin hide writes for the branch (`refreshBranchVisibility`).
+      await prisma.category.update({ where: { id: target }, data: { ancestorsActive: false } });
+      const pMoved = await makeProduct('p-under-hidden', doomed);
+
+      await expect(
+        deleteAsPreviewed(doomed, { kind: 'existing', id: target }),
+      ).rejects.toBeInstanceOf(CategoryMoveTargetHiddenError);
+      const [before] = await productState([pMoved]);
+      expect(before.categoryId).toBe(doomed);
+
+      const result = await deleteAsPreviewed(doomed, {
+        kind: 'existing',
+        id: target,
+        allowHidden: true,
+      });
+      expect(result.targetId).toBe(target);
+      expect(await publicCount([pMoved])).toBe(0);
     });
 
     // A new target is created active, but under a hidden parent it is born into a

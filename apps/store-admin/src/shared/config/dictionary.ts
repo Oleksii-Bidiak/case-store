@@ -1767,7 +1767,7 @@ export const dict = {
       newParentHiddenNote: (name: string) =>
         `«${name}» прихована — нова категорія не зʼявиться в меню сайту, а перенесені товари не буде видно на сайті, доки «${name}» не покажуть.`,
       errorTargetHidden: (name: string) =>
-        `Категорію «${name}» щойно приховали — товари, перенесені туди, зникнуть із сайту. Перевірте попередження й підтвердьте ще раз. Нічого не змінилося.`,
+        `Категорію «${name}» або категорію над нею щойно приховали — товари, перенесені туди, зникнуть із сайту. Перевірте попередження й підтвердьте ще раз. Нічого не змінилося.`,
       // ── каруселі на ім'я (TASK-1776) ──
       // ДН-2.4: «1 карусель головної «Навушники тижня» перемкнеться на «X»».
       // `names` is what the row spells out (the first few); `count` is all of
@@ -1808,6 +1808,29 @@ export const dict = {
       // The closed picker shows only the path; the badge keeps «прихована»
       // next to the choice itself, not only in the warning further down.
       targetSelectedHidden: "прихована",
+      // ── ціль у прихованій гілці (TASK-2624) ──
+      // The target is shown itself, but an ancestor is hidden — the storefront
+      // hides the whole branch (`ancestorsActive`), so the products leave the
+      // site all the same; the texts name the category that has to be shown.
+      targetOptionUnderHidden: (count: number) =>
+        `у прихованій · ${count} тов.`,
+      targetSelectedUnderHidden: "у прихованій",
+      hiddenAncestorWarning: (
+        target: string,
+        ancestor: string,
+        count: number,
+        carousels = 0,
+      ) => {
+        const lead =
+          count > 0
+            ? `«${target}» лежить у прихованій «${ancestor}»: після переїзду ${countLabel(count, ["товар", "товари", "товарів"])} ${pluralUk(count, ["зникне", "зникнуть", "зникнуть"])} із сайту`
+            : `«${target}» лежить у прихованій «${ancestor}»: те, що переїде туди, не показуватиметься на сайті`;
+        const tail =
+          carousels > 0
+            ? `, а ${countLabel(carousels, ["карусель", "каруселі", "каруселей"])} головної ${pluralUk(carousels, ["нічого не показуватиме", "нічого не показуватимуть", "нічого не показуватимуть"])}`
+            : "";
+        return `${lead}${tail}, доки ви не покажете «${ancestor}».`;
+      },
     },
     // ── лише перегляд: право видаляти без права «Категорії» (TASK-1781) ──
     // `categories:delete` reads the tree and the card (the API half of

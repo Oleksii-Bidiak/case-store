@@ -355,7 +355,8 @@ export class AdminCategoryController {
       'the carousels pointing into it (TASK-2612) — ' +
       'changed since the dialog read it: expectedBranchVersion no longer matches; reload ' +
       'and retry, nothing changed) or CATEGORY_MOVE_TARGET_HIDDEN ' +
-      '(the moveToId target is hidden and allowHiddenTarget was not true — nothing changed)',
+      '(the moveToId target is hidden itself or under a hidden ancestor and ' +
+      'allowHiddenTarget was not true — nothing changed)',
   })
   async delete(
     @Param('id') id: string,

@@ -432,16 +432,17 @@ function CategoryDeleteForm({
     return treeComboboxItems(nested).filter((i) => !doomed.has(i.value));
   }, [doomed, items]);
   /**
-   * Is this category itself hidden (TASK-1837)? Its OWN flag only: a product
-   * is on the site while its own category is shown, whatever the ancestors
-   * say — exactly the rule the API checks for a move target.
+   * Is this category itself hidden (TASK-1837)? Its OWN flag (or the API's
+   * 409 for it). A hidden ANCESTOR hides it from the site too (TASK-2624) —
+   * that half is `nearestHidden`, told apart so the texts can name it.
    */
   const isHidden = (id: string) =>
     byId.get(id)?.isActive === false ||
     (refusedHidden?.id === id && refusedHidden.items === items);
   // ДН-2.3: each target says how many products it already holds, so the
   // operator sees where the moved ones will land among. A hidden one stays
-  // selectable but says so (TASK-1837) — the tree's «Приховано» in short.
+  // selectable but says so (TASK-1837) — the tree's «Приховано» in short —
+  // and so does a shown one under a hidden ancestor (TASK-2624).
   const targetItems = useMemo(
     () =>
       pickerItems.map((i) => {
@@ -452,7 +453,9 @@ function CategoryDeleteForm({
           meta:
             node?.isActive === false
               ? d.targetOptionHidden(count)
-              : d.targetOptionCount(count),
+              : nearestHidden(byId, i.value) !== null
+                ? d.targetOptionUnderHidden(count)
+                : d.targetOptionCount(count),
         };
       }),
     [byId, pickerItems],
@@ -492,17 +495,24 @@ function CategoryDeleteForm({
   // TASK-1837: the picked existing target is hidden — the moved products leave
   // the site. The warning below says so, and ONLY then does the request carry
   // `allowHiddenTarget` (computed in the same render the operator confirms).
+  const targetNode =
+    mode === "existing" && targetId ? byId.get(targetId) : undefined;
   const hiddenTargetName =
-    mode === "existing" && targetId && byId.has(targetId) && isHidden(targetId)
-      ? byId.get(targetId)!.label
+    targetNode && isHidden(targetNode.id) ? targetNode.label : null;
+  // TASK-2624: shown itself, but under a hidden ancestor — the storefront
+  // hides it all the same (`isCategoryOnSale`), and so does the API's check.
+  const hiddenAncestorName =
+    targetNode && hiddenTargetName === null
+      ? nearestHidden(byId, targetNode.id)
       : null;
+  const targetOffSite =
+    hiddenTargetName !== null || hiddenAncestorName !== null;
   // A new category under a hidden parent (or ancestor) is created shown, but
   // the storefront hides everything under a hidden ancestor (TASK-2552): the
   // menu will not lead to it and the moved products are off the site.
   const hiddenParentName =
     mode === "new" && parentId ? nearestHidden(byId, parentId) : null;
-  const productsOffSite =
-    hiddenTargetName !== null || hiddenParentName !== null;
+  const productsOffSite = targetOffSite || hiddenParentName !== null;
 
   /* ── submit ─────────────────────────────────────────────────────────── */
 
@@ -514,13 +524,13 @@ function CategoryDeleteForm({
       // `impact` is the read this render shows (TASK-2551): its numbers and
       // its fingerprint go together, so a re-read after a 409 sends the new one.
       expectedBranchVersion: impact.branchVersion,
-      // `hiddenTargetName` is what this render shows for THIS target — the
+      // `targetOffSite` is what this render shows for THIS target — the
       // consent is given only for a warning the operator has seen.
       allowHiddenTarget:
         !isEmpty &&
         values.mode === "existing" &&
         values.targetId === targetId &&
-        hiddenTargetName !== null,
+        targetOffSite,
     });
     const requestMode = isEmpty ? "none" : values.mode;
     const newSlug = slugify(values.name.trim());
@@ -803,10 +813,12 @@ function CategoryDeleteForm({
                 {errors.targetId?.message}
               </FieldError>
               <p id={targetHintId} className="text-xs text-muted-foreground">
-                {hiddenTargetName !== null ? (
+                {targetOffSite ? (
                   <>
                     <Badge variant="secondary" className="mr-1.5">
-                      {d.targetSelectedHidden}
+                      {hiddenTargetName !== null
+                        ? d.targetSelectedHidden
+                        : d.targetSelectedUnderHidden}
                     </Badge>{" "}
                   </>
                 ) : null}
@@ -950,8 +962,9 @@ function CategoryDeleteForm({
               ) : null}
               {impact.carouselCount > 0 ? (
                 <ConsequenceRow
-                  // TASK-1841: a hidden target leaves the carousel empty.
-                  tone={hiddenTargetName !== null ? "warning" : "neutral"}
+                  // TASK-1841: a hidden target (or one under a hidden
+                  // ancestor, TASK-2624) leaves the carousel empty.
+                  tone={targetOffSite ? "warning" : "neutral"}
                   icon={<GalleryHorizontalEndIcon />}
                   count={d.carouselsCount(impact.carouselCount)}
                   text={d.carouselsText(
@@ -962,7 +975,7 @@ function CategoryDeleteForm({
                     target,
                   )}
                   sub={
-                    hiddenTargetName !== null
+                    targetOffSite
                       ? d.carouselsSubHidden(impact.carouselCount)
                       : d.carouselsSub(impact.carouselCount)
                   }
@@ -985,6 +998,17 @@ function CategoryDeleteForm({
         <Callout variant="warning">
           {d.hiddenTargetWarning(
             hiddenTargetName,
+            impact.productCount,
+            impact.carouselCount,
+          )}
+        </Callout>
+      ) : null}
+
+      {!isEmpty && hiddenAncestorName !== null && targetNode ? (
+        <Callout variant="warning">
+          {d.hiddenAncestorWarning(
+            targetNode.label,
+            hiddenAncestorName,
             impact.productCount,
             impact.carouselCount,
           )}
