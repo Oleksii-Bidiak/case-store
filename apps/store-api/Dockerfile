@@ -9,14 +9,18 @@
 #
 # Alpine + Prisma + sharp note: Alpine ships without OpenSSL, but Prisma's musl
 # query engine needs it at both generate- and run-time, and `sharp` resolves its
-# musl prebuilt binary during `npm ci`. Using the SAME node:20-alpine base for
-# every stage (matching CI's node-version: 20) is what lets the build-time
+# musl prebuilt binary during `npm ci`. Using the SAME node:22-alpine base for
+# every stage (matching CI's node-version: 22) is what lets the build-time
 # `prisma generate` emit the exact engine the runtime container actually uses;
 # `libc6-compat` covers glibc-linked native deps.
+#
+# Node 22, not 20 (TASK-2578): Node 20 reached end of life in April 2026 and gets
+# no security patches. Alpine (not the storefront's node:22-slim) is kept on
+# purpose — the musl builds of sharp, Prisma and argon2 are what this image ships.
 # ============================================================================
 
 # ─── deps: install the full workspace dependency tree once ──────────────────
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 RUN apk add --no-cache openssl libc6-compat
 # Skip Husky's git-hook install during `npm ci` — there is no .git in the image.
 ENV HUSKY=0
@@ -36,7 +40,7 @@ COPY packages/typescript-config/package.json packages/typescript-config/
 RUN npm ci
 
 # ─── build: prisma generate + nest build, then drop devDependencies ─────────
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 RUN apk add --no-cache openssl libc6-compat
 ENV HUSKY=0
 WORKDIR /app
@@ -63,7 +67,7 @@ RUN npm run build -w apps/store-api
 RUN npm prune --omit=dev && mkdir -p /app/apps/store-api/node_modules
 
 # ─── runner: minimal non-root runtime ───────────────────────────────────────
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 RUN apk add --no-cache openssl libc6-compat
 ENV NODE_ENV=production
 ENV PORT=3001
