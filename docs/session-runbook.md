@@ -1005,6 +1005,64 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 Створи worktree від develop: git worktree add .claude/worktrees/fix-2698-storefront-promises -b worktree-fix-2698-storefront-promises develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Спершу спитай мене про TASK-2698: прибрати обіцянку промокоду за підписку чи видавати код. Прочитай у BACKLOG.md рядки TASK-2698, 2699, 2434, 2538; docs/conventions/forms.md. Код: apps/store-client/src/shared/config/dictionary.ts (~416, ~465, ~952, ~2916), NewsletterService.subscribe, apps/store-admin/src/shared/lib/unsaved-changes/unsaved-changes.tsx. План: (1) TASK-2699 — блок довіри не обіцяє оплату частинами, поки її немає (LiqPay після запуску): показ за NEXT_PUBLIC_PAYMENT_METHODS або інший текст; (2) TASK-2698 — за моєю відповіддю; (3) TASK-2434 — пройди всі форми з липкою панеллю «Незбережені зміни» і перелічи, які не підключають useUnsavedChangesGuard (напр. category-form.tsx); підключи бракуючі або закрий рядок, якщо всі на місці. Покажи план, чекай схвалення.
 ```
 
+### MY — мержі хвилі Y (кожна — після своєї S-сесії)
+
+Кожен промпт виконує блок MX для своєї гілки.
+
+**MY1**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/fix-2492-sales-outbox (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-fix-2492-sales-outbox і задач TASK-2492, 2514, 2580: /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
+**MY2**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/fix-2442-checkout-money (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-fix-2442-checkout-money і задач TASK-2442, 2375, 2054: /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
+**MY3**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/fix-2624-catalog-visibility (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-fix-2624-catalog-visibility і задач TASK-2624, 2625, 2690, 2696, 2704: /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
+**MY4a**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/feature-2050-parcel-refused (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-feature-2050-parcel-refused і задач TASK-2050: /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
+**MY4b**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/feature-2049-replacement (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-feature-2049-replacement і задач TASK-2049 (лише змерджені частини; рядки-продовження лишаються ⬜): /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
+**MY5**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/feature-2051-order-number (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-feature-2051-order-number і задач TASK-2051: /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
+**MY6**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/feature-2477-uploads-only (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-feature-2477-uploads-only і задач TASK-2477, 2470: /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
+**MY7**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/chore-2578-node22 (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-chore-2578-node22 і задач TASK-2578, 2635: /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
+**MY8**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/fix-2698-storefront-promises (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-fix-2698-storefront-promises і задач TASK-2698, 2699, 2434: /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
 ## Прохід доступності (після D з SO1/SO1b; разом із перепровіркою)
 
 Чеки, де очікування — що чує скрінрідер, скриптом не пройти: потрібен власник із NVDA (~20–30 хв). На 2026-12-01
