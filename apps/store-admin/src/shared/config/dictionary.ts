@@ -1831,6 +1831,16 @@ export const dict = {
             : "";
         return `${lead}${tail}, доки ви не покажете «${ancestor}».`;
       },
+      // ── тост: товари поза сайтом через приховану категорію вище (TASK-2625) ──
+      // Appended to `toastMoved` after a move into a target under a hidden
+      // ancestor, or into a new category under a hidden parent / ancestor.
+      toastHiddenAncestorTail: (ancestor: string, carousels: number) =>
+        carousels > 0
+          ? `«${ancestor}» прихована, тож на сайті їх не видно, а ${countLabel(carousels, ["карусель", "каруселі", "каруселей"])} головної ${pluralUk(carousels, ["порожня", "порожні", "порожні"])}, доки ви не покажете її.`
+          : `«${ancestor}» прихована, тож на сайті їх не видно, доки ви не покажете її.`,
+      // No live product moved, but carousels now point into the hidden branch.
+      toastHiddenAncestorCarousels: (ancestor: string, carousels: number) =>
+        `«${ancestor}» прихована, тож ${countLabel(carousels, ["карусель", "каруселі", "каруселей"])} головної ${pluralUk(carousels, ["порожня", "порожні", "порожні"])}, доки ви не покажете її.`,
     },
     // ── лише перегляд: право видаляти без права «Категорії» (TASK-1781) ──
     // `categories:delete` reads the tree and the card (the API half of

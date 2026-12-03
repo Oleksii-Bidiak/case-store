@@ -538,6 +538,22 @@ function CategoryDeleteForm({
       values.mode === "existing"
         ? (byId.get(values.targetId)?.label ?? "")
         : values.name.trim();
+    // TASK-1841 / TASK-2625: the toast repeats the warning this render showed —
+    // naming the target itself, or the hidden category above it that has to
+    // be shown (the consent above; the new category's parent chain).
+    const hiddenBy: HiddenBy | null =
+      body.allowHiddenTarget === true
+        ? hiddenTargetName !== null
+          ? { name: hiddenTargetName, self: true }
+          : hiddenAncestorName !== null
+            ? { name: hiddenAncestorName, self: false }
+            : null
+        : !isEmpty &&
+            values.mode === "new" &&
+            values.parentId === parentId &&
+            hiddenParentName !== null
+          ? { name: hiddenParentName, self: false }
+          : null;
 
     remove.mutate(
       { id: categoryId, data: body },
@@ -585,9 +601,7 @@ function CategoryDeleteForm({
             target: movedTo,
             result,
             targetId: resultTargetId,
-            // TASK-1841: the consent sent is exactly the warning the operator
-            // saw — the toast repeats it once the move is done.
-            hidden: body.allowHiddenTarget === true,
+            hiddenBy,
           });
 
           onClose();
@@ -649,14 +663,17 @@ function CategoryDeleteForm({
     target,
     result,
     targetId: resultTargetId,
-    hidden,
+    hiddenBy,
   }: {
     name: string;
     target: string;
     result: CategoryDeletionResultEntity;
     targetId: string | null;
-    /** Moved into a HIDDEN target (TASK-1837/1841): off the site till shown. */
-    hidden: boolean;
+    /**
+     * Moved off the site till a category is shown (TASK-1837/1841/2625): the
+     * target itself, or the hidden category above it.
+     */
+    hiddenBy: HiddenBy | null;
   }) => {
     const live = result.movedLiveProducts;
     const deleted = Math.max(0, result.movedProducts - live);
@@ -664,7 +681,13 @@ function CategoryDeleteForm({
     if (live > 0) {
       const message = [
         d.toastMoved(deletedName, live, target),
-        ...(hidden ? [d.toastHiddenTail(target, carousels)] : []),
+        ...(hiddenBy
+          ? [
+              hiddenBy.self
+                ? d.toastHiddenTail(target, carousels)
+                : d.toastHiddenAncestorTail(hiddenBy.name, carousels),
+            ]
+          : []),
         ...(deleted > 0 ? [d.toastAlsoDeleted(deleted)] : []),
       ].join(" ");
       toast.success(message, {
@@ -686,8 +709,12 @@ function CategoryDeleteForm({
     }
     // Nothing visible moved, but carousels may now point at a hidden target.
     const carouselTail =
-      hidden && carousels > 0
-        ? ` ${d.toastHiddenCarousels(target, carousels)}`
+      hiddenBy && carousels > 0
+        ? ` ${
+            hiddenBy.self
+              ? d.toastHiddenCarousels(target, carousels)
+              : d.toastHiddenAncestorCarousels(hiddenBy.name, carousels)
+          }`
         : "";
     if (deleted > 0) {
       toast.success(
@@ -1033,6 +1060,13 @@ function CategoryDeleteForm({
       <FormAlert title={d.errorTitle}>{serverError}</FormAlert>
     </form>
   );
+}
+
+/** The hidden category the moved products wait on (TASK-2625). */
+interface HiddenBy {
+  name: string;
+  /** `true` — the target itself; `false` — a hidden category above it. */
+  self: boolean;
 }
 
 /** One line of «Що станеться»: a bold count, what happens, and why. */

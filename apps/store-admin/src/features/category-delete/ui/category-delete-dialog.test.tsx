@@ -1568,6 +1568,112 @@ describe("CategoryDeleteDialog — a hidden target (TASK-1837)", () => {
       { moveToId: AUDIO, expectedBranchVersion: BRANCH_VERSION },
     ]);
   });
+
+  // TASK-2625: the toast after the move says what the dialog warned about —
+  // and names the category that has to be shown, not the target.
+  it("the toast after «Створити нову» under a hidden parent names the parent", async () => {
+    const user = userEvent.setup();
+    stub();
+    serveTree(() => treeHiding([ACC]));
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(screen.getByRole("radio", { name: d.modeNew }));
+    await user.type(
+      screen.getByRole("textbox", { name: /Назва нової/ }),
+      "Аудіо",
+    );
+    await user.click(screen.getByRole("combobox", { name: d.newParent }));
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: /^Аксесуари\s*прихована$/,
+      }),
+    );
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+
+    expect(successToast.mock.calls[0][0]).toBe(
+      "Категорію «Навушники» видалено. 15 товарів тепер у «Аудіо». «Аксесуари» прихована, тож на сайті їх не видно, а 1 карусель головної порожня, доки ви не покажете її.",
+    );
+  });
+
+  it("the toast after a move into a target under a hidden ancestor names the ancestor", async () => {
+    const user = userEvent.setup();
+    stub({
+      impacts: {
+        [HEAD]: { ...HEAD_IMPACT, carouselCount: 0, carousels: [] },
+      },
+    });
+    serveTree(() => treeHiding([ACC]));
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(targetBox());
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: /^Аудіоаксесуари\s*у прихованій · \d+ тов\.$/,
+      }),
+    );
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+
+    expect(successToast.mock.calls[0][0]).toBe(
+      "Категорію «Навушники» видалено. 15 товарів тепер у «Аудіоаксесуари». «Аксесуари» прихована, тож на сайті їх не видно, доки ви не покажете її.",
+    );
+  });
+
+  it("only carousels moved into a target under a hidden ancestor: the toast names the ancestor", async () => {
+    const user = userEvent.setup();
+    stub({
+      impacts: {
+        [HEAD]: { ...HEAD_IMPACT, productCount: 0 },
+      },
+    });
+    serveTree(() => treeHiding([ACC]));
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(targetBox());
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: /^Аудіоаксесуари\s*у прихованій · \d+ тов\.$/,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: d.confirm }));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+
+    expect(successToast).toHaveBeenCalledWith(
+      `${d.toastDone("Навушники")} ${d.toastHiddenAncestorCarousels("Аксесуари", 1)}`,
+    );
+    expect(d.toastHiddenAncestorCarousels("Аксесуари", 1)).toBe(
+      "«Аксесуари» прихована, тож 1 карусель головної порожня, доки ви не покажете її.",
+    );
+  });
+
+  it("«Створити нову» under a shown parent keeps the plain toast", async () => {
+    const user = userEvent.setup();
+    stub();
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(screen.getByRole("radio", { name: d.modeNew }));
+    await user.type(
+      screen.getByRole("textbox", { name: /Назва нової/ }),
+      "Аудіо",
+    );
+    await user.click(screen.getByRole("combobox", { name: d.newParent }));
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: "Аксесуари",
+      }),
+    );
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+
+    expect(successToast.mock.calls[0][0]).toBe(
+      d.toastMoved("Навушники", 15, "Аудіо"),
+    );
+  });
 });
 
 describe("CategoryDeleteDialog — the branch the operator saw (TASK-2551)", () => {
