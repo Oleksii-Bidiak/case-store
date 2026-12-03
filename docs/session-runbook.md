@@ -903,6 +903,101 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 Після схвалення: виправ погоджене в worktree і закоміть; зроби git merge develop у гілку і виріши конфлікти (у dictionary.ts і BACKLOG.md зберігай рядки обох сторін, next ID бери більший; у docs/qa-recheck.md — позначки обох сторін); прожени npm run typecheck && npm run lint, потім тести кожної апки окремо — npm run test -w apps/store-api -- --runInBand, npm run test -w apps/store-client -- --runInBand, npm run test -w apps/store-admin -- --runInBand і npm run test:e2e:pw. Потім вийди з worktree (ExitWorktree keep) і вже в корені: git merge --no-ff worktree-fix-2706-launch-blockers у develop, повтори на develop тести трьох апок окремо, після зелених тестів git worktree remove .claude/worktrees/fix-2706-launch-blockers і git branch -d worktree-fix-2706-launch-blockers. Рядки TASK-2706, 2709, 2614 і 2391 — 🔄 «код у develop, чекає тестера»; [🔁] на AD-UX-29, AD-UX-34, AD-PROD-86, SF-PDP-45, SF-HOME-71 (і на нових чеках хвилі з Додатку А). Звіт: що змержено, які чеки тепер [🔁]. На демо не заливай.
 ```
 
+## Хвиля Y — останні блокери запуску (триаж 2026-12-03)
+
+Після Z 2026-12-03 у BACKLOG лишались ~30 відкритих `[🔴 запуск]` поза хвилями. Кожну звірено з кодом develop. Рішення власника:
+
+- LiqPay вмикається після запуску (банк перевіряє вже живий сайт), тож TASK-2081…2083 → після запуску;
+- групи й кольори (TASK-2430, 2431) і UX адмінки (TASK-2441, 2631) → після запуску.
+
+Застарілі рядки:
+
+- TASK-1987 — код є, лишилась ручна SF-ACC-23 на staging;
+- TASK-2434 — механізм зробила TASK-2538, лишилась звірка;
+- TASK-2470 — валідатор є, лишився запит до даних; закривається разом із TASK-2477.
+
+Без коду лишаються SC1, SC2, staging, S15, SB1, AD-ORD етап 5, прохід доступності, TASK-322 і TASK-272. Власник веде staging і прод паралельно з хвилею.
+
+**Порядок.** SY1 → SY2 → SY3 → SY4a → SY4b → SY5a → SY5b → SY6 → SY7 → SY8, приблизно 13 сесій із мержами.
+
+Дві сесії можна вести паралельно в різних worktree, якщо вони в різних зонах: API-грошей (SY1, SY2, SY4, SY5a) або адмінки-каталогу (SY3, SY6), або інфраструктури (SY7). Мерж — по одному.
+
+Після кількох мержів іде D, а за ним прохід `[🔁]`.
+
+**Формат кожної S-сесії — як SX:**
+
+- worktree від develop і plan mode;
+- план → схвалення → агенти build, tdd-agent або designer, тест першим для грошей, замовлень і складу;
+- коміт після кожної задачі;
+- сусідні знахідки — рядком у BACKLOG з наступного вільного ID (грепни develop і невлиті гілки `worktree-*`);
+- нові ключі — у кінець блоків `dictionary.ts`;
+- `jest --runInBand`;
+- наприкінці `npm run typecheck`, `npm run lint` і тести кожної зачепленої апки окремо;
+- чеки в Додатку А для кожної задачі, нові — з id, вільними в `docs/qa-manual-full.md`;
+- з worktree не виходь.
+
+**M-сесія — блок MX** з тими самими задачами й worktree: `/review`, мерж develop у гілку, тести, `merge --no-ff`, прибрати worktree, рядки — 🔄 «код у develop, чекає тестера», `[🔁]` на чеках задач з Додатку А, на демо не заливати.
+
+### SY1 — звіти «Продажі» й дубль листів (TASK-2492, 2514, 2580)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2492-sales-outbox -b worktree-fix-2492-sales-outbox develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат сесії — як SX у docs/session-runbook.md (прочитай SX і вступ «Хвиля Y»). Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2492, 2514, 2580 і сусідні TASK-2395, 2046…2048, 2523; скіли tdd і nestjs-module. Код: apps/store-api/src/analytics/reports/sales.repository.ts (saleEvents ~165, refundEvents ~188), money-flow.repository.ts (~189, як там виключено OFFSET_KINDS), apps/store-api/src/notification/ (notification-outbox.repository.ts claimDue ~74, воркер ~40). План: (1) TASK-2492 — «Продажі» рахують фактично отримане, а не orders.total, для частково або повністю повернутої передоплати; звір із «Рухом коштів» на тих самих даних; (2) TASK-2514 — refundEvents виключає OFFSET_KINDS, як «Рух коштів»; (3) TASK-2580 — тіки outbox не перекриваються: claim зі зміною статусу (атомарно) або прапорець «тік іде»; тест на два одночасні dispatchDue. Для кожної — падаючий тест першим (tdd-agent). Покажи план, чекай схвалення.
+```
+
+### SY2 — оформлення: відмови, зміна доставки, хто платить за НП (TASK-2442, 2375, 2054)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2442-checkout-money -b worktree-fix-2442-checkout-money develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Спершу спитай мене про TASK-2054: як магазин оформлює ТТН (платник доставки, накладений платіж — лише товари?), без відповіді (3) не плануй. Прочитай у BACKLOG.md рядки TASK-2442, 2375, 2054, 2053, 1973, 2357, 1985 і рішення B-13 про доставку в docs/plans/178-brainstorms.md (грепом TASK-2054); docs/payments-liqpay.md (суму підписує LiqPay — після запуску); скіли tdd, api-contract. Код: apps/store-api/src/order/order.service.ts (shippingCost ~795, resolveDeliveryEdit ~1678, ~1741), order.repository.ts (~602, ~781), apps/store-admin/.../create-order-error.ts, вітрина checkout.error400. План: (1) TASK-2442 — стабільні коди відмов оформлення й українські речення з назвою товару, як DELIVERY_*; адмінка без regex по тексту; (2) TASK-2375 — зміна доставки на оплаченому або частково оплаченому замовленні: підтвердження з назвою зміни балансу, правка ціни — під payments:correct; (3) TASK-2054 — кошторис НП не входить у total і накладений платіж; на вітрині, в листі й на картці — «≈ X ₴, оплата у відділенні». Тести першими для (2) і (3). Покажи план, чекай схвалення.
+```
+
+### SY3 — категорії й надійність каталогу (TASK-2624, 2625, 2690, 2696, 2704)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2624-catalog-visibility -b worktree-fix-2624-catalog-visibility develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2624, 2625, 2610, 2552, 2690, 2540, 2696, 2673, 2704; docs/conventions/forms.md; скіли tdd, fsd-component. Код: apps/store-admin/src/features/.../category-delete-dialog.tsx (isHidden, toastHiddenTail ~657), apps/store-api/src/category/ (deleteSubtreeWithMove, delete-schema.ts ~91), product-visibility.ts (ancestorsActive — джерело правди), use-admin-category-tree-query.ts (~24), apps/store-api/src/device/device.service.ts (setBrandActive ~174 проти updateBrand ~126), списання й повернення залишку в order.repository.ts / return.repository.ts (stock decrement/increment рухають @updatedAt), зразок raw SQL — redemption-counter.ts. План: (1) TASK-2624 — ціль переносу під прихованим предком: попередження й згода, сервер перевіряє ancestorsActive; (2) TASK-2625 — тост каже, що товари зникли з сайту через прихованого предка; (3) TASK-2690 — дерево перечитується з фокусом вкладки, коли перестановка не йде; (4) TASK-2696 — setBrandActive чистить хаби пристроїв; (5) TASK-2704 — продаж і повернення не дають хибного 409 відкритій формі товару (вибери raw SQL або окрему версію контенту, обґрунтуй). Покажи план, чекай схвалення.
+```
+
+### SY4a — відмова від посилки (TASK-2050)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2050-parcel-refused -b worktree-feature-2050-parcel-refused develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2050, 2046, 2575 («Посилку повернуто на склад»), B-12 тема 1.4 у docs/plans/178-brainstorms.md; docs/user-stories.md (E-07); скіли tdd, prisma-migration. Код: apps/store-api/src/order/order-state-machine.ts (~78 SHIPPED→CANCELLED), журнал грошей замовлення, дія «Посилку повернуто на склад» TASK-2575. План: дія «Відмова / не забрав» на відправленому замовленні (причина → «Скасовано · відмова», стан «посилка їде назад»), «Посилка повернулась» повертає склад рівно один раз, оплачене (переказ або передоплата) → «Винні покупцю X ₴» через журнал виплат; вартість доставки — примітка. Перевір, що вже зробила TASK-2575, і не дублюй. Тест першим. Покажи план, чекай схвалення.
+```
+
+### SY4b — заміна товару із заліком (TASK-2049; після MY4a)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2049-replacement -b worktree-feature-2049-replacement develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2049, 2046…2048, B-12 тема 1.6 у docs/plans/178-brainstorms.md; скіли tdd, prisma-migration. Код: apps/store-api/src/return/return.service.ts (~552 REPLACEMENT), створення копії замовлення TASK-2048 (order copy, OFFSET_TO_ORDER). Задача L: спершу розріж на частини по ≤ 1 сесії — (а) заміна тим самим товаром, залік = сплачене, до сплати 0; (б) дорожчий — доплата різниці; (в) дешевший — надлишок «Винні покупцю» на заявці; (г) брак / товарний вигляд → чи йде одиниця на склад. Спитай мене одне питання про (г), якщо в 178 рішення немає. У цій сесії — (а) і (б), решта — рядками-продовженнями в BACKLOG. Тест першим. Покажи план, чекай схвалення.
+```
+
+### SY5a — людський номер замовлення: схема й API (TASK-2051)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2051-order-number -b worktree-feature-2051-order-number develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2051, 1038, 1976; скіли prisma-migration, api-contract, tdd. Код: prisma/schema.prisma (Order ~875), пошук замовлень в адмінці й /orders/status, грепом id.slice(0, 8) в усіх апках. План цієї сесії: поле номера з послідовністю Postgres від 10001, бекфіл наявних за датою створення в міграції (перевір на копії бази стенда: дамп /root/predeploy — я виконую, ти даєш команди по одній), номер у відповідях API і в OpenAPI, пошук за номером і за старими 8 символами UUID. Показ у вітрині, адмінці, листах і Telegram — сесія SY5b у тому ж worktree. Покажи план, чекай схвалення.
+```
+
+### SY5b — людський номер замовлення: показ скрізь (TASK-2051; той самий worktree)
+
+```
+Увійди у вже створений worktree .claude/worktrees/feature-2051-order-number (EnterWorktree з path). Формат — як SX. Увійди в plan mode. Прочитай рядок TASK-2051 і git log develop..HEAD. План: один хелпер формату номера замість копій id.slice(0, 8) у вітрині й адмінці; номер у листах (apps/store-api/src/mail/templates), Telegram, у кабінеті й гостьовій сторінці, на картці й у списку адмінки; опис платежу LiqPay — номером (на майбутнє). UUID лишається в адресах сторінок. Онови чеки, що цитують «#XXXXXXXX», у docs/qa-recheck.md лише в Додатку А нових чеків, старі не переписуй. Покажи план, чекай схвалення. Після — MX для цього worktree.
+```
+
+### SY6 — картинки лише з сервера (TASK-2477, закриває 2470)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2477-uploads-only -b worktree-feature-2477-uploads-only develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2477, 2444, 2469, 2470, 2473; docs/deploy/06-day-to-day.md §4.1; скіли prisma-migration, fsd-component. Код: ContentImageField в apps/store-admin (поле «Або посилання на зображення», dictionary.ts ~2907, ~3201, ~3430), DTO з @IsUrl (brand ~66, category ~86, blog ~91, banner, page, SEO/OG). План: (1) прибрати поле посилання з ContentImageField; (2) DTO приймають лише адреси PUBLIC_BASE_URL/uploads/; (3) дані: дай мені SQL по одному на стенд — скільки зовнішніх посилань у кожній колонці; потім міграція даних (перенести на сервер або очистити — спитай мене за результатом запиту). Покажи план, чекай схвалення.
+```
+
+### SY7 — Node 22 і стабільний повний прогін тестів (TASK-2578, 2635)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/chore-2578-node22 -b worktree-chore-2578-node22 develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Прочитай у BACKLOG.md рядки TASK-2578, 2635, 2522, 491 (CI заблоковано — перевірка лише локальна). Код: apps/store-api/Dockerfile (node:20-alpine ~19, ~39, ~66), .github/workflows/ci.yml (джоби з node-version 20). План: (1) образ store-api і шість джобів CI на Node 22, коментар у Dockerfile; зібрати три образи локально (docker build), перевірити sharp, Prisma й argon2 у новому образі, прогнати int/e2e; (2) TASK-2635 — повний npm run test --runInBand з кореня: знайти сюїти з таймаутами (--logHeapUsage, час сюїт), виправити причину, а не лише підняти timeout. Покажи план, чекай схвалення.
+```
+
+### SY8 — обіцянки вітрини й звірка запобіжника форм (TASK-2698, 2699, 2434)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2698-storefront-promises -b worktree-fix-2698-storefront-promises develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Спершу спитай мене про TASK-2698: прибрати обіцянку промокоду за підписку чи видавати код. Прочитай у BACKLOG.md рядки TASK-2698, 2699, 2434, 2538; docs/conventions/forms.md. Код: apps/store-client/src/shared/config/dictionary.ts (~416, ~465, ~952, ~2916), NewsletterService.subscribe, apps/store-admin/src/shared/lib/unsaved-changes/unsaved-changes.tsx. План: (1) TASK-2699 — блок довіри не обіцяє оплату частинами, поки її немає (LiqPay після запуску): показ за NEXT_PUBLIC_PAYMENT_METHODS або інший текст; (2) TASK-2698 — за моєю відповіддю; (3) TASK-2434 — пройди всі форми з липкою панеллю «Незбережені зміни» і перелічи, які не підключають useUnsavedChangesGuard (напр. category-form.tsx); підключи бракуючі або закрий рядок, якщо всі на місці. Покажи план, чекай схвалення.
+```
+
 ## Прохід доступності (після D з SO1/SO1b; разом із перепровіркою)
 
 Чеки, де очікування — що чує скрінрідер, скриптом не пройти: потрібен власник із NVDA (~20–30 хв). На 2026-12-01
