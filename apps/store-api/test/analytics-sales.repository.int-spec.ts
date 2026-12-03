@@ -9,6 +9,7 @@ import {
   OrderStatus,
   PaymentStatus,
 } from '@prisma/client';
+import { MoneyFlowRepository } from '../src/analytics/reports/money-flow.repository';
 import { SalesRepository } from '../src/analytics/reports/sales.repository';
 import { ReportRange, resolveReportPeriod } from '../src/analytics/reports/report-period';
 import { PrismaService } from '../src/prisma';
@@ -20,8 +21,9 @@ import { PrismaService } from '../src/prisma';
  * in August" with, so it is pinned here on real rows rather than on a mocked
  * repository:
  *
- * - **Sales** of a range = Σ `orders.total` of orders CREATED in it whose payment
- *   is PAID / PARTIALLY_REFUNDED / REFUNDED. A later refund never changes it; a
+ * - **Sales** of a range = Σ of orders CREATED in it whose payment is PAID /
+ *   PARTIALLY_REFUNDED / REFUNDED, each at the money it actually received —
+ *   `LEAST(total, Σ live IN)` (TASK-2492). A later refund never changes it; a
  *   PARTIALLY_PAID order is not a sale until it is paid (R2 assumption 3).
  * - **Refunds** of a range = the ledger's OUT entries (`order_money_entries`)
  *   dated by `occurred_at` in it, each reversal subtracted on its own day,
@@ -51,6 +53,7 @@ describe('SalesRepository (integration)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let repo: SalesRepository;
+  let moneyFlow: MoneyFlowRepository;
 
   const createdOrderIds: string[] = [];
 
@@ -102,6 +105,34 @@ describe('SalesRepository (integration)', () => {
     return entry.id;
   }
 
+  /** One IN entry of the ledger, in kopecks; returns its id. */
+  async function addIn(
+    orderId: string,
+    opts: {
+      amountKop: number;
+      at: string;
+      kind?: MoneyEntryKind;
+      reversalOfId?: string;
+      voidedAt?: string;
+      providerState?: MoneyProviderState;
+    },
+  ): Promise<string> {
+    const entry = await prisma.orderMoneyEntry.create({
+      data: {
+        orderId,
+        direction: MoneyDirection.IN,
+        kind: opts.kind ?? MoneyEntryKind.PAID_AT_POINT,
+        amountKop: opts.amountKop,
+        occurredAt: new Date(opts.at),
+        reversalOfId: opts.reversalOfId ?? null,
+        voidedAt: opts.voidedAt ? new Date(opts.voidedAt) : null,
+        providerState: opts.providerState ?? null,
+        ...(opts.reversalOfId ? { reason: 'помилка' } : {}),
+      },
+    });
+    return entry.id;
+  }
+
   function dayOf<T extends { date: string }>(series: T[], date: string): T {
     const point = series.find((p) => p.date === date);
     if (!point) throw new Error(`no point for ${date} in the series`);
@@ -116,7 +147,7 @@ describe('SalesRepository (integration)', () => {
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true })],
-      providers: [PrismaService, SalesRepository],
+      providers: [PrismaService, SalesRepository, MoneyFlowRepository],
     }).compile();
 
     app = moduleRef.createNestApplication();
@@ -124,6 +155,7 @@ describe('SalesRepository (integration)', () => {
 
     prisma = moduleRef.get(PrismaService);
     repo = moduleRef.get(SalesRepository);
+    moneyFlow = moduleRef.get(MoneyFlowRepository);
 
     // The report aggregates the whole table, so 2025 must be ours alone.
     const year = { gte: new Date('2024-12-31T00:00:00Z'), lt: new Date('2026-01-02T00:00:00Z') };
@@ -161,6 +193,7 @@ describe('SalesRepository (integration)', () => {
         total: '1000.10',
         paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
       });
+      await addIn(orderId, { amountKop: 100_010, at: '2025-08-10T10:00:00Z' });
       await addOut(orderId, { amountKop: 30_005, at: '2025-09-05T10:00:00Z' });
     });
 
@@ -198,6 +231,7 @@ describe('SalesRepository (integration)', () => {
         total: '800.00',
         paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
       });
+      await addIn(orderId, { amountKop: 80_000, at: '2025-08-12T09:00:00Z' });
       await addOut(orderId, { amountKop: 25_000, at: '2025-08-20T08:00:00Z' });
 
       expect(await repo.getTotals(AUG)).toEqual({ sales: 800, refunds: 250, orders: 1 });
@@ -266,6 +300,7 @@ describe('SalesRepository (integration)', () => {
         paymentStatus: PaymentStatus.REFUNDED,
         status: OrderStatus.CANCELLED,
       });
+      await addIn(orderId, { amountKop: 120_000, at: '2025-08-15T10:00:00Z' });
       await addOut(orderId, { amountKop: 120_000, at: '2025-09-03T12:00:00Z' });
 
       expect(await repo.getTotals(AUG)).toEqual({ sales: 1200, refunds: 0, orders: 1 });
@@ -278,6 +313,11 @@ describe('SalesRepository (integration)', () => {
         createdAt: '2025-08-05T09:00:00Z',
         total: '700.00',
         paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
+      });
+      await addIn(orderId, {
+        amountKop: 70_000,
+        at: '2025-08-05T10:00:00Z',
+        kind: MoneyEntryKind.LIQPAY_PAYMENT,
       });
       await addOut(orderId, {
         amountKop: 10_000,
@@ -357,15 +397,178 @@ describe('SalesRepository (integration)', () => {
     });
   });
 
+  // ── A sale is the money received, not the order total (TASK-2492) ───────
+
+  describe('a sale counts the money received, not orders.total (TASK-2492)', () => {
+    it('counts a refunded prepayment at what was paid: total 2000, IN 500, OUT 500 → sales 500, net 0', async () => {
+      const orderId = await createOrder({
+        createdAt: '2025-08-10T09:00:00Z',
+        total: '2000.00',
+        paymentStatus: PaymentStatus.REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      await addIn(orderId, { amountKop: 50_000, at: '2025-08-10T10:00:00Z' });
+      await addOut(orderId, { amountKop: 50_000, at: '2025-08-12T10:00:00Z' });
+
+      expect(await repo.getTotals(AUG)).toEqual({ sales: 500, refunds: 500, orders: 1 });
+      expect(dayOf(await repo.getDaily(AUG), '2025-08-10').sales).toBe(500);
+    });
+
+    it('counts a partly refunded prepayment at what was paid: total 2000, IN 500, OUT 200 → sales 500', async () => {
+      const orderId = await createOrder({
+        createdAt: '2025-08-10T09:00:00Z',
+        total: '2000.00',
+        paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      await addIn(orderId, { amountKop: 50_000, at: '2025-08-10T10:00:00Z' });
+      await addOut(orderId, { amountKop: 20_000, at: '2025-08-12T10:00:00Z' });
+
+      expect(await repo.getTotals(AUG)).toEqual({ sales: 500, refunds: 200, orders: 1 });
+    });
+
+    it('reconciles with «Рух коштів»: refunds = Σ OUT and sales − refunds = IN − OUT', async () => {
+      const refunded = await createOrder({
+        createdAt: '2025-08-10T09:00:00Z',
+        total: '2000.00',
+        paymentStatus: PaymentStatus.REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      await addIn(refunded, { amountKop: 50_000, at: '2025-08-10T10:00:00Z' });
+      await addOut(refunded, {
+        amountKop: 50_000,
+        at: '2025-08-12T10:00:00Z',
+        kind: MoneyEntryKind.TRANSFER_REFUND,
+      });
+      const partial = await createOrder({
+        createdAt: '2025-08-11T09:00:00Z',
+        total: '2000.00',
+        paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      await addIn(partial, { amountKop: 50_000, at: '2025-08-11T10:00:00Z' });
+      await addOut(partial, { amountKop: 20_000, at: '2025-08-13T10:00:00Z' });
+      const paid = await createOrder({
+        createdAt: '2025-08-14T09:00:00Z',
+        total: '300.00',
+        paymentStatus: PaymentStatus.PAID,
+      });
+      await addIn(paid, { amountKop: 30_000, at: '2025-08-14T10:00:00Z' });
+
+      const totals = await repo.getTotals(AUG);
+      const byKind = await moneyFlow.getByKind(AUG);
+      const netKop = (direction: MoneyDirection): number =>
+        byKind.filter((k) => k.direction === direction).reduce((sum, k) => sum + k.netKop, 0);
+      const inKop = netKop(MoneyDirection.IN);
+      const outKop = netKop(MoneyDirection.OUT);
+
+      expect(Math.round(totals.refunds * 100)).toBe(outKop);
+      expect(Math.round((totals.sales - totals.refunds) * 100)).toBe(inKop - outKop);
+    });
+
+    it('subtracts a reversed receipt: IN 800 by mistake, its сторно, IN 500, OUT 500 → sales 500', async () => {
+      const orderId = await createOrder({
+        createdAt: '2025-08-10T09:00:00Z',
+        total: '2000.00',
+        paymentStatus: PaymentStatus.REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      const mistake = await addIn(orderId, { amountKop: 80_000, at: '2025-08-10T10:00:00Z' });
+      await addIn(orderId, {
+        amountKop: 80_000,
+        at: '2025-08-10T10:05:00Z',
+        reversalOfId: mistake,
+      });
+      await addIn(orderId, { amountKop: 50_000, at: '2025-08-10T10:10:00Z' });
+      await addOut(orderId, { amountKop: 50_000, at: '2025-08-12T10:00:00Z' });
+
+      expect(await repo.getTotals(AUG)).toEqual({ sales: 500, refunds: 500, orders: 1 });
+    });
+
+    it('ignores a voided LiqPay request: a voided IN 2000, then IN 500 at the point → sales 500', async () => {
+      const orderId = await createOrder({
+        createdAt: '2025-08-10T09:00:00Z',
+        total: '2000.00',
+        paymentStatus: PaymentStatus.REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      await addIn(orderId, {
+        amountKop: 200_000,
+        at: '2025-08-10T09:30:00Z',
+        kind: MoneyEntryKind.LIQPAY_PAYMENT,
+        providerState: MoneyProviderState.REQUESTED,
+        voidedAt: '2025-08-10T09:45:00Z',
+      });
+      await addIn(orderId, { amountKop: 50_000, at: '2025-08-10T10:00:00Z' });
+      await addOut(orderId, { amountKop: 50_000, at: '2025-08-12T10:00:00Z' });
+
+      expect(await repo.getTotals(AUG)).toEqual({ sales: 500, refunds: 500, orders: 1 });
+    });
+
+    it('caps an overpayment at the order total: total 300, IN 350 → sales 300', async () => {
+      const orderId = await createOrder({
+        createdAt: '2025-08-14T09:00:00Z',
+        total: '300.00',
+        paymentStatus: PaymentStatus.PAID,
+      });
+      await addIn(orderId, { amountKop: 35_000, at: '2025-08-14T10:00:00Z' });
+
+      expect(await repo.getTotals(AUG)).toEqual({ sales: 300, refunds: 0, orders: 1 });
+    });
+  });
+
+  // ── «Залік» to a copy is neither a sale nor a refund (TASK-2514, TASK-2501) ─
+
+  describe('the offset pair of «Створити копію» (TASK-2514)', () => {
+    it('counts the copy once at what it received and no refund on the original', async () => {
+      // The original: 500 ₴ paid, then cancelled and its money moved to the copy.
+      const original = await createOrder({
+        createdAt: '2025-08-10T09:00:00Z',
+        total: '500.00',
+        paymentStatus: PaymentStatus.REFUNDED,
+        status: OrderStatus.CANCELLED,
+      });
+      await addIn(original, { amountKop: 50_000, at: '2025-08-10T10:00:00Z' });
+      await addOut(original, {
+        amountKop: 50_000,
+        at: '2025-08-12T10:00:00Z',
+        kind: MoneyEntryKind.OFFSET_TO_ORDER,
+      });
+      // The copy: 700 ₴, 500 carried over + 200 paid on top.
+      const copy = await createOrder({
+        createdAt: '2025-08-12T10:00:00Z',
+        total: '700.00',
+        paymentStatus: PaymentStatus.PAID,
+      });
+      await addIn(copy, {
+        amountKop: 50_000,
+        at: '2025-08-12T10:00:00Z',
+        kind: MoneyEntryKind.OFFSET_FROM_ORDER,
+      });
+      await addIn(copy, { amountKop: 20_000, at: '2025-08-13T10:00:00Z' });
+
+      const totals = await repo.getTotals(AUG);
+      expect(totals).toEqual({ sales: 700, refunds: 0, orders: 1 });
+
+      const byKind = await moneyFlow.getByKind(AUG);
+      const netKop = (direction: MoneyDirection): number =>
+        byKind.filter((k) => k.direction === direction).reduce((sum, k) => sum + k.netKop, 0);
+      expect(Math.round((totals.sales - totals.refunds) * 100)).toBe(
+        netKop(MoneyDirection.IN) - netKop(MoneyDirection.OUT),
+      );
+    });
+  });
+
   // ── Whose day ─────────────────────────────────────────────────────────────
 
   describe('Kyiv day boundaries', () => {
     it('puts an order created at 22:30 UTC on 31 August into Kyiv’s 1 September', async () => {
-      await createOrder({
+      const orderId = await createOrder({
         createdAt: '2025-08-31T22:30:00Z',
         total: '150.00',
         paymentStatus: PaymentStatus.PAID,
       });
+      await addIn(orderId, { amountKop: 15_000, at: '2025-08-31T22:40:00Z' });
 
       expect(await repo.getTotals(AUG)).toEqual({ sales: 0, refunds: 0, orders: 0 });
       expect(await repo.getTotals(SEP)).toEqual({ sales: 150, refunds: 0, orders: 1 });
@@ -401,16 +604,18 @@ describe('SalesRepository (integration)', () => {
         total: '1000.10',
         paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
       });
+      await addIn(partial, { amountKop: 100_010, at: '2025-08-10T10:00:00Z' });
       await addOut(partial, { amountKop: 30_005, at: '2025-09-05T10:00:00Z' });
 
-      // A REFUNDED label with no ledger row behind it: its sale counts, and a
-      // refund nobody recorded is not invented.
-      await createOrder({
+      // A REFUNDED label with its receipt but no refund row behind it: its sale
+      // counts, and a refund nobody recorded is not invented.
+      const labelOnly = await createOrder({
         createdAt: '2025-08-11T09:00:00Z',
         total: '50.00',
         paymentStatus: PaymentStatus.REFUNDED,
         status: OrderStatus.CANCELLED,
       });
+      await addIn(labelOnly, { amountKop: 5_000, at: '2025-08-11T10:00:00Z' });
 
       const after = await repo.getTotals(null);
       expect(Math.round((after.sales - before.sales) * 100) / 100).toBe(1050.1);

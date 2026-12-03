@@ -1,17 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { MoneyEntryKind, Prisma } from '@prisma/client';
 import { kyivDaySql } from '../../common/time';
+// eslint-disable-next-line local/no-deep-module-import -- cycle: order barrel > order.module > order.repository > dashboard barrel > dashboard.module > reports.module > this file
+import { OFFSET_KINDS } from '../../order/order-money';
 import { PrismaService } from '../../prisma';
 import { ReportRange } from './report-period';
 import { SALES_BASE_STATUSES } from './sales-base';
 
 /** Money and count of one range, before net and average are derived. */
 export interface SalesTotals {
-  /** Σ `orders.total` of the sales base created in the range. */
+  /** Σ `LEAST(total, received)` of the sales base created in the range (TASK-2492). */
   sales: number;
   /** Money that went back in the range — the ledger's OUT entries, net of reversals. */
   refunds: number;
-  /** Orders of the sales base created in the range. */
+  /** Orders of the sales base created in the range that received any money. */
   orders: number;
 }
 
@@ -34,13 +36,13 @@ const SALES_BASE = SALES_BASE_STATUSES;
  * The sales report's money, in raw SQL (TASK-686, plan 188).
  *
  * ── The formula (owner decisions B-8 and 2026-09-26) ────────────────────────
- * - **Sales** of a range: Σ `orders.total` and the count of orders in
- *   {@link SALES_BASE} whose `created_at` falls in it. A later refund never
- *   touches this number.
+ * - **Sales** of a range: the orders in {@link SALES_BASE} whose `created_at`
+ *   falls in it, each at `LEAST(orders.total, received)` — `received` being Σ
+ *   its live IN ledger entries net of reversals (TASK-2492) — and their count.
+ *   A later refund never touches this number.
  * - **Refunds** of a range: every refund EVENT dated in it (see
- *   {@link refundEvents}) — a return marked REFUNDED, dated by `resolved_at`,
- *   plus the full-refund residual of an order whose payment is now REFUNDED,
- *   dated by its move into REFUNDED.
+ *   {@link refundEvents}) — every live OUT ledger entry except «Залік»,
+ *   dated by `occurred_at`, a reversal subtracted on its own day.
  * - **Net** = sales − refunds; it is negative for a month with more refunds
  *   than sales, and that is the truth, not an error.
  *
@@ -158,15 +160,40 @@ function inRange(range: ReportRange | null): Prisma.Sql {
 }
 
 /**
- * Every sale, one row per order: `(at, amount)` — an order of the sales base,
- * dated by its creation. A plain projection, so the planner pushes the range
- * predicate straight down onto `orders.created_at`.
+ * Every sale, one row per order: `(at, amount)` in hryvnias — an order of the
+ * sales base, dated by its creation, at the money it actually received:
+ * `LEAST(total, received)` (TASK-2492). `received` is Σ the order's live IN
+ * entries, reversals subtracted; refunds never reduce it, they are events of
+ * their own day. So a refunded prepayment of 500 on a 2000 order is a sale of
+ * 500, not 2000. An order that received nothing is no sale and no order.
+ *
+ * «Залік» (TASK-2514): OFFSET_FROM_ORDER is part of the copy's `received` —
+ * that money did pay for it — and OFFSET_TO_ORDER is taken off the original's,
+ * so money carried over to a copy is sold once, on the copy.
+ *
+ * The R2 backfill wrote an IN entry for every PAID / PARTIALLY_REFUNDED /
+ * REFUNDED order, so there is no `orders.total` fallback.
  */
 function saleEvents(): Prisma.Sql {
   return Prisma.sql`
-    SELECT o.created_at AS at, o.total AS amount
-    FROM orders o
-    WHERE o.payment_status IN ${SALES_BASE}
+    SELECT s.at, s.amount
+    FROM (
+      SELECT o.created_at AS at, LEAST(o.total, COALESCE(r.received, 0)) AS amount
+      FROM orders o
+      LEFT JOIN (
+        SELECT m.order_id,
+               SUM(
+                 (CASE WHEN m.direction = 'IN' THEN 1 ELSE -1 END)
+                 * (CASE WHEN m.reversal_of_id IS NULL THEN m.amount_kop ELSE -m.amount_kop END)
+               )::numeric / 100 AS received
+        FROM order_money_entries m
+        WHERE m.voided_at IS NULL
+          AND (m.direction = 'IN' OR m.kind::text = ${MoneyEntryKind.OFFSET_TO_ORDER})
+        GROUP BY m.order_id
+      ) r ON r.order_id = o.id
+      WHERE o.payment_status IN ${SALES_BASE}
+    ) s
+    WHERE s.amount > 0
   `;
 }
 
@@ -181,6 +208,10 @@ function saleEvents(): Prisma.Sql {
  * rewritten (the same rule that keeps a refund out of its sale's month). A
  * voided LiqPay request never moved money and is left out.
  *
+ * OFFSET_TO_ORDER («Залік», TASK-2514) is no refund: the money went on to a
+ * copy, not back to the customer — left out exactly as in «Рух коштів»
+ * (`money-flow.repository.ts`), so the two reports' refunds stay the same rows.
+ *
  * This replaces the pre-R2 rule — REFUNDED Return rows plus a "full-refund
  * residual" dated from the payment-status history — which could not see partial
  * LiqPay refunds at all; the R2 backfill wrote those residuals as entries.
@@ -193,5 +224,6 @@ function refundEvents(): Prisma.Sql {
     FROM order_money_entries m
     WHERE m.direction = 'OUT'
       AND m.voided_at IS NULL
+      AND m.kind::text NOT IN (${Prisma.join([...OFFSET_KINDS])})
   `;
 }

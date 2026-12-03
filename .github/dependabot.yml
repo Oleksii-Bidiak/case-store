@@ -79,7 +79,7 @@ updates:
       prefix: ci
 
   # ── Docker base images ────────────────────────────────────────────────────
-  # node:20-alpine (api) and node:22-slim (frontends) accumulate OS-level CVEs
+  # node:22-alpine (api) and node:22-slim (frontends) accumulate OS-level CVEs
   # between releases; nothing else in the pipeline updates them.
   - package-ecosystem: docker
     directories:

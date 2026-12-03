@@ -59,6 +59,18 @@ describe('DashboardRepository (integration)', () => {
   const EXPECTED_TOP_REVENUE = 30;
 
   /**
+   * The ledger receipt behind a paid order, as a nested create: a sale counts
+   * the money received, not `orders.total` (TASK-2492).
+   */
+  function receipt(amountKop: number, occurredAt: Date = new Date()) {
+    return {
+      create: [
+        { direction: MoneyDirection.IN, kind: MoneyEntryKind.PAID_AT_POINT, amountKop, occurredAt },
+      ],
+    };
+  }
+
+  /**
    * Wipe every order-side row, children before parents — each of these is
    * Restrict on the next: ledger reversals → ledger rows → returns (their lines
    * and events cascade) → order lines → payment attempts → orders. The old
@@ -165,6 +177,7 @@ describe('DashboardRepository (integration)', () => {
         paymentStatus: PaymentStatus.PAID,
         subtotal: '30.00',
         total: '30.00',
+        moneyEntries: receipt(3_000),
         items: { create: [{ productId: paidProductId, quantity: 3, price: '10.00' }] },
       },
     });
@@ -398,6 +411,7 @@ describe('DashboardRepository (integration)', () => {
           paymentStatus: PaymentStatus.PAID,
           subtotal: '100.00',
           total: '100.00',
+          moneyEntries: receipt(10_000),
         },
       });
       await prisma.order.create({
@@ -407,6 +421,7 @@ describe('DashboardRepository (integration)', () => {
           paymentStatus: PaymentStatus.PAID,
           subtotal: '50.00',
           total: '50.00',
+          moneyEntries: receipt(5_000),
         },
       });
       // An unpaid order must NOT inflate the count or revenue.
@@ -454,6 +469,7 @@ describe('DashboardRepository (integration)', () => {
           paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
           subtotal: '1000.00',
           total: '1000.00',
+          moneyEntries: receipt(100_000),
         },
       }));
       // R2 A4: refunds are the ledger's OUT entries, dated when the money moved.
@@ -478,13 +494,16 @@ describe('DashboardRepository (integration)', () => {
           subtotal: '50.00',
           total: '50.00',
           createdAt,
+          moneyEntries: receipt(5_000, createdAt),
         },
       }));
     });
 
     afterAll(async () => {
       // Ledger rows are Restrict on the order: they go first.
-      await prisma.orderMoneyEntry.deleteMany({ where: { orderId: partialOrderId } });
+      await prisma.orderMoneyEntry.deleteMany({
+        where: { orderId: { in: [partialOrderId, earlyOrderId] } },
+      });
       await prisma.order.deleteMany({ where: { id: { in: [partialOrderId, earlyOrderId] } } });
     });
 

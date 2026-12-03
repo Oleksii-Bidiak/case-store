@@ -586,4 +586,63 @@ describe('NotificationOutboxService', () => {
       expect(result).toEqual({ sent: 0, retried: 1, failed: 0 });
     });
   });
+
+  // ─── dispatchDue — overlapping ticks (TASK-2580) ──────────────────────────────
+
+  describe('dispatchDue — overlapping ticks (TASK-2580)', () => {
+    const CHANNEL_COUNT = Object.values(NotificationChannel).length;
+
+    /** Let every already-queued promise continuation run. */
+    const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+    it('skips a call that arrives while a pass is still sending, so no row is sent twice', async () => {
+      givenDue([makeRow({ id: 'a' }), makeRow({ id: 'b' })]);
+      let releaseSend!: () => void;
+      const sendGate = new Promise<void>((resolve) => {
+        releaseSend = resolve;
+      });
+      mailServiceMock.sendOrderConfirmationPayload.mockImplementation(() => sendGate);
+
+      const first = service.dispatchDue();
+      await flush();
+      const second = service.dispatchDue();
+      await flush();
+
+      expect(mailServiceMock.sendOrderConfirmationPayload).toHaveBeenCalledTimes(1);
+      expect(repositoryMock.claimDue).toHaveBeenCalledTimes(1);
+      await expect(second).resolves.toEqual({ sent: 0, retried: 0, failed: 0 });
+      // warn, not debug: production logs at info, and the skip is the only trace
+      // of a pass that outlived the cron interval (SYS-62).
+      expect(loggerMock.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'mailOutbox.dispatch.skipped' }),
+        expect.any(String),
+      );
+
+      releaseSend();
+      await expect(first).resolves.toEqual({ sent: 2, retried: 0, failed: 0 });
+      expect(mailServiceMock.sendOrderConfirmationPayload).toHaveBeenCalledTimes(2);
+      expect(repositoryMock.claimDue).toHaveBeenCalledTimes(CHANNEL_COUNT);
+    });
+
+    it('claims again on the next call once the previous pass has finished', async () => {
+      await service.dispatchDue();
+      await service.dispatchDue();
+
+      expect(repositoryMock.claimDue).toHaveBeenCalledTimes(CHANNEL_COUNT * 2);
+      expect(loggerMock.warn).not.toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'mailOutbox.dispatch.skipped' }),
+        expect.anything(),
+      );
+    });
+
+    it('runs again after a pass that threw, so a failure does not leave the outbox stuck', async () => {
+      repositoryMock.claimDue.mockRejectedValueOnce(new Error('db down'));
+      await expect(service.dispatchDue()).rejects.toThrow('db down');
+
+      givenDue([makeRow()]);
+      mailServiceMock.sendOrderConfirmationPayload.mockResolvedValue(undefined);
+
+      await expect(service.dispatchDue()).resolves.toEqual({ sent: 1, retried: 0, failed: 0 });
+    });
+  });
 });
