@@ -42,7 +42,7 @@ B-13 ∥ SД3 ∥ SR1 → MД3 → MR1 → D → SR2 ∥ SR5 → MR2 → MR5 →
 SQ3 ∥ SQ4 ∥ SQ5 → MQ3 → MQ4 → MQ5 → D → перепровірка (✅ 2026-11-24) ∥ B-14 ∥ (SA1 ∥ SA2 → MA2 → MA1 → SA3 → MA3) →
 (SP1 → MP1 → SP2 → MP2) ∥ (SP3 → MP3 → SP4 → MP4 → SP5 → MP5 → SP6 → MP6) ∥ (SG1 → MG1) →
 SN1 → MN1 (✅ змержено, `df68a1e7`) → SN2 → MN2 → SN3 → MN3 → SN4 → MN4 → D → перепровірка (хвилі P, G і N разом, ✅ 2026-12-01) → Z (✅ 2026-12-01) → (SO1 → SO1b → MO1 → SO2 → MO2) ∥ (SX → MX) → D (✅ 2026-12-02) → перепровірка (✅ 2026-12-03) → Z (✅ 2026-12-03) →
-триаж (✅ 2026-12-03) → хвиля Y: (SY1 → MY1 → SY2 → MY2 → SY4a → MY4a → SY4b → MY4b → SY5a → SY5b → MY5) ∥
+триаж (✅ 2026-12-03) → хвиля Y: (SY1 → MY1 → SY2 → MY2 → SY9 → MY9 → SY4a → MY4a → SY4b → MY4b → SY5a → SY5b → MY5) ∥
 (SY3 → MY3 → SY6 → MY6) ∥ (SY7 → MY7 → SY8 → MY8) → D → перепровірка → Z → запуск (TASK-322 → TASK-272).
 Паралельно з хвилею Y: SC1 ∥ SC2 → staging → S15 ∥ SB1 → AD-ORD етап 5; прохід доступності — будь-коли (SO1/SO1b уже на
 стенді). SL1 → SK1 (листи, тексти вітрини) — будь-коли після MP2, до останнього D перед staging.
@@ -96,7 +96,7 @@ SN1 → MN1 (✅ змержено, `df68a1e7`) → SN2 → MN2 → SN3 → MN3 �
   (TASK-2706, 2709, 2614, 2391). Вони чіпають форми категорії й каруселі, список товарів і вітрину, а SO1/SO2 —
   оболонку адмінки, довідку й дашборд, тож хвилі йдуть паралельно; спільний лише `dictionary.ts` (ключі в кінець
   блоків). MX і MO2 — обидва до наступного D, щоб їхні чеки пройшли одним проходом.
-- **Хвиля Y і staging паралельно (рішення власника 2026-12-03).** Триаж лишив ~13 сесій коду до запуску. Staging і прод
+- **Хвиля Y і staging паралельно (рішення власника 2026-12-03).** Триаж лишив ~15 сесій коду до запуску (з SY9 — LiqPay). Staging і прод
   власник піднімає кілька днів, тож чекати кінця хвилі не варто: S15 проганяє чеки на тому коді, що вже є, а останній D
   хвилі Y заливається і на staging. Три доріжки хвилі не перетинаються у файлах: гроші й замовлення в API (SY1, SY2,
   SY4, SY5), каталог адмінки (SY3, SY6), інфраструктура й тексти вітрини (SY7, SY8). Усередині доріжки — по черзі, мержі
@@ -914,7 +914,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 
 Після Z 2026-12-03 у BACKLOG лишались ~30 відкритих `[🔴 запуск]` поза хвилями. Кожну звірено з кодом develop. Рішення власника:
 
-- LiqPay вмикається після запуску (банк перевіряє вже живий сайт), тож TASK-2081…2083 → після запуску;
+- LiqPay — у запуску: на staging оплату перевіряємо з тестовими ключами LiqPay, а коли банк видасть бойові, їх лише замінюють на сервері. Тому TASK-2081…2083 (і TASK-2033, яку покриває TASK-2082) лишаються в запуску — сесія SY9 (рішення власника 2026-12-03, переглянуте того ж дня: спершу LiqPay відкладали до запуску);
 - групи й кольори (TASK-2430, 2431) і UX адмінки (TASK-2441, 2631) → після запуску.
 
 Застарілі рядки:
@@ -925,7 +925,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 
 Без коду лишаються SC1, SC2, staging, S15, SB1, AD-ORD етап 5, прохід доступності, TASK-322 і TASK-272. Власник веде staging і прод паралельно з хвилею.
 
-**Порядок** — три доріжки, див. «Порядок» на початку файла: (SY1 → SY2 → SY4a → SY4b → SY5a → SY5b) ∥ (SY3 → SY6) ∥ (SY7 → SY8), кожна S зі своєю M; приблизно 13 сесій із мержами.
+**Порядок** — три доріжки, див. «Порядок» на початку файла: (SY1 → SY2 → SY9 → SY4a → SY4b → SY5a → SY5b) ∥ (SY3 → SY6) ∥ (SY7 → SY8), кожна S зі своєю M; приблизно 15 сесій із мержами. SY9 — одразу після SY2, бо обидві чіпають чекаут і їй треба встигнути до S15 на staging.
 
 Доріжки йдуть паралельно в різних worktree, бо не перетинаються у файлах. Мерж — по одному.
 
@@ -954,7 +954,7 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 ### SY2 — оформлення: відмови, зміна доставки, хто платить за НП (TASK-2442, 2375, 2054)
 
 ```
-Створи worktree від develop: git worktree add .claude/worktrees/fix-2442-checkout-money -b worktree-fix-2442-checkout-money develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Спершу спитай мене про TASK-2054: як магазин оформлює ТТН (платник доставки, накладений платіж — лише товари?), без відповіді (3) не плануй. Прочитай у BACKLOG.md рядки TASK-2442, 2375, 2054, 2053, 1973, 2357, 1985 і рішення B-13 про доставку в docs/plans/178-brainstorms.md (грепом TASK-2054); docs/payments-liqpay.md (суму підписує LiqPay — після запуску); скіли tdd, api-contract. Код: apps/store-api/src/order/order.service.ts (shippingCost ~795, resolveDeliveryEdit ~1678, ~1741), order.repository.ts (~602, ~781), apps/store-admin/.../create-order-error.ts, вітрина checkout.error400. План: (1) TASK-2442 — стабільні коди відмов оформлення й українські речення з назвою товару, як DELIVERY_*; адмінка без regex по тексту; (2) TASK-2375 — зміна доставки на оплаченому або частково оплаченому замовленні: підтвердження з назвою зміни балансу, правка ціни — під payments:correct; (3) TASK-2054 — кошторис НП не входить у total і накладений платіж; на вітрині, в листі й на картці — «≈ X ₴, оплата у відділенні». Тести першими для (2) і (3). Покажи план, чекай схвалення.
+Створи worktree від develop: git worktree add .claude/worktrees/fix-2442-checkout-money -b worktree-fix-2442-checkout-money develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Спершу спитай мене про TASK-2054: як магазин оформлює ТТН (платник доставки, накладений платіж — лише товари?), без відповіді (3) не плануй. Прочитай у BACKLOG.md рядки TASK-2442, 2375, 2054, 2053, 1973, 2357, 1985 і рішення B-13 про доставку в docs/plans/178-brainstorms.md (грепом TASK-2054); docs/payments-liqpay.md (суму замовлення підписує LiqPay); скіли tdd, api-contract. Код: apps/store-api/src/order/order.service.ts (shippingCost ~795, resolveDeliveryEdit ~1678, ~1741), order.repository.ts (~602, ~781), apps/store-admin/.../create-order-error.ts, вітрина checkout.error400. План: (1) TASK-2442 — стабільні коди відмов оформлення й українські речення з назвою товару, як DELIVERY_*; адмінка без regex по тексту; (2) TASK-2375 — зміна доставки на оплаченому або частково оплаченому замовленні: підтвердження з назвою зміни балансу, правка ціни — під payments:correct; (3) TASK-2054 — кошторис НП не входить у total і накладений платіж; на вітрині, в листі й на картці — «≈ X ₴, оплата у відділенні». Тести першими для (2) і (3). Покажи план, чекай схвалення.
 ```
 
 ### SY3 — категорії й надійність каталогу (TASK-2624, 2625, 2690, 2696, 2704)
@@ -1003,6 +1003,12 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 
 ```
 Створи worktree від develop: git worktree add .claude/worktrees/fix-2698-storefront-promises -b worktree-fix-2698-storefront-promises develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Спершу спитай мене про TASK-2698: прибрати обіцянку промокоду за підписку чи видавати код. Прочитай у BACKLOG.md рядки TASK-2698, 2699, 2434, 2538; docs/conventions/forms.md. Код: apps/store-client/src/shared/config/dictionary.ts (~416, ~465, ~952, ~2916), NewsletterService.subscribe, apps/store-admin/src/shared/lib/unsaved-changes/unsaved-changes.tsx. План: (1) TASK-2699 — блок довіри не обіцяє оплату частинами, поки її немає (LiqPay після запуску): показ за NEXT_PUBLIC_PAYMENT_METHODS або інший текст; (2) TASK-2698 — за моєю відповіддю; (3) TASK-2434 — пройди всі форми з липкою панеллю «Незбережені зміни» і перелічи, які не підключають useUnsavedChangesGuard (напр. category-form.tsx); підключи бракуючі або закрий рядок, якщо всі на місці. Покажи план, чекай схвалення.
+```
+
+### SY9 — неоплачене замовлення: відмова LiqPay, панель, «Оплачу при отриманні» (TASK-2081, 2082, 2083, 2033; після MY2)
+
+```
+Створи worktree від develop: git worktree add .claude/worktrees/feature-2081-unpaid-flow -b worktree-feature-2081-unpaid-flow develop, потім EnterWorktree з path; у worktree: npm install, npm run db:generate, npm run generate:api. Формат — як SX (docs/session-runbook.md, вступ «Хвиля Y»). Увійди в plan mode. Прочитай docs/payments-liqpay.md повністю (контракт, статуси, крон звірки, sandbox-картки), у BACKLOG.md рядки TASK-2081, 2082, 2083, 2033, 1999, і рішення B-13 у docs/plans/178-brainstorms.md (грепом TASK-2081…2083); скіли tdd, fsd-component, api-contract. Код: apps/store-api/src/payment/ (payment.repository.ts — крон дедлайну бере лише PENDING ~156, ~211, ~220, ~246; payment.service.ts), apps/store-client: features/checkout/model/use-checkout.ts (~264-273, handoffMessage), order-confirmation-view.tsx (~159-165), payment-countdown.ts (~41), guest-order-view.tsx, OrderPaymentPanel. План: (1) TASK-2081 — FAILED підпадає під той самий дедлайн, що й PENDING: повтор до дедлайну, далі скасування або release, повернення стоку, один лист; після дедлайну нової спроби немає і LiqPay не отримує expired_date у минулому; (2) TASK-2082 + 2033 — одна панель неоплаченого для ONLINE та INSTALLMENTS на підтвердженні, в кабінеті й на гостьовій сторінці: причина, таймер, «Оплатити X ₴», «Оплачу при отриманні»; (3) TASK-2083 — «Оплачу при отриманні», якщо доставка дозволяє післяплату: ON_DELIVERY, дедлайн знято, відкриті спроби EXPIRED, запис в історії, пінг магазину. Тести першими для (1) і (3) (tdd-agent); (2) — designer за наявними токенами. Перевірка — лише тестами й sandbox-сценаріями з docs/payments-liqpay.md на staging, на демо LiqPay вимкнено: додай чеки в docs/qa-recheck.md з позначкою [⛔ staging]. Покажи план, чекай схвалення.
 ```
 
 ### MY — мержі хвилі Y (кожна — після своєї S-сесії)
@@ -1061,6 +1067,12 @@ develop. Решта 13 і три знахідки B-14 (TASK-2573…2575, у з�
 
 ```
 Увійди у вже створений worktree за шляхом .claude/worktrees/fix-2698-storefront-promises (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-fix-2698-storefront-promises і задач TASK-2698, 2699, 2434: /review з фокусом на AC цих рядків BACKLOG і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», [🔁] на їхніх чеках з Додатку А. На демо не заливай.
+```
+
+**MY9**
+
+```
+Увійди у вже створений worktree за шляхом .claude/worktrees/feature-2081-unpaid-flow (EnterWorktree з path). Прочитай у docs/session-runbook.md блок MX (хвиля X) і виконай його для цього worktree, гілки worktree-feature-2081-unpaid-flow і задач TASK-2081, 2082, 2083, 2033: /review з фокусом на AC цих рядків BACKLOG, на контракт docs/payments-liqpay.md і на те, що нові тести падають на старому коді; знахідки — виправити зараз (лише дефект цієї хвилі) або рядок у BACKLOG; покажи список і чекай схвалення; потім merge develop у гілку, тести, merge --no-ff у develop, тести на develop, прибрати worktree і гілку; рядки задач — 🔄 «код у develop, чекає тестера», чеки цих задач лишаються [⛔ staging]. На демо не заливай.
 ```
 
 ## Прохід доступності (можна вже: SO1/SO1b на стенді з деплою 2026-12-02)
