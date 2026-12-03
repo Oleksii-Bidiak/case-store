@@ -37,6 +37,7 @@ const mockDndProps: {
     onDragStart?: DndHandler;
     onDragMove?: DndHandler;
     onDragEnd?: DndHandler;
+    onDragCancel?: DndHandler;
   } | null;
 } = { current: null };
 
@@ -517,5 +518,56 @@ describe("dropHintStyle — inset", () => {
     expect(style.backgroundColor).toBe(
       "color-mix(in oklab, var(--color-primary) 10%, transparent)",
     );
+  });
+});
+
+/**
+ * TASK-2690: the caller is told when a pointer drag is in progress, so it can
+ * hold off anything that would replace `items` under the drag.
+ */
+describe("SortableTree — onDragActiveChange", () => {
+  const renderWatched = (onDragActiveChange: jest.Mock) =>
+    render(
+      <LiveAnnouncer>
+        <SortableTree
+          items={fixtureTree}
+          maxDepth={4}
+          onMove={() => {}}
+          onDragActiveChange={onDragActiveChange}
+          renderRow={({ item, setNodeRef, style, handleProps }) => (
+            <div key={item.id} ref={setNodeRef} style={style}>
+              <button type="button" {...handleProps}>
+                grip {item.id}
+              </button>
+            </div>
+          )}
+        />
+      </LiveAnnouncer>,
+    );
+
+  const handlers = () => {
+    const current = mockDndProps.current;
+    if (!current) throw new Error("DndContext was not rendered");
+    return current;
+  };
+
+  it("is called true on pick-up and false on the drop", () => {
+    const onDragActiveChange = jest.fn();
+    renderWatched(onDragActiveChange);
+
+    act(() => handlers().onDragStart?.({ active: { id: "a1" } }));
+    expect(onDragActiveChange.mock.calls).toEqual([[true]]);
+
+    act(() => handlers().onDragEnd?.({ active: { id: "a1" }, over: null }));
+    expect(onDragActiveChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("is called false on a cancel", () => {
+    const onDragActiveChange = jest.fn();
+    renderWatched(onDragActiveChange);
+
+    act(() => handlers().onDragStart?.({ active: { id: "a1" } }));
+    act(() => handlers().onDragCancel?.({ active: { id: "a1" } }));
+    expect(onDragActiveChange.mock.calls).toEqual([[true], [false]]);
   });
 });

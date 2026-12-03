@@ -269,7 +269,13 @@ function CategoryTreeView() {
 
   const search = (searchParams.get("search") ?? "").trim();
 
-  const query = useAdminCategoryTreeQuery();
+  // TASK-2690: a move in progress (PATCH in flight, keyboard move-mode
+  // preview, pointer drag, «Перемістити в…» open) holds off the background
+  // re-reads. The query is created before the values it depends on, so it
+  // reads a ref that the layout effect below keeps current.
+  const busyRef = useRef(false);
+  const isBusy = useCallback(() => busyRef.current, []);
+  const { query, catchUp: catchUpTreeRead } = useAdminCategoryTreeQuery(isBusy);
   const serverItems = useMemo(
     () => flattenAdminCategoryTree(query.data?.data),
     [query.data],
@@ -280,6 +286,7 @@ function CategoryTreeView() {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [moveState, setMoveState] = useState<MoveState | null>(null);
   const [moveToId, setMoveToId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   // TASK-655: the row whose delete dialog is open. The «Видалити…» item and
   // the dialog exist only for a session holding `categories:delete` — `can()`
   // answers false until the permissions have arrived, so nothing flashes in.
@@ -306,6 +313,16 @@ function CategoryTreeView() {
     items: serverItems,
     onFocusRow: focusRow,
   });
+
+  const busy =
+    reorder.isPending || moveState !== null || moveToId !== null || dragging;
+  useLayoutEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+  // Idle again: a background re-read refused meanwhile is made now, once.
+  useEffect(() => {
+    if (!busy) catchUpTreeRead();
+  }, [busy, catchUpTreeRead]);
 
   /* ── multi-select (TASK-293) ────────────────────────────────────────────── */
 
@@ -1382,6 +1399,7 @@ function CategoryTreeView() {
                 lineInset={canWrite ? LINE_INSET_PX : 0}
                 renderRow={renderRow}
                 onMove={handlePointerMove}
+                onDragActiveChange={setDragging}
                 announcements={pointerAnnouncements(items)}
               />
             </TableBody>
@@ -1391,6 +1409,7 @@ function CategoryTreeView() {
 
       <CategoryMoveToDialog
         categoryId={moveToId}
+        isTreeBusy={isBusy}
         onOpenChange={(open) => {
           if (!open) setMoveToId(null);
         }}

@@ -68,7 +68,7 @@ describe('UpdateProductDto — ids the database issued (TASK-397)', () => {
   });
 
   it('accepts a lower stock sent together with a legacy groupId (the operator edit)', async () => {
-    const errors = await errorsFor({ stock: 3, groupId: legacyIds[0] });
+    const errors = await errorsFor({ stock: 3, expectedStock: 5, groupId: legacyIds[0] });
     expect(errors).toHaveLength(0);
   });
 
@@ -86,5 +86,40 @@ describe('UpdateProductDto — ids the database issued (TASK-397)', () => {
   ])('still rejects %s', async (_label, groupId) => {
     const errors = await errorsFor({ groupId });
     expect(errors.some((e) => e.property === 'groupId')).toBe(true);
+  });
+});
+
+/**
+ * TASK-2704: a sale no longer moves `updatedAt`, so a stock edit carries the stock the
+ * form loaded. Without it the server could not tell "the operator set 5" from "the
+ * operator's stale copy of 5 is undoing a sale".
+ */
+describe('UpdateProductDto — expectedStock (TASK-2704)', () => {
+  const failed = async (payload: Record<string, unknown>) =>
+    (await errorsFor(payload)).map((e) => e.property);
+
+  it('requires expectedStock whenever stock is sent', async () => {
+    expect(await failed({ stock: 3 })).toContain('expectedStock');
+  });
+
+  it('accepts stock together with the stock the form loaded', async () => {
+    expect(await failed({ stock: 3, expectedStock: 5 })).toEqual([]);
+  });
+
+  it('accepts a save without stock and without expectedStock', async () => {
+    expect(await failed({ name: 'Renamed' })).toEqual([]);
+  });
+
+  // A stray token is harmless: the repository only guards a stock it writes.
+  it('accepts a stray expectedStock sent without stock', async () => {
+    expect(await failed({ name: 'Renamed', expectedStock: 5 })).toEqual([]);
+  });
+
+  it.each([
+    ['negative', -1],
+    ['fractional', 1.5],
+    ['not a number', 'five'],
+  ])('rejects a %s expectedStock', async (_label, expectedStock) => {
+    expect(await failed({ stock: 3, expectedStock })).toContain('expectedStock');
   });
 });

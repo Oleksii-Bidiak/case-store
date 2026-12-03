@@ -43,7 +43,8 @@ export const CategoryErrorCode = {
    */
   SLUG_CONFLICT: 'CATEGORY_SLUG_CONFLICT',
   /**
-   * The EXISTING move target of a delete is hidden (`isActive = false`) and the request
+   * The EXISTING move target of a delete is hidden — itself (`isActive = false`) or under a
+   * hidden ancestor (`ancestorsActive = false`, TASK-2624) — and the request
    * did not carry `allowHiddenTarget: true` (TASK-1837). Moving there takes every moved
    * product off the storefront, so it needs the operator's explicit consent; a 409
    * because it is usually a state change underneath an open dialog (someone hid the
@@ -142,14 +143,16 @@ export class CategoryMoveTargetRequiredError extends CategoryDomainError {
 }
 
 /**
- * The existing move target of a delete is hidden and the request did not consent to
- * moving products there (`allowHiddenTarget`, TASK-1837). Decided under the tree advisory
- * lock in `CategoryRepository.deleteSubtreeWithMove`; nothing is written.
+ * The existing move target of a delete is hidden (itself or under a hidden ancestor,
+ * TASK-2624) and the request did not consent to moving products there
+ * (`allowHiddenTarget`, TASK-1837). Decided under the tree advisory lock in
+ * `CategoryRepository.deleteSubtreeWithMove`; nothing is written.
  */
 export class CategoryMoveTargetHiddenError extends CategoryDomainError {
   constructor(
-    message = 'The move target category is hidden — its products would disappear from the ' +
-      'storefront; resend with allowHiddenTarget: true to confirm',
+    message = 'The move target category is hidden (itself or under a hidden ancestor) — its ' +
+      'products would disappear from the storefront; resend with allowHiddenTarget: true ' +
+      'to confirm',
   ) {
     super(CategoryErrorCode.MOVE_TARGET_HIDDEN, message);
   }

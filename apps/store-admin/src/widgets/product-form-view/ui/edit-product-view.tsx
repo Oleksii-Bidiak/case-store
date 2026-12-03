@@ -10,6 +10,7 @@ import {
   productFormSectionLabel,
   productFormValuesToDto,
   placeProductSaveError,
+  productStockChangedTo,
   productSaveErrorMessage,
   type ProductFormController,
   type ProductFormInput,
@@ -145,6 +146,7 @@ export function EditProductView({ productId }: EditProductViewProps) {
   const lock: ProductFormLock | undefined = product
     ? {
         current: product.updatedAt,
+        stock: product.stock,
         fetchFresh: async () => {
           const fresh = await fetchFreshProduct(queryClient, productId);
           return {
@@ -163,6 +165,8 @@ export function EditProductView({ productId }: EditProductViewProps) {
       setError,
       expectedUpdatedAt,
       onSaveError,
+      expectedStock,
+      rebaseStock,
     }: ProductFormSubmitContext,
   ): Promise<ProductFormSubmitResult> => {
     setSaving(true);
@@ -180,7 +184,11 @@ export function EditProductView({ productId }: EditProductViewProps) {
         await update.mutateAsync({
           id: productId,
           data: {
-            ...productFormValuesToDto(values, { isUpdate: true }),
+            // TASK-2704: the stock travels only when edited, with its base.
+            ...productFormValuesToDto(values, {
+              isUpdate: true,
+              expectedStock,
+            }),
             expectedUpdatedAt,
           },
         });
@@ -217,6 +225,12 @@ export function EditProductView({ productId }: EditProductViewProps) {
         return { mainSaved, complete };
       }
       if (isStaleWriteError(saveError)) return { mainSaved, complete };
+      // TASK-2704: a sale or a return moved the stock under the edit. The next
+      // «Зберегти» is judged by the stock now; the message goes under the field.
+      if (!mainSaved && writeMain) {
+        const currentStock = productStockChangedTo(saveError);
+        if (currentStock !== undefined) rebaseStock(currentStock);
+      }
       // TASK-1984 Rule 6b: the product's own write refused about one field
       // (slug / SKU taken, a 400 on a field) — said under that field and only
       // there. Nothing was saved yet, so there is no «saved partly» to report.

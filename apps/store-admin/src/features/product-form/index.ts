@@ -17,4 +17,5 @@ export {
 export {
   placeProductSaveError,
   productSaveErrorMessage,
+  productStockChangedTo,
 } from "./model/save-error";

@@ -213,8 +213,29 @@ const PRODUCT_NOT_READY_DESCRIPTION =
 
 const PRODUCT_ROW_STALE_DESCRIPTION =
   'error: STALE_WRITE — expectedUpdatedAt is no longer the product’s `updatedAt`: a ' +
-  'colleague edited or toggled it (or a sale moved its stock) since the list loaded; ' +
-  'nothing was written, reload the list and retry (TASK-2673)';
+  'colleague edited or toggled it since the list loaded (a sale or a return does not move ' +
+  'it, TASK-2704); nothing was written, reload the list and retry (TASK-2673)';
+
+/** The 409 body a product save answers with (TASK-2537, TASK-2704). */
+class ProductSaveConflictErrorBody {
+  @ApiProperty({ example: 409 })
+  statusCode!: number;
+
+  @ApiProperty({ example: 'STOCK_CHANGED' })
+  error!: string;
+
+  @ApiProperty()
+  message!: string;
+
+  @ApiProperty({
+    required: false,
+    minimum: 0,
+    description:
+      'Present for STOCK_CHANGED only: the stock the product holds now — send it as ' +
+      '`expectedStock` to save the stock again',
+  })
+  currentStock?: number;
+}
 
 class BulkProductStatusResponse {
   @ApiProperty({ type: BulkProductStatusResult })
@@ -655,10 +676,14 @@ export class ProductController {
   @ApiResponse({ status: 404, description: 'Product not found' })
   @ApiResponse({
     status: 409,
+    type: ProductSaveConflictErrorBody,
     description:
       'error: STALE_WRITE — expectedUpdatedAt is no longer the product’s `updatedAt`: a ' +
-      'colleague saved it, a bulk action or a sale changed it since the form loaded; nothing ' +
+      'colleague saved it or a bulk action changed it since the form loaded; nothing ' +
       'was written, reload and retry (TASK-2537). ' +
+      'STOCK_CHANGED — `stock` was sent and the product no longer holds `expectedStock` (a ' +
+      'sale, a cancel or a return moved it; those do not move `updatedAt`); nothing was ' +
+      'written, `currentStock` is the stock now (TASK-2704). ' +
       'PRODUCT_CATEGORY_BUSY — categories are being changed right now (a category delete ' +
       'holds the tree lock longer than a save may wait); nothing was written, retry. ' +
       'Also a plain 409 when the slug or SKU is already taken',

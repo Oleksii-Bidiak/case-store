@@ -206,6 +206,18 @@ describe('OrderRepository.createFromCart — persisted row (integration)', () =>
     expect(product.stock).toBe(INITIAL_STOCK - ORDERED_QTY);
   });
 
+  // TASK-2704: `updated_at` is the admin form's edit version. A sale is not an edit —
+  // moving it made an operator's open form answer a false 409.
+  it('takes the stock without moving the product’s edit version', async () => {
+    const before = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+
+    await repo.createFromCart(await buildParams());
+
+    const after = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+    expect(after.stock).toBe(before.stock - ORDERED_QTY);
+    expect(after.updatedAt.toISOString()).toBe(before.updatedAt.toISOString());
+  });
+
   // ─── Delivery method (TASK-643) ──────────────────────────────────────────────
 
   describe('delivery method (TASK-643)', () => {

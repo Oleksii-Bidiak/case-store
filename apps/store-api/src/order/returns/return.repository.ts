@@ -14,6 +14,7 @@ import { guardedUpdate, StaleWriteException } from '../../common/concurrency';
 import { toCents } from '../../addon-service';
 import { returnCreditFor } from '../order-money';
 import { OrderMoneyRepository } from '../order-money.repository';
+import { returnStock } from '../stock-counter';
 import {
   CacheService,
   productDetailIdKey,
@@ -445,10 +446,7 @@ export class ReturnRepository {
       // second version of that fact, free to drift.
       for (const item of existing.items) {
         const productId = item.orderItem.productId;
-        await tx.product.update({
-          where: { id: productId },
-          data: { stock: { increment: item.quantity } },
-        });
+        await returnStock(tx, productId, item.quantity);
       }
 
       return tx.return.findUniqueOrThrow({

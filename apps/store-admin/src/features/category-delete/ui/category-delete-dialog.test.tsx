@@ -1406,6 +1406,63 @@ describe("CategoryDeleteDialog — a hidden target (TASK-1837)", () => {
     ]);
   });
 
+  it("409 CATEGORY_MOVE_TARGET_HIDDEN for a hidden ANCESTOR: the re-read tree names the ancestor, in the warning and the toast", async () => {
+    const user = userEvent.setup();
+    let hidden = false;
+    let refusals = 0;
+    stub({
+      impacts: {
+        [HEAD]: { ...HEAD_IMPACT, carouselCount: 0, carousels: [] },
+      },
+      respond: () => {
+        if (refusals > 0)
+          return deleted({ targetId: AUDIO, movedProducts: 15 });
+        refusals += 1;
+        // Someone hid the target's PARENT while the dialog was open.
+        hidden = true;
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            error: "CATEGORY_MOVE_TARGET_HIDDEN",
+            message: "hidden",
+          },
+          { status: 409 },
+        );
+      },
+    });
+    serveTree(() => (hidden ? treeHiding([ACC]) : TREE));
+    const { onDeleted } = renderDialog();
+    await ready();
+    await pickTarget(user, "Аудіоаксесуари");
+
+    await user.click(confirm());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      d.errorTargetHidden("Аудіоаксесуари"),
+    );
+    expect(
+      await screen.findByText(
+        d.hiddenAncestorWarning("Аудіоаксесуари", "Аксесуари", 15, 0),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/прихована: після переїзду/),
+    ).not.toBeInTheDocument();
+
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(bodies).toEqual([
+      { moveToId: AUDIO, expectedBranchVersion: BRANCH_VERSION },
+      {
+        moveToId: AUDIO,
+        allowHiddenTarget: true,
+        expectedBranchVersion: BRANCH_VERSION,
+      },
+    ]);
+    expect(successToast.mock.calls[0][0]).toBe(
+      "Категорію «Навушники» видалено. 15 товарів тепер у «Аудіоаксесуари». «Аксесуари» прихована, тож на сайті їх не видно, доки ви не покажете її.",
+    );
+  });
+
   it("«Створити нову» under a hidden parent: the note says the moved products are off the site, no consent (TASK-2552)", async () => {
     const user = userEvent.setup();
     stub();
@@ -1498,6 +1555,182 @@ describe("CategoryDeleteDialog — a hidden target (TASK-1837)", () => {
       expect(screen.getByText(d.productsSubHidden)).toBeInTheDocument();
     },
   );
+
+  // TASK-2624: the storefront hides a category under ANY hidden ancestor, so
+  // a target shown itself but lying in a hidden branch is a hidden target.
+  it("a shown target under a hidden ANCESTOR: marked, warned with the ancestor's name, and the consent is sent", async () => {
+    const user = userEvent.setup();
+    stub();
+    serveTree(() => treeHiding([ACC]));
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(targetBox());
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: /^Аудіоаксесуари\s*у прихованій · \d+ тов\.$/,
+      }),
+    );
+
+    expect(
+      screen.getByText(
+        d.hiddenAncestorWarning("Аудіоаксесуари", "Аксесуари", 15, 1),
+      ),
+    ).toHaveTextContent(
+      "«Аудіоаксесуари» лежить у прихованій «Аксесуари»: після переїзду 15 товарів зникнуть із сайту, а 1 карусель головної нічого не показуватиме, доки ви не покажете «Аксесуари».",
+    );
+    // Not the self-hidden wording: «Аудіоаксесуари» itself is shown.
+    expect(
+      screen.queryByText(/прихована: після переїзду/),
+    ).not.toBeInTheDocument();
+    expect(targetBox()).toHaveAccessibleDescription(
+      expect.stringContaining(d.targetSelectedUnderHidden),
+    );
+    expect(screen.queryByText(d.productsSub)).not.toBeInTheDocument();
+    expect(screen.getByText(d.productsSubHidden).closest("li")).toHaveAttribute(
+      "data-tone",
+      "warning",
+    );
+    expect(
+      screen.getByText(d.carouselsSubHidden(1)).closest("li"),
+    ).toHaveAttribute("data-tone", "warning");
+
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(bodies).toEqual([
+      {
+        moveToId: AUDIO,
+        allowHiddenTarget: true,
+        expectedBranchVersion: BRANCH_VERSION,
+      },
+    ]);
+  });
+
+  it("a target whose whole chain is shown: no ancestor warning, no consent", async () => {
+    const user = userEvent.setup();
+    stub();
+    const { onDeleted } = renderDialog();
+    await ready();
+    await pickTarget(user, "Аудіоаксесуари");
+
+    expect(screen.queryByText(/лежить у прихованій/)).not.toBeInTheDocument();
+    expect(targetBox()).not.toHaveAccessibleDescription(
+      expect.stringContaining(d.targetSelectedUnderHidden),
+    );
+    expect(screen.getByText(d.productsSub)).toBeInTheDocument();
+
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(bodies).toEqual([
+      { moveToId: AUDIO, expectedBranchVersion: BRANCH_VERSION },
+    ]);
+  });
+
+  // TASK-2625: the toast after the move says what the dialog warned about —
+  // and names the category that has to be shown, not the target.
+  it("the toast after «Створити нову» under a hidden parent names the parent", async () => {
+    const user = userEvent.setup();
+    stub();
+    serveTree(() => treeHiding([ACC]));
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(screen.getByRole("radio", { name: d.modeNew }));
+    await user.type(
+      screen.getByRole("textbox", { name: /Назва нової/ }),
+      "Аудіо",
+    );
+    await user.click(screen.getByRole("combobox", { name: d.newParent }));
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: /^Аксесуари\s*прихована$/,
+      }),
+    );
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+
+    expect(successToast.mock.calls[0][0]).toBe(
+      "Категорію «Навушники» видалено. 15 товарів тепер у «Аудіо». «Аксесуари» прихована, тож на сайті їх не видно, а 1 карусель головної порожня, доки ви не покажете її.",
+    );
+  });
+
+  it("the toast after a move into a target under a hidden ancestor names the ancestor", async () => {
+    const user = userEvent.setup();
+    stub({
+      impacts: {
+        [HEAD]: { ...HEAD_IMPACT, carouselCount: 0, carousels: [] },
+      },
+    });
+    serveTree(() => treeHiding([ACC]));
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(targetBox());
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: /^Аудіоаксесуари\s*у прихованій · \d+ тов\.$/,
+      }),
+    );
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+
+    expect(successToast.mock.calls[0][0]).toBe(
+      "Категорію «Навушники» видалено. 15 товарів тепер у «Аудіоаксесуари». «Аксесуари» прихована, тож на сайті їх не видно, доки ви не покажете її.",
+    );
+  });
+
+  it("only carousels moved into a target under a hidden ancestor: the toast names the ancestor", async () => {
+    const user = userEvent.setup();
+    stub({
+      impacts: {
+        [HEAD]: { ...HEAD_IMPACT, productCount: 0 },
+      },
+    });
+    serveTree(() => treeHiding([ACC]));
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(targetBox());
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: /^Аудіоаксесуари\s*у прихованій · \d+ тов\.$/,
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: d.confirm }));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+
+    expect(successToast).toHaveBeenCalledWith(
+      `${d.toastDone("Навушники")} ${d.toastHiddenAncestorCarousels("Аксесуари", 1)}`,
+    );
+    expect(d.toastHiddenAncestorCarousels("Аксесуари", 1)).toBe(
+      "«Аксесуари» прихована, тож 1 карусель головної порожня, доки ви не покажете її.",
+    );
+  });
+
+  it("«Створити нову» under a shown parent keeps the plain toast", async () => {
+    const user = userEvent.setup();
+    stub();
+    const { onDeleted } = renderDialog();
+    await ready();
+
+    await user.click(screen.getByRole("radio", { name: d.modeNew }));
+    await user.type(
+      screen.getByRole("textbox", { name: /Назва нової/ }),
+      "Аудіо",
+    );
+    await user.click(screen.getByRole("combobox", { name: d.newParent }));
+    await user.click(
+      within(await screen.findByRole("listbox")).getByRole("option", {
+        name: "Аксесуари",
+      }),
+    );
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+
+    expect(successToast.mock.calls[0][0]).toBe(
+      d.toastMoved("Навушники", 15, "Аудіо"),
+    );
+  });
 });
 
 describe("CategoryDeleteDialog — the branch the operator saw (TASK-2551)", () => {

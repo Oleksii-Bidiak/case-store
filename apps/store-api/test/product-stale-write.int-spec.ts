@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AttributeType, Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { CatalogImportRepository } from '../src/catalog-import/catalog-import.repository';
+import { takeStock } from '../src/order/stock-counter';
 import { PrismaService } from '../src/prisma';
 import { ProductDeviceCompatRepository } from '../src/product/product-device-compat.repository';
 import { ProductSpecRepository } from '../src/product/product-spec.repository';
@@ -242,22 +243,49 @@ describe('product admin writes — a stale save never overwrites a newer one (in
       expect((caught as HttpException).getStatus()).toBe(404);
     });
 
-    it('a sale between load and save is a change too: the stale stock is refused', async () => {
-      // Stock is a field of this form. If the checkout's decrement did not move the
-      // version, the operator's save would put the sold unit back on sale.
-      const version = new Date((await load()).updatedAt).toISOString();
-      await prisma.product.updateMany({
-        where: { id: productId, stock: { gte: 1 } },
-        data: { stock: { decrement: 1 } },
-      });
+    // TASK-2704: a sale is not an edit. It goes through the same helper checkout uses,
+    // which leaves the edit version alone — so the operator's open form still saves.
+    it('a sale between load and save does not refuse a save that leaves stock alone', async () => {
+      const loaded = await load();
+      const version = new Date(loaded.updatedAt).toISOString();
+      await takeStock(prisma, productId, 1);
+      const sold = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+      expect(sold.updatedAt.toISOString()).toBe(version);
 
-      const caught = await products
-        .update(productId, { stock: 5 }, version)
-        .catch((e: unknown) => e);
+      const saved = await products.update(productId, { name: 'Renamed after a sale' }, version);
 
-      expectStale(caught);
+      expect(saved.name).toBe('Renamed after a sale');
       const row = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
       expect(row.stock).toBe(4);
+    });
+
+    // The form's stock is guarded by the stock it loaded, so a save from before the sale
+    // cannot put the sold unit back on sale.
+    it('a stock edit from before a sale is refused — 409 STOCK_CHANGED with the current stock', async () => {
+      const loaded = await load();
+      const version = new Date(loaded.updatedAt).toISOString();
+      await takeStock(prisma, productId, 1);
+
+      const caught = await products
+        .update(productId, { stock: 7, expectedStock: loaded.stock }, version)
+        .catch((e: unknown) => e);
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(409);
+      expect((caught as HttpException).getResponse()).toMatchObject({ error: 'STOCK_CHANGED' });
+      expect(caught).toMatchObject({ currentStock: 4 });
+      const row = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+      expect(row.stock).toBe(4);
+    });
+
+    it('the retry with the stock the 409 named goes through', async () => {
+      const loaded = await load();
+      const version = new Date(loaded.updatedAt).toISOString();
+      await takeStock(prisma, productId, 1);
+
+      const saved = await products.update(productId, { stock: 7, expectedStock: 4 }, version);
+
+      expect(saved.stock).toBe(7);
     });
   });
 
@@ -308,6 +336,17 @@ describe('product admin writes — a stale save never overwrites a newer one (in
       expect(new Date(shown.updatedAt).toISOString()).toBe(
         new Date((await stored()).updatedAt).toISOString(),
       );
+    });
+
+    // TASK-2704: the list row was loaded before a sale; the sale is not an edit.
+    it('a sale between load and toggle does not refuse the toggle', async () => {
+      const loaded = await version();
+      await takeStock(prisma, productId, 1);
+
+      const hidden = await products.deactivate(productId, loaded);
+
+      expect(hidden.isActive).toBe(false);
+      expect((await stored()).stock).toBe(4);
     });
 
     it('shares the edit form’s version: a form save makes the row stale, a toggle makes the form stale', async () => {

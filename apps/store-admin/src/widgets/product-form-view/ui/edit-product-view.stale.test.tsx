@@ -78,6 +78,7 @@ interface Served {
   deviceModelIds: string[];
   deviceCompatVersion: string;
   attributes: Record<string, string>;
+  stock: number;
 }
 
 interface Write {
@@ -98,6 +99,7 @@ function stubServer(initial: Partial<Served> = {}) {
     deviceModelIds: [],
     deviceCompatVersion: hex(0, "c"),
     attributes: {},
+    stock: 10,
     ...initial,
   };
   const writes: Write[] = [];
@@ -110,9 +112,9 @@ function stubServer(initial: Partial<Served> = {}) {
     price: "29.99",
     compareAtPrice: null,
     sku: served.sku,
-    stock: 10,
+    stock: served.stock,
     reservedQty: 0,
-    physicalQty: 10,
+    physicalQty: served.stock,
     categoryId: CATEGORY_ID,
     groupId: null,
     brand: null,
@@ -206,7 +208,29 @@ function stubServer(initial: Partial<Served> = {}) {
         writes.push({ kind: "product", status: 409, body });
         return stale();
       }
+      // TASK-2704, as the API judges it: a stock write carries the stock the
+      // form loaded (400 without it), and a moved stock is 409 STOCK_CHANGED.
+      if (body.stock !== undefined && body.expectedStock === undefined) {
+        writes.push({ kind: "product", status: 400, body });
+        return HttpResponse.json(
+          { statusCode: 400, error: "Bad Request", message: "expectedStock" },
+          { status: 400 },
+        );
+      }
+      if (body.stock !== undefined && body.expectedStock !== served.stock) {
+        writes.push({ kind: "product", status: 409, body });
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            error: "STOCK_CHANGED",
+            message: "The stock changed",
+            currentStock: served.stock,
+          },
+          { status: 409 },
+        );
+      }
       writes.push({ kind: "product", status: 200, body });
+      served.stock = (body.stock as number | undefined) ?? served.stock;
       served.name = body.name as string;
       served.sku = (body.sku as string | undefined) ?? null;
       served.attributes =
@@ -250,7 +274,11 @@ function stubServer(initial: Partial<Served> = {}) {
     tick += 1;
     Object.assign(served, change);
   };
-  return { served, writes, colleague };
+  /** A customer's order (TASK-2704): the stock moves, the version does not. */
+  const sale = (quantity: number) => {
+    served.stock -= quantity;
+  };
+  return { served, writes, colleague, sale };
 }
 
 async function renderPage() {
@@ -399,6 +427,72 @@ describe("EditProductView — a colleague saved the product's fields (TASK-2537)
         sku: "COLLEAGUE-1",
       },
     });
+  });
+});
+
+describe("EditProductView — the stock edit is guarded by the stock it loaded (TASK-2704)", () => {
+  const stockInput = () => screen.getByLabelText(pf.stock);
+
+  it("a save that leaves the stock alone sends no stock — a sale meanwhile is no conflict", async () => {
+    const { writes, sale } = stubServer();
+    const user = await renderPage();
+    sale(1);
+
+    await user.type(nameInput(), " New");
+    await user.click(saveButton());
+    await pageIsClean();
+
+    expect(writes).toEqual([
+      expect.objectContaining({ kind: "product", status: 200 }),
+    ]);
+    expect(writes[0].body).not.toHaveProperty("stock");
+    expect(writes[0].body).not.toHaveProperty("expectedStock");
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("a stock edit sends the new stock with the stock the form loaded", async () => {
+    const { writes } = stubServer();
+    const user = await renderPage();
+
+    await user.clear(stockInput());
+    await user.type(stockInput(), "7");
+    await user.click(saveButton());
+    await pageIsClean();
+
+    expect(writes).toEqual([
+      expect.objectContaining({
+        kind: "product",
+        status: 200,
+        body: expect.objectContaining({ stock: 7, expectedStock: 10 }),
+      }),
+    ]);
+  });
+
+  it("a sale before the stock edit lands: the refusal under the field, the typed value kept, and the retry goes through", async () => {
+    const { writes, sale } = stubServer();
+    const user = await renderPage();
+    sale(2);
+
+    await user.clear(stockInput());
+    await user.type(stockInput(), "7");
+    await user.click(saveButton());
+
+    expect(
+      await screen.findByText(pf.errors.stockChanged(8)),
+    ).toBeInTheDocument();
+    expect(stockInput()).toHaveAttribute("aria-invalid", "true");
+    expect(stockInput()).toHaveValue(7);
+    expect(screen.queryByText(c.staleWriteTitle)).not.toBeInTheDocument();
+    expect(toastError).not.toHaveBeenCalled();
+
+    await user.click(saveButton());
+    await pageIsClean();
+
+    expect(writes.map((write) => `${write.kind} ${write.status}`)).toEqual([
+      "product 409",
+      "product 200",
+    ]);
+    expect(writes[1].body).toMatchObject({ stock: 7, expectedStock: 8 });
   });
 });
 

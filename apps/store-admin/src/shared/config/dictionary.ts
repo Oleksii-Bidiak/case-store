@@ -1350,6 +1350,10 @@ export const dict = {
       groupInvalid: "Оберіть коректну групу",
       brandInvalid: "Оберіть коректний бренд",
       positionInt: "Порядок позиції має бути цілим числом ≥ 0",
+      // TASK-2704: the API's 409 STOCK_CHANGED — a sale or a return moved the
+      // stock while the form was open; the form now judges the next save by it.
+      stockChanged: (current: number) =>
+        `Залишок змінився: зараз ${current} шт. (продаж або повернення). Перевірте й збережіть ще раз.`,
     },
 
     // Type-to-filter pickers (TASK-423). The category, group and brand selects
@@ -1767,7 +1771,7 @@ export const dict = {
       newParentHiddenNote: (name: string) =>
         `«${name}» прихована — нова категорія не зʼявиться в меню сайту, а перенесені товари не буде видно на сайті, доки «${name}» не покажуть.`,
       errorTargetHidden: (name: string) =>
-        `Категорію «${name}» щойно приховали — товари, перенесені туди, зникнуть із сайту. Перевірте попередження й підтвердьте ще раз. Нічого не змінилося.`,
+        `Категорію «${name}» або категорію над нею щойно приховали — товари, перенесені туди, зникнуть із сайту. Перевірте попередження й підтвердьте ще раз. Нічого не змінилося.`,
       // ── каруселі на ім'я (TASK-1776) ──
       // ДН-2.4: «1 карусель головної «Навушники тижня» перемкнеться на «X»».
       // `names` is what the row spells out (the first few); `count` is all of
@@ -1808,6 +1812,39 @@ export const dict = {
       // The closed picker shows only the path; the badge keeps «прихована»
       // next to the choice itself, not only in the warning further down.
       targetSelectedHidden: "прихована",
+      // ── ціль у прихованій гілці (TASK-2624) ──
+      // The target is shown itself, but an ancestor is hidden — the storefront
+      // hides the whole branch (`ancestorsActive`), so the products leave the
+      // site all the same; the texts name the category that has to be shown.
+      targetOptionUnderHidden: (count: number) =>
+        `у прихованій · ${count} тов.`,
+      targetSelectedUnderHidden: "у прихованій",
+      hiddenAncestorWarning: (
+        target: string,
+        ancestor: string,
+        count: number,
+        carousels = 0,
+      ) => {
+        const lead =
+          count > 0
+            ? `«${target}» лежить у прихованій «${ancestor}»: після переїзду ${countLabel(count, ["товар", "товари", "товарів"])} ${pluralUk(count, ["зникне", "зникнуть", "зникнуть"])} із сайту`
+            : `«${target}» лежить у прихованій «${ancestor}»: те, що переїде туди, не показуватиметься на сайті`;
+        const tail =
+          carousels > 0
+            ? `, а ${countLabel(carousels, ["карусель", "каруселі", "каруселей"])} головної ${pluralUk(carousels, ["нічого не показуватиме", "нічого не показуватимуть", "нічого не показуватимуть"])}`
+            : "";
+        return `${lead}${tail}, доки ви не покажете «${ancestor}».`;
+      },
+      // ── тост: товари поза сайтом через приховану категорію вище (TASK-2625) ──
+      // Appended to `toastMoved` after a move into a target under a hidden
+      // ancestor, or into a new category under a hidden parent / ancestor.
+      toastHiddenAncestorTail: (ancestor: string, carousels: number) =>
+        carousels > 0
+          ? `«${ancestor}» прихована, тож на сайті їх не видно, а ${countLabel(carousels, ["карусель", "каруселі", "каруселей"])} головної ${pluralUk(carousels, ["порожня", "порожні", "порожні"])}, доки ви не покажете її.`
+          : `«${ancestor}» прихована, тож на сайті їх не видно, доки ви не покажете її.`,
+      // No live product moved, but carousels now point into the hidden branch.
+      toastHiddenAncestorCarousels: (ancestor: string, carousels: number) =>
+        `«${ancestor}» прихована, тож ${countLabel(carousels, ["карусель", "каруселі", "каруселей"])} головної ${pluralUk(carousels, ["порожня", "порожні", "порожні"])}, доки ви не покажете її.`,
     },
     // ── лише перегляд: право видаляти без права «Категорії» (TASK-1781) ──
     // `categories:delete` reads the tree and the card (the API half of

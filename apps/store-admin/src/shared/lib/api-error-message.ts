@@ -102,6 +102,19 @@ export function apiErrorBlockers(error: unknown): PublishBlocker[] | undefined {
     : undefined;
 }
 
+/**
+ * The `currentStock` a `STOCK_CHANGED` refusal carries (TASK-2704) — the stock
+ * the product holds now, after a sale or a return moved it under an open form.
+ * Only a whole number ≥ 0 comes back; anything else is `undefined`.
+ */
+export function apiErrorCurrentStock(error: unknown): number | undefined {
+  const value = (errorBody(error) as { currentStock?: unknown } | undefined)
+    ?.currentStock;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
 /** HTTP status of a failed request, when there is one. */
 export function apiErrorStatus(error: unknown): number | undefined {
   return (error as { response?: { status?: number } })?.response?.status;

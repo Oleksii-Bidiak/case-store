@@ -22,6 +22,13 @@ import {
 import { ProductIndexer } from '../search/product-indexer';
 import type { CreateOrderParams } from './order.types';
 import type { CartWithItems } from '../cart/cart.repository';
+import { returnStock, takeStock } from './stock-counter';
+
+// TASK-2704: every stock write goes through the raw-SQL helpers, which leave the product's
+// edit version alone. Their SQL is pinned in stock-counter.spec.ts; here they are seams.
+jest.mock('./stock-counter');
+const takeStockMock = jest.mocked(takeStock);
+const returnStockMock = jest.mocked(returnStock);
 
 // ─── CacheService mock ────────────────────────────────────────────────────────
 
@@ -73,10 +80,6 @@ const makeTx = () => ({
   // TASK-627: the lines a released reservation gives back / a late payment re-takes.
   orderItem: {
     findMany: jest.fn(),
-  },
-  product: {
-    updateMany: jest.fn(),
-    update: jest.fn(),
   },
   // TASK-330: the payment attempt is settled in the same transaction as the order.
   payment: {
@@ -199,6 +202,9 @@ describe('OrderRepository', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // Reset, not clear: a test's "stock is short" must not leak into the next one.
+    takeStockMock.mockReset().mockResolvedValue(1);
+    returnStockMock.mockReset().mockResolvedValue(undefined);
     cacheMock.get.mockResolvedValue(null);
     cacheMock.set.mockResolvedValue(undefined);
     cacheMock.del.mockResolvedValue(undefined);
@@ -218,17 +224,14 @@ describe('OrderRepository', () => {
     it('decrements stock with a conditional WHERE stock >= quantity for each position', async () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', items: [] });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
 
       await repository.createFromCart(baseParams);
 
       // Every ordered position is decremented on its own product row.
-      expect(tx.product.updateMany).toHaveBeenCalledTimes(2);
-      expect(tx.product.updateMany).toHaveBeenCalledWith({
-        where: { id: 'product-uuid-1', stock: { gte: 2 } },
-        data: { stock: { decrement: 2 } },
-      });
+      expect(takeStockMock).toHaveBeenCalledTimes(2);
+      expect(takeStockMock).toHaveBeenCalledWith(tx, 'product-uuid-1', 2);
     });
 
     // ── The guest link's two columns move together (review of plan 180) ───────
@@ -242,7 +245,7 @@ describe('OrderRepository', () => {
     it('stamps the guest link with the moment it was issued, not just its hash', async () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', items: [] });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
 
       await repository.createFromCart({
@@ -265,7 +268,7 @@ describe('OrderRepository', () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', items: [] });
       // Stock was consumed by a racing order: the conditional update affects 0 rows.
-      tx.product.updateMany.mockResolvedValue({ count: 0 });
+      takeStockMock.mockResolvedValue(0);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
 
       await expect(repository.createFromCart(baseParams)).rejects.toThrow(ConflictException);
@@ -276,7 +279,7 @@ describe('OrderRepository', () => {
       const tx = makeTx();
       const created = { id: 'order-1', items: [] };
       tx.order.create.mockResolvedValue(created);
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
       const afterCreate = jest.fn().mockResolvedValue(undefined);
 
@@ -290,7 +293,7 @@ describe('OrderRepository', () => {
     it('rolls the order back when the afterCreate hook throws (atomic outbox write)', async () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', items: [] });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
       const afterCreate = jest.fn().mockRejectedValue(new Error('outbox write failed'));
 
@@ -303,7 +306,7 @@ describe('OrderRepository', () => {
     it('writes an initial null→PENDING system-authored history row in the same transaction', async () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', items: [] });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
 
       await repository.createFromCart(baseParams);
@@ -341,7 +344,7 @@ describe('OrderRepository', () => {
       // The guard is the first statement: nothing after it ran.
       expect(account.create).not.toHaveBeenCalled();
       expect(tx.order.create).not.toHaveBeenCalled();
-      expect(tx.product.updateMany).not.toHaveBeenCalled();
+      expect(takeStockMock).not.toHaveBeenCalled();
       expect(afterCreate).not.toHaveBeenCalled();
     });
   });
@@ -354,7 +357,7 @@ describe('OrderRepository', () => {
     const arrange = () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', userId: 'user-new', items: [] });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
       return tx;
     };
@@ -400,7 +403,7 @@ describe('OrderRepository', () => {
 
     it('lets an oversell roll the account back with the order (it throws out of the tx)', async () => {
       const tx = arrange();
-      tx.product.updateMany.mockResolvedValue({ count: 0 });
+      takeStockMock.mockResolvedValue(0);
       const create = jest.fn().mockResolvedValue('user-new');
 
       await expect(
@@ -457,7 +460,7 @@ describe('OrderRepository', () => {
     it('snapshots unit prices, derives the subtotal/total from those rows, and clears the cart', async () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', items: [] });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
 
       await repository.createFromCart(baseParams);
@@ -487,7 +490,7 @@ describe('OrderRepository', () => {
     it('zero-pads sub-dollar cents without float drift', async () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', items: [] });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
 
       // Single line at 9.05 → 905 cents → "9.05" (exercises the pad branch).
@@ -529,7 +532,7 @@ describe('OrderRepository', () => {
     const withTx = () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', items: [] });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
       return tx;
     };
@@ -688,7 +691,7 @@ describe('OrderRepository', () => {
     const arrangeTx = () => {
       const tx = makeTx();
       tx.order.create.mockResolvedValue({ id: 'order-1', items: [] });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
       return tx;
     };
@@ -865,11 +868,8 @@ describe('OrderRepository', () => {
       await repository.cancelAndRestock('order-1', 'admin-uuid-1');
 
       // Every position on the order is restocked.
-      expect(tx.product.update).toHaveBeenCalledTimes(2);
-      expect(tx.product.update).toHaveBeenCalledWith({
-        where: { id: 'product-uuid-1' },
-        data: { stock: { increment: 2 } },
-      });
+      expect(returnStockMock).toHaveBeenCalledTimes(2);
+      expect(returnStockMock).toHaveBeenCalledWith(tx, 'product-uuid-1', 2);
       // TASK-228: the restock is stamped so a later revive re-reserves.
       // TASK-315: guarded on restockedAt IS NULL, so it can only ever fire once.
       expect(tx.order.updateMany).toHaveBeenCalledWith({
@@ -888,7 +888,7 @@ describe('OrderRepository', () => {
         ConflictException,
       );
 
-      expect(tx.product.update).not.toHaveBeenCalled();
+      expect(returnStockMock).not.toHaveBeenCalled();
       expect(tx.orderStatusHistory.create).not.toHaveBeenCalled();
     });
 
@@ -949,7 +949,7 @@ describe('OrderRepository', () => {
           },
           data: { status: OrderStatus.CANCELLED },
         });
-        expect(tx.product.update).not.toHaveBeenCalled();
+        expect(returnStockMock).not.toHaveBeenCalled();
       });
 
       it('gives the promo slot back and writes the history row', async () => {
@@ -989,7 +989,7 @@ describe('OrderRepository', () => {
         await expect(repository.cancelAndRestock('order-1', null)).rejects.toThrow(
           ConflictException,
         );
-        expect(tx.product.update).not.toHaveBeenCalled();
+        expect(returnStockMock).not.toHaveBeenCalled();
         expect(tx.orderStatusHistory.create).not.toHaveBeenCalled();
       });
     });
@@ -1100,7 +1100,7 @@ describe('OrderRepository', () => {
     // re-take and decrements nothing: the stock is never taken twice.
     it('claims the row on restockedAt IS NOT NULL (and the status it read) before any stock moves', async () => {
       const tx = seedTx();
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
 
       await repository.reviveAndReserve('order-1', OrderStatus.PENDING, PaymentStatus.PAID, null);
 
@@ -1109,7 +1109,7 @@ describe('OrderRepository', () => {
         data: { restockedAt: null },
       });
       expect(tx.order.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
-        tx.product.updateMany.mock.invocationCallOrder[0],
+        takeStockMock.mock.invocationCallOrder[0],
       );
     });
 
@@ -1120,22 +1120,19 @@ describe('OrderRepository', () => {
       await expect(
         repository.reviveAndReserve('order-1', OrderStatus.PENDING, PaymentStatus.PAID, null),
       ).rejects.toThrow(ConflictException);
-      expect(tx.product.updateMany).not.toHaveBeenCalled();
+      expect(takeStockMock).not.toHaveBeenCalled();
       expect(tx.orderStatusHistory.create).not.toHaveBeenCalled();
     });
 
     it('conditionally re-decrements stock per position, sets the new status, and clears restockedAt', async () => {
       const tx = seedTx();
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
 
       await repository.reviveAndReserve('order-1', OrderStatus.PENDING, PaymentStatus.PAID, null);
 
       // Same oversell guard as order creation: WHERE stock >= quantity.
-      expect(tx.product.updateMany).toHaveBeenCalledTimes(2);
-      expect(tx.product.updateMany).toHaveBeenCalledWith({
-        where: { id: 'product-uuid-1', stock: { gte: 2 } },
-        data: { stock: { decrement: 2 } },
-      });
+      expect(takeStockMock).toHaveBeenCalledTimes(2);
+      expect(takeStockMock).toHaveBeenCalledWith(tx, 'product-uuid-1', 2);
       expect(tx.order.update).toHaveBeenCalledWith({
         where: { id: 'order-1' },
         data: {
@@ -1152,7 +1149,7 @@ describe('OrderRepository', () => {
     // ── TASK-251: history row uses the pre-revive status (CANCELLED) as fromStatus ──
     it('writes a STATUS history row (order.status → revived status) in the same transaction', async () => {
       const tx = seedTx();
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
 
       await repository.reviveAndReserve(
         'order-1',
@@ -1175,7 +1172,7 @@ describe('OrderRepository', () => {
     it('throws ConflictException and does not update the order when a position lacks stock', async () => {
       const tx = seedTx();
       // First line reserves fine, second line's stock is gone → whole tx throws.
-      tx.product.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+      takeStockMock.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
       await expect(
         repository.reviveAndReserve('order-1', OrderStatus.PENDING, PaymentStatus.PAID, null),
@@ -1186,8 +1183,8 @@ describe('OrderRepository', () => {
     });
 
     it('evicts list pages and per-product detail caches after commit', async () => {
-      const tx = seedTx();
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      seedTx();
+      takeStockMock.mockResolvedValue(1);
 
       await repository.reviveAndReserve('order-1', OrderStatus.PENDING, PaymentStatus.PAID, null);
 
@@ -1201,8 +1198,8 @@ describe('OrderRepository', () => {
     // the reindex leaves `/search?inStock=true` disagreeing with the PDP about
     // the same product.
     it('refreshes the search document of every product whose stock moved', async () => {
-      const tx = seedTx();
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      seedTx();
+      takeStockMock.mockResolvedValue(1);
 
       await repository.reviveAndReserve('order-1', OrderStatus.PENDING, PaymentStatus.PAID, null);
 
@@ -1210,8 +1207,8 @@ describe('OrderRepository', () => {
     });
 
     it('does not fail the write when the search engine is unreachable', async () => {
-      const tx = seedTx();
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      seedTx();
+      takeStockMock.mockResolvedValue(1);
       productIndexerMock.index.mockRejectedValueOnce(new Error('ECONNREFUSED'));
 
       await expect(
@@ -1233,7 +1230,7 @@ describe('OrderRepository', () => {
             { productId: 'product-uuid-1', quantity: 2, product: { name: 'iPhone 15 Pro Case' } },
           ],
         });
-        tx.product.updateMany.mockResolvedValue({ count: 1 });
+        takeStockMock.mockResolvedValue(1);
         tx.discountRedemption.findUnique.mockResolvedValue(null);
         tx.discount.findUnique.mockResolvedValue({ id: 'discount-1', perUserLimit: 1 });
         tx.$executeRaw.mockResolvedValue(1);
@@ -1340,7 +1337,7 @@ describe('OrderRepository', () => {
 
       it('touches no discount when the order carries no promo code', async () => {
         const tx = seedTx();
-        tx.product.updateMany.mockResolvedValue({ count: 1 });
+        takeStockMock.mockResolvedValue(1);
 
         await revive();
 
@@ -1778,7 +1775,7 @@ describe('OrderRepository', () => {
         .data;
       expect(orderData).not.toHaveProperty('status');
       expect(orderData).not.toHaveProperty('restockedAt');
-      expect(tx.product.updateMany).not.toHaveBeenCalled();
+      expect(takeStockMock).not.toHaveBeenCalled();
     });
 
     // TASK-621: a refused provider event. The row stays `current → current` (the
@@ -2144,7 +2141,7 @@ describe('OrderRepository', () => {
             },
           }),
         );
-        expect(tx.product.updateMany).not.toHaveBeenCalled();
+        expect(takeStockMock).not.toHaveBeenCalled();
       });
 
       // The race the int-spec plays for real: a release that committed after the
@@ -2157,13 +2154,13 @@ describe('OrderRepository', () => {
         await expect(
           repository.applyPaymentOutcome({ ...successPlan, stockHold: 'held' }),
         ).rejects.toThrow(ConflictException);
-        expect(tx.product.updateMany).not.toHaveBeenCalled();
+        expect(takeStockMock).not.toHaveBeenCalled();
       });
 
       it('released: re-reserves every line with the oversell guard and clears restockedAt', async () => {
         const tx = seedTx();
         tx.orderItem.findMany.mockResolvedValue(LINES);
-        tx.product.updateMany.mockResolvedValue({ count: 1 });
+        takeStockMock.mockResolvedValue(1);
 
         await repository.applyPaymentOutcome({ ...successPlan, stockHold: 'released' });
 
@@ -2172,14 +2169,8 @@ describe('OrderRepository', () => {
             where: expect.objectContaining({ restockedAt: { not: null } }),
           }),
         );
-        expect(tx.product.updateMany).toHaveBeenCalledWith({
-          where: { id: 'product-uuid-1', stock: { gte: 2 } },
-          data: { stock: { decrement: 2 } },
-        });
-        expect(tx.product.updateMany).toHaveBeenCalledWith({
-          where: { id: 'product-uuid-2', stock: { gte: 1 } },
-          data: { stock: { decrement: 1 } },
-        });
+        expect(takeStockMock).toHaveBeenCalledWith(tx, 'product-uuid-1', 2);
+        expect(takeStockMock).toHaveBeenCalledWith(tx, 'product-uuid-2', 1);
         expect(tx.order.update).toHaveBeenCalledWith({
           where: { id: 'order-1' },
           data: { restockedAt: null },
@@ -2192,20 +2183,15 @@ describe('OrderRepository', () => {
       it('released + stock gone: records the payment, takes nothing, keeps restockedAt', async () => {
         const tx = seedTx();
         tx.orderItem.findMany.mockResolvedValue(LINES);
-        tx.product.updateMany
-          .mockResolvedValueOnce({ count: 1 })
-          .mockResolvedValueOnce({ count: 0 });
+        takeStockMock.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
         await expect(
           repository.applyPaymentOutcome({ ...successPlan, stockHold: 'released' }),
         ).resolves.toBeDefined();
 
         // The first line's decrement is compensated in the same transaction.
-        expect(tx.product.update).toHaveBeenCalledWith({
-          where: { id: 'product-uuid-1' },
-          data: { stock: { increment: 2 } },
-        });
-        expect(tx.product.update).toHaveBeenCalledTimes(1);
+        expect(returnStockMock).toHaveBeenCalledWith(tx, 'product-uuid-1', 2);
+        expect(returnStockMock).toHaveBeenCalledTimes(1);
         expect(tx.order.update).not.toHaveBeenCalled();
         // The payment still landed.
         expect(tx.payment.update).toHaveBeenCalled();
@@ -2216,7 +2202,7 @@ describe('OrderRepository', () => {
       it('released: evicts product caches only when stock actually moved', async () => {
         const tx = seedTx();
         tx.orderItem.findMany.mockResolvedValue(LINES);
-        tx.product.updateMany.mockResolvedValue({ count: 1 });
+        takeStockMock.mockResolvedValue(1);
         tx.order.findUniqueOrThrow.mockResolvedValue({
           id: 'order-1',
           items: [{ productId: 'product-uuid-1', product: { slug: 'iphone-15-pro-case' } }],
@@ -2286,11 +2272,8 @@ describe('OrderRepository', () => {
 
       await repository.releaseReservation('order-1', NOW);
 
-      expect(tx.product.update).toHaveBeenCalledTimes(2);
-      expect(tx.product.update).toHaveBeenCalledWith({
-        where: { id: 'product-uuid-1' },
-        data: { stock: { increment: 2 } },
-      });
+      expect(returnStockMock).toHaveBeenCalledTimes(2);
+      expect(returnStockMock).toHaveBeenCalledWith(tx, 'product-uuid-1', 2);
     });
 
     it('leaves the order status, the payment attempts and the promo slot alone', async () => {
@@ -2307,11 +2290,11 @@ describe('OrderRepository', () => {
     });
 
     it('a losing release (paid or released meanwhile) credits nothing and reports false', async () => {
-      const tx = seedReleaseTx({ won: false });
+      seedReleaseTx({ won: false });
 
       await expect(repository.releaseReservation('order-1', NOW)).resolves.toBe(false);
 
-      expect(tx.product.update).not.toHaveBeenCalled();
+      expect(returnStockMock).not.toHaveBeenCalled();
       expect(cacheMock.delByPrefix).not.toHaveBeenCalled();
     });
 
@@ -2444,7 +2427,7 @@ describe('OrderRepository', () => {
           { productId: 'product-uuid-2', product: { slug: 'screen-protector' } },
         ],
       });
-      tx.product.updateMany.mockResolvedValue({ count: 1 });
+      takeStockMock.mockResolvedValue(1);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
 
       await repository.createFromCart(baseParams);
@@ -3492,12 +3475,12 @@ describe('OrderRepository', () => {
         calls.push('create:copy');
         return { id: 'copy-1', total: { toString: () => copyTotal }, items: [] };
       });
-      tx.product.update.mockImplementation(async () => {
+      returnStockMock.mockImplementation(async () => {
         calls.push('stock:release');
       });
-      tx.product.updateMany.mockImplementation(async () => {
+      takeStockMock.mockImplementation(async () => {
         calls.push('stock:reserve');
-        return { count: 1 };
+        return 1;
       });
       tx.discountRedemption.findUnique.mockResolvedValue(null);
       moneyMock.totalsFromLedger.mockResolvedValue({ paidKop, refundedKop });
@@ -3574,8 +3557,8 @@ describe('OrderRepository', () => {
       });
 
       expect(tx.order.create).not.toHaveBeenCalled();
-      expect(tx.product.update).not.toHaveBeenCalled();
-      expect(tx.product.updateMany).not.toHaveBeenCalled();
+      expect(returnStockMock).not.toHaveBeenCalled();
+      expect(takeStockMock).not.toHaveBeenCalled();
     });
 
     it('moves the paid money as an offset pair, capped by the copy total, and recomputes both', async () => {
@@ -3677,7 +3660,7 @@ describe('OrderRepository', () => {
       });
       expect(tx.order.updateMany).not.toHaveBeenCalled();
       expect(tx.order.create).not.toHaveBeenCalled();
-      expect(tx.product.update).not.toHaveBeenCalled();
+      expect(returnStockMock).not.toHaveBeenCalled();
     });
 
     it('offsets from an order that was ALREADY cancelled, without cancelling it again', async () => {
@@ -3689,7 +3672,7 @@ describe('OrderRepository', () => {
         'admin-uuid-1',
       );
 
-      expect(tx.product.update).not.toHaveBeenCalled();
+      expect(returnStockMock).not.toHaveBeenCalled();
       // The note still lands on the original: current → current.
       expect(tx.orderStatusHistory.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -3706,7 +3689,7 @@ describe('OrderRepository', () => {
     });
 
     it('moves no money off a live original that stays live (no cancel)', async () => {
-      const { tx } = seedCopyTx({ status: OrderStatus.PENDING, paidKop: 20_000 });
+      seedCopyTx({ status: OrderStatus.PENDING, paidKop: 20_000 });
 
       await repository.createManualCopy(
         copyParams,
@@ -3714,13 +3697,13 @@ describe('OrderRepository', () => {
         'admin-uuid-1',
       );
 
-      expect(tx.product.update).not.toHaveBeenCalled();
+      expect(returnStockMock).not.toHaveBeenCalled();
       expect(moneyMock.insertEntry).not.toHaveBeenCalled();
     });
 
     it('rolls the cancel back with the copy when the copy cannot reserve its stock', async () => {
-      const { tx } = seedCopyTx();
-      tx.product.updateMany.mockResolvedValue({ count: 0 });
+      seedCopyTx();
+      takeStockMock.mockResolvedValue(0);
 
       await expect(
         repository.createManualCopy(

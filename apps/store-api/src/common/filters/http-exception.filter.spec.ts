@@ -1,6 +1,7 @@
 import {
   ArgumentsHost,
   BadRequestException,
+  ConflictException,
   HttpException,
   HttpStatus,
   InternalServerErrorException,
@@ -10,7 +11,7 @@ import * as Sentry from '@sentry/nestjs';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { RetryAfterException } from './retry-after.exception';
 import { ValidationFailedException } from './validation-failed.exception';
-import { ProductNotReadyException } from '../../product';
+import { ProductNotReadyException, ProductStockChangedException } from '../../product';
 
 // Sentry is stubbed so the spec asserts capture behaviour without any DSN/network.
 jest.mock('@sentry/nestjs', () => ({
@@ -218,6 +219,31 @@ describe('HttpExceptionFilter', () => {
       );
 
       expect(jsonMock.mock.calls[0][0]).not.toHaveProperty('blockers');
+    });
+  });
+
+  // TASK-2704: the fourth, on the same terms. The form puts the stock the product
+  // holds now under «Залишок» and re-bases its stock guard on it.
+  describe('ProductStockChangedException', () => {
+    it('passes currentStock through with the STOCK_CHANGED code', () => {
+      filter.catch(new ProductStockChangedException(4), createHost('/api/products/p1', 'PUT'));
+
+      expect(statusMock).toHaveBeenCalledWith(HttpStatus.CONFLICT);
+      expect(jsonMock.mock.calls[0][0]).toMatchObject({
+        statusCode: 409,
+        error: 'STOCK_CHANGED',
+        message: expect.any(String),
+        currentStock: 4,
+      });
+    });
+
+    it('drops a currentStock key carried by any other exception body', () => {
+      filter.catch(
+        new ConflictException({ error: 'STOCK_CHANGED', message: 'm', currentStock: 4 }),
+        createHost(),
+      );
+
+      expect(jsonMock.mock.calls[0][0]).not.toHaveProperty('currentStock');
     });
   });
 });

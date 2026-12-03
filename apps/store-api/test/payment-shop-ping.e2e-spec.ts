@@ -98,7 +98,8 @@ describe('Shop ping on a confirmed online payment (e2e, TASK-678)', () => {
     payment: { update: jest.fn(), findFirst: jest.fn() },
     order: { updateMany: jest.fn(), update: jest.fn(), findUniqueOrThrow: jest.fn() },
     orderItem: { findMany: jest.fn() },
-    product: { updateMany: jest.fn(), update: jest.fn() },
+    // TASK-2704: stock moves through raw SQL (`order/stock-counter.ts`), never `product.*`.
+    $executeRaw: jest.fn().mockResolvedValue(1),
     orderStatusHistory: { create: jest.fn(), count: jest.fn() },
     notificationBinding: { findMany: jest.fn() },
     notificationOutbox: { create: jest.fn() },

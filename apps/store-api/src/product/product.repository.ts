@@ -18,10 +18,11 @@ import {
   ProductCategoryBusyError,
   ProductCategoryGoneError,
   ProductRestoreConflictError,
+  ProductStockChangedException,
   uniqueClashFromPrismaMeta,
 } from './product.errors';
 import { acquireAdvisoryLocks, acquireSharedAdvisoryLocks } from '../common/reorder';
-import { guardedUpdate } from '../common/concurrency';
+import { guardedUpdate, StaleWriteException } from '../common/concurrency';
 import { specsLockKey } from './product-list-locks';
 // eslint-disable-next-line local/no-deep-module-import -- cycle: category barrel > category.module > ... > product barrel > this file; a dependency-free leaf
 import { CATEGORY_TREE_LOCK_KEY } from '../category/category-locks';
@@ -233,6 +234,11 @@ export interface UpdateProductInput {
   compareAtPrice?: number | null;
   sku?: string | null;
   stock?: number;
+  /**
+   * TASK-2704: the stock the admin form loaded. Guards a `stock` write made under a
+   * version (`update`'s `expectedUpdatedAt`); never written, ignored without `stock`.
+   */
+  expectedStock?: number;
   categoryId?: string;
   groupId?: string | null;
   brandId?: string | null;
@@ -1194,6 +1200,29 @@ export class ProductRepository {
    * the subtree. Shared, not exclusive: product saves only need ordering against the
    * delete, not against each other.
    */
+  /**
+   * Why a stock-guarded form save matched no row (TASK-2704), read inside its transaction:
+   * gone → 404, edited by someone → 409 STALE_WRITE (that wins: the form reloads either
+   * way), otherwise the stock moved under it → 409 STOCK_CHANGED with the stock it holds.
+   */
+  private async stockGuardMiss(
+    tx: Prisma.TransactionClient,
+    id: string,
+    expectedUpdatedAt: string,
+    expectedStock: number,
+  ): Promise<Error> {
+    const row = await tx.product.findFirst({
+      where: { id, deletedAt: null },
+      select: { updatedAt: true, stock: true },
+    });
+    if (row === null) return new NotFoundException('Product not found');
+    if (row.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime()) {
+      return new StaleWriteException();
+    }
+    if (row.stock !== expectedStock) return new ProductStockChangedException(row.stock);
+    return new StaleWriteException();
+  }
+
   private async lockLiveCategory(tx: Prisma.TransactionClient, categoryId: string): Promise<void> {
     await this.lockCategoryTree(tx);
     await this.assertCategoryLive(tx, categoryId);
@@ -1287,9 +1316,13 @@ export class ProductRepository {
    * the order a category delete takes (tree key, then product rows). `null` is for a
    * writer with no loaded form behind it (the catalog import): the plain update.
    *
-   * A sale moves `updatedAt` too (the checkout decrements `stock`), and that is right:
-   * `stock` is a field of this form, so a form loaded before the sale must not put the
-   * sold unit back.
+   * A sale or a return does NOT move `updatedAt` (TASK-2704): orders and returns write
+   * `stock` through raw SQL (`order/stock-counter.ts`), so an operator with the product
+   * open is not refused for a change nobody made to the product. The form's own stock
+   * edit is guarded by the stock it loaded instead: when `stock` is written under a
+   * version, `expectedStock` joins the guarded WHERE, and a row whose version still
+   * matches but whose stock moved is 409 {@link ProductStockChangedException} (with
+   * `currentStock`). `expectedStock` without `stock` is ignored, and it is never a column.
    */
   update(
     id: string,
@@ -1297,7 +1330,9 @@ export class ProductRepository {
     slugRename: SlugRenameInput | undefined,
     expectedUpdatedAt: string | null,
   ): Promise<Product> {
-    const { attributes, ...rest } = data;
+    const { attributes, expectedStock, ...rest } = data;
+    const stockGuard =
+      rest.stock !== undefined && expectedStock !== undefined ? expectedStock : undefined;
     const updateData: Prisma.ProductUncheckedUpdateManyInput = {
       ...rest,
       ...(attributes !== undefined
@@ -1320,10 +1355,23 @@ export class ProductRepository {
       } else {
         await guardedUpdate(
           tx.product,
-          { where: { id, deletedAt: null }, expectedUpdatedAt },
+          {
+            where: {
+              id,
+              deletedAt: null,
+              ...(stockGuard !== undefined ? { stock: stockGuard } : {}),
+            },
+            expectedUpdatedAt,
+          },
           updateData,
           { notFound: () => new NotFoundException('Product not found') },
-        );
+        ).catch(async (error: unknown) => {
+          // guardedUpdate's own diagnosis read carries the stock in its WHERE, so a moved
+          // stock looks "gone" to it; re-read without it to tell the three apart.
+          const missed = error instanceof NotFoundException || error instanceof StaleWriteException;
+          if (stockGuard === undefined || !missed) throw error;
+          throw await this.stockGuardMiss(tx, id, expectedUpdatedAt, stockGuard);
+        });
         updated = await tx.product.findUniqueOrThrow({ where: { id } });
       }
       if (slugRename) {

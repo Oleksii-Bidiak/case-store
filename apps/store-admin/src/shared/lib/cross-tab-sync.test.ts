@@ -142,4 +142,70 @@ describe("refetchesInBackground", () => {
     stop.forEach((unsubscribe) => unsubscribe());
     client.clear();
   });
+
+  // TASK-2690: the treegrid opts out only while a move is in progress.
+  it("resolves a function option against the query: true refetches, false skips", () => {
+    const client = new QueryClient();
+    const queryFn = () => Promise.resolve(1);
+    let busy = false;
+    const tree = new QueryObserver(client, {
+      queryKey: ["tree"],
+      queryFn,
+      refetchOnWindowFocus: () => !busy,
+    });
+    const stop = tree.subscribe(() => {});
+    const query = client.getQueryCache().find({ queryKey: ["tree"] })!;
+
+    expect(refetchesInBackground(query)).toBe(true);
+    busy = true;
+    expect(refetchesInBackground(query)).toBe(false);
+
+    stop();
+    client.clear();
+  });
+
+  it("hands the query itself to a function option", () => {
+    const client = new QueryClient();
+    const option = jest.fn(() => true);
+    const observer = new QueryObserver(client, {
+      queryKey: ["tree"],
+      queryFn: () => Promise.resolve(1),
+      refetchOnWindowFocus: option,
+    });
+    const stop = observer.subscribe(() => {});
+    const query = client.getQueryCache().find({ queryKey: ["tree"] })!;
+    option.mockClear();
+
+    refetchesInBackground(query);
+    expect(option).toHaveBeenCalledWith(query);
+
+    stop();
+    client.clear();
+  });
+
+  // TASK-2690: an observer's option may remember that it refused (to catch the
+  // re-read up later) — so it is asked even when an earlier one already said no.
+  it("asks every observer's function option, also after one has refused", () => {
+    const client = new QueryClient();
+    const queryFn = () => Promise.resolve(1);
+    const first = jest.fn(() => false);
+    const second = jest.fn(() => false);
+    const stop = [first, second].map((option) =>
+      new QueryObserver(client, {
+        queryKey: ["tree"],
+        queryFn,
+        refetchOnWindowFocus: option,
+      }).subscribe(() => {}),
+    );
+    const query = client.getQueryCache().find({ queryKey: ["tree"] })!;
+    first.mockClear();
+    second.mockClear();
+
+    expect(refetchesInBackground(query)).toBe(false);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    stop.forEach((unsubscribe) => unsubscribe());
+    client.clear();
+  });
 });

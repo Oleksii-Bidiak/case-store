@@ -214,17 +214,22 @@ export type ProductUpdateFields = Omit<UpdateProductDto, "expectedUpdatedAt">;
  * - UPDATE (`isUpdate` true): blank → `null` (explicit clear). With `undefined`
  *   Prisma would treat the field as "no change", so a once-set override could
  *   never be blanked back to the auto-derived value (TASK-245).
+ *
+ * Stock (TASK-2704): CREATE always sends it. UPDATE sends it only with
+ * `expectedStock` — the stock the form loaded — and leaves it out otherwise: a
+ * sale or a return moves the stock without moving the product's version, so a
+ * save that re-sent the stock it loaded would put a sold unit back on sale.
  */
 export function productFormValuesToDto(
   values: ProductFormValues,
 ): CreateProductDto;
 export function productFormValuesToDto(
   values: ProductFormValues,
-  options: { isUpdate: true },
+  options: { isUpdate: true; expectedStock?: number },
 ): ProductUpdateFields;
 export function productFormValuesToDto(
   values: ProductFormValues,
-  options: { isUpdate?: boolean } = {},
+  options: { isUpdate?: boolean; expectedStock?: number } = {},
 ): CreateProductDto | ProductUpdateFields {
   const slug = values.slug?.trim();
   const description = values.description?.trim();
@@ -260,7 +265,11 @@ export function productFormValuesToDto(
     price: values.price,
     compareAtPrice: values.compareAtPrice,
     sku: sku ? sku : undefined,
-    stock: values.stock,
+    ...(!options.isUpdate
+      ? { stock: values.stock }
+      : options.expectedStock !== undefined
+        ? { stock: values.stock, expectedStock: options.expectedStock }
+        : {}),
     categoryId: values.categoryId,
     groupId: groupId ? groupId : undefined,
     brandId: brandId ? brandId : undefined,

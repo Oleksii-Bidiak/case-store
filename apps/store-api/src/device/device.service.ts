@@ -169,7 +169,8 @@ export class DeviceService {
 
   /**
    * Toggle a brand's visibility (admin). 409 STALE_WRITE when `expectedUpdatedAt` — the
-   * list row's `updatedAt` — is no longer current (TASK-2673).
+   * list row's `updatedAt` — is no longer current (TASK-2673). Purges the model hubs
+   * like {@link updateBrand}: a hub shows its brand (TASK-2696).
    */
   async setBrandActive(
     id: string,
@@ -181,6 +182,7 @@ export class DeviceService {
       throw new NotFoundException('Device brand not found');
     }
     const updated = await this.deviceRepository.updateBrand(id, { isActive }, expectedUpdatedAt);
+    await this.purgeDeviceHubs();
     return DeviceBrandEntity.fromPrisma(updated);
   }
 

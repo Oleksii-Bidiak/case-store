@@ -1,6 +1,7 @@
 import {
   apiErrorBlockers,
   apiErrorCode,
+  apiErrorCurrentStock,
   apiErrorFieldErrors,
   apiErrorMessage,
   apiErrorStatus,
@@ -127,6 +128,32 @@ describe("apiErrorBlockers", () => {
     expect(apiErrorBlockers(notReady("photo"))).toBeUndefined();
     expect(apiErrorBlockers(notReady(["photo", "stock"]))).toBeUndefined();
     expect(apiErrorBlockers(new Error("Network Error"))).toBeUndefined();
+  });
+});
+
+/** TASK-2704: the stock a product holds now, off a 409 STOCK_CHANGED. */
+describe("apiErrorCurrentStock", () => {
+  const changed = (currentStock: unknown) =>
+    axiosError(409, {
+      statusCode: 409,
+      error: "STOCK_CHANGED",
+      message: "The stock changed",
+      currentStock,
+    });
+
+  it("returns the stock the server named", () => {
+    expect(apiErrorCurrentStock(changed(8))).toBe(8);
+    expect(apiErrorCurrentStock(changed(0))).toBe(0);
+  });
+
+  it("returns undefined for an absent or malformed stock", () => {
+    expect(
+      apiErrorCurrentStock(axiosError(409, { error: "X" })),
+    ).toBeUndefined();
+    expect(apiErrorCurrentStock(changed("8"))).toBeUndefined();
+    expect(apiErrorCurrentStock(changed(-1))).toBeUndefined();
+    expect(apiErrorCurrentStock(changed(1.5))).toBeUndefined();
+    expect(apiErrorCurrentStock(new Error("Network Error"))).toBeUndefined();
   });
 });
 

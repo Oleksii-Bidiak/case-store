@@ -334,7 +334,10 @@ Every admin edit sends the version it started from: `expectedUpdatedAt` = the ro
 synonyms, specs, compatibility). A mismatch is 409 `STALE_WRITE` (orders keep `ORDER_STALE`). Every
 flat reorder sends `expectedIds` = the exact order the tab loaded; a different order, or a row added
 or removed meanwhile, is 409 `REORDER_STALE`. Counters and sort-order writes never move a version,
-so a drag or a redemption does not make an open form stale. See
+so a drag or a redemption does not make an open form stale. Order and return stock writes are such
+counters (`order/stock-counter.ts`, TASK-2704); the product form therefore sends `stock` only when
+the field was edited, with `expectedStock` = the stock it loaded, and a sale in between is 409
+`STOCK_CHANGED` with `currentStock`, shown under the field. See
 `apps/store-api/src/common/concurrency/` and `apps/store-api/src/common/reorder/sort-order-sql.util.ts`.
 
 ### 8b. The form contract

@@ -395,6 +395,26 @@ describe('DeviceService', () => {
         LOADED_AT,
       );
     });
+
+    it.each([false, true])(
+      'purges the storefront model hubs after setting isActive=%s — the hub shows the brand (TASK-2696)',
+      async (isActive) => {
+        deviceRepositoryMock.findBrandById.mockResolvedValue(mockBrand);
+        deviceRepositoryMock.updateBrand.mockResolvedValue({ ...mockBrand, isActive });
+
+        await service.setBrandActive(mockBrand.id, isActive, LOADED_AT);
+
+        expect(revalidationMock.revalidate).toHaveBeenCalledWith(DEVICE_HUBS_REVALIDATE_TARGET);
+      },
+    );
+
+    it('does not purge when the guarded write is refused', async () => {
+      deviceRepositoryMock.findBrandById.mockResolvedValue(mockBrand);
+      deviceRepositoryMock.updateBrand.mockRejectedValue(new Error('stale'));
+
+      await expect(service.setBrandActive(mockBrand.id, false, LOADED_AT)).rejects.toThrow('stale');
+      expect(revalidationMock.revalidate).not.toHaveBeenCalled();
+    });
   });
 
   describe('setModelActive', () => {

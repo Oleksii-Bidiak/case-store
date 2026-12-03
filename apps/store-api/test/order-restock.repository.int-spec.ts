@@ -160,6 +160,18 @@ describe('OrderRepository.cancelAndRestock — concurrency (integration)', () =>
     expect(order.restockedAt).not.toBeNull();
   });
 
+  // TASK-2704: `updated_at` is the admin form's edit version; a restock is not an edit.
+  it('credits the stock without moving the product’s edit version', async () => {
+    const orderId = await placeOrder();
+    const before = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+
+    await repo.cancelAndRestock(orderId, userId);
+
+    const after = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+    expect(after.stock).toBe(INITIAL_STOCK);
+    expect(after.updatedAt.toISOString()).toBe(before.updatedAt.toISOString());
+  });
+
   // THE REGRESSION TEST. Both cancels are fired without awaiting the first, so
   // they genuinely race inside Postgres.
   it('credits the stock only ONCE when two cancels race', async () => {

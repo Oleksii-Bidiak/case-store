@@ -41,6 +41,12 @@ export const ProductErrorCode = {
    * carries `blockers`, the unmet requirements in checklist order.
    */
   NOT_READY: 'PRODUCT_NOT_READY',
+  /**
+   * The admin form's stock edit was judged against the stock it loaded (`expectedStock`)
+   * and the row holds another one — a sale, a cancel or a return moved it meanwhile, a 409
+   * (TASK-2704). Nothing was written; the body carries `currentStock`.
+   */
+  STOCK_CHANGED: 'STOCK_CHANGED',
 } as const;
 
 export type ProductErrorCode = (typeof ProductErrorCode)[keyof typeof ProductErrorCode];
@@ -221,5 +227,23 @@ export class ProductNotReadyException extends BadRequestException {
       message: `The product is not ready to be shown — missing: ${blockers.join(', ')}`,
     });
     this.blockers = blockers;
+  }
+}
+
+/**
+ * The 409 a form save answers when the stock it would overwrite is no longer the stock
+ * the form loaded (TASK-2704): {@link ProductErrorCode.STOCK_CHANGED} plus `currentStock`.
+ * Orders and returns move `stock` without moving `updatedAt`, so this — not STALE_WRITE —
+ * is what keeps a form opened before a sale from putting the sold unit back.
+ *
+ * `currentStock` reaches the client because `HttpExceptionFilter` passes it through for an
+ * instance of THIS class only — the same by-class terms as `blockers`.
+ */
+export class ProductStockChangedException extends ConflictException {
+  constructor(readonly currentStock: number) {
+    super({
+      error: ProductErrorCode.STOCK_CHANGED,
+      message: `The stock changed since the form was loaded — it is ${currentStock} now`,
+    });
   }
 }

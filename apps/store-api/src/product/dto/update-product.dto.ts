@@ -1,4 +1,5 @@
 import {
+  IsDefined,
   IsNotEmpty,
   IsString,
   IsOptional,
@@ -145,6 +146,28 @@ export class UpdateProductDto {
   @Min(0, { message: 'Stock cannot be negative' })
   stock?: number;
 
+  /**
+   * TASK-2704: REQUIRED whenever `stock` is sent — the stock the form loaded. Orders and
+   * returns move `stock` without moving `updatedAt`, so the stock write is guarded by this
+   * value instead: a sale or a return in between is 409 STOCK_CHANGED (with
+   * `currentStock`), never a silent undo of the sale. Sent without `stock` it is ignored.
+   */
+  @ApiProperty({
+    description:
+      'The stock the form loaded — required when `stock` is sent. If the product holds ' +
+      'another stock now (a sale, a cancel or a return moved it), the save is refused with ' +
+      '409 STOCK_CHANGED and `currentStock`. Ignored without `stock` (TASK-2704)',
+    example: 42,
+    required: false,
+    minimum: 0,
+  })
+  @ValidateIf((o: UpdateProductDto) => o.stock !== undefined || o.expectedStock !== undefined)
+  @IsDefined({ message: 'expectedStock is required when stock is sent' })
+  @Type(() => Number)
+  @IsInt({ message: 'expectedStock must be an integer' })
+  @Min(0, { message: 'expectedStock cannot be negative' })
+  expectedStock?: number;
+
   @ApiProperty({
     description: 'Category ID',
     example: '550e8400-e29b-41d4-a716-446655440000',
@@ -250,8 +273,8 @@ export class UpdateProductDto {
   /**
    * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the form loaded.
    * Of two tabs saving one product, the later save is refused (409 STALE_WRITE)
-   * instead of silently undoing the first. A sale moves it too (`stock` is on this
-   * form). The specs and compat sections carry their own tokens and do not move it.
+   * instead of silently undoing the first. A sale or a return does not move it
+   * (TASK-2704). The specs and compat sections carry their own tokens and do not move it.
    */
   @IsExpectedUpdatedAt()
   expectedUpdatedAt!: string;
