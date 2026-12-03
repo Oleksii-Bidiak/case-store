@@ -61,14 +61,26 @@ export interface CategoryMoveToDialogProps {
     movingId: string,
     options?: { focusOnSuccess?: boolean },
   ) => void;
+  /**
+   * The treegrid's "a move is in progress" (TASK-2690). This dialog stays
+   * mounted and observes the same tree query, and TanStack refetches on focus
+   * when ANY observer allows it — so it must defer to the treegrid, or a focus
+   * refetch would still land in the middle of a move.
+   */
+  isTreeBusy?: () => boolean;
 }
+
+const NEVER_BUSY = () => false;
 
 export function CategoryMoveToDialog({
   categoryId,
   onOpenChange,
   onMove,
+  isTreeBusy = NEVER_BUSY,
 }: CategoryMoveToDialogProps) {
-  const treeQuery = useCategoryControllerGetAdminTree();
+  const treeQuery = useCategoryControllerGetAdminTree({
+    query: { refetchOnWindowFocus: () => !isTreeBusy() },
+  });
   const items = flattenAdminCategoryTree(treeQuery.data?.data);
 
   const [parentValue, setParentValue] = useState<string>(ROOT_OPTION);

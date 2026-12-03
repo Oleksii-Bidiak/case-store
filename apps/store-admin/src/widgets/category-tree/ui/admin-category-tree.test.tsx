@@ -13,6 +13,7 @@
  * what the §7.5 "collapse with focus inside" rule is about) and on a menu item.
  */
 
+import { focusManager } from "@tanstack/react-query";
 import { http, HttpResponse, delay } from "msw";
 import {
   act,
@@ -27,6 +28,10 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { resetReorderLock } from "@/shared/lib/reorder-lock";
+import {
+  RETURN_REFETCH_AFTER_MS,
+  useRefetchOnReturn,
+} from "@/shared/lib/use-refetch-on-return";
 import { countLabel } from "@/shared/lib/plural";
 import { getCategoryControllerGetAdminTreeQueryKey } from "@/entities/category";
 import { toast } from "@/shared/ui/toast";
@@ -2045,5 +2050,152 @@ describe("AdminCategoryTree — category icons (TASK-1956)", () => {
     ]);
     await renderTree();
     expect(screen.queryByText(ic.missingRootsBody)).not.toBeInTheDocument();
+  });
+});
+
+/* ───── background re-reads only when no move is in progress (TASK-2690) ───── */
+
+describe("AdminCategoryTree — background re-reads (TASK-2690)", () => {
+  const tt = dict.categories.tree;
+
+  /** The app mounts `useRefetchOnReturn` once, in its providers. */
+  function RefetchOnReturn() {
+    useRefetchOnReturn();
+    return null;
+  }
+
+  async function renderTreeWithReturn() {
+    renderWithProviders(
+      <>
+        <RefetchOnReturn />
+        <AdminCategoryTree />
+      </>,
+      { auth: WRITER },
+    );
+    await screen.findByRole("treegrid");
+    await waitFor(() => expect(dataRows().length).toBeGreaterThan(0));
+  }
+
+  /** Away from the tab long enough, then back (the TASK-2540 rule). */
+  function returnToTab() {
+    let visibility: DocumentVisibilityState = "visible";
+    const visibilitySpy = jest
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility);
+    const start = Date.now();
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(start);
+    act(() => {
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    nowSpy.mockReturnValue(start + RETURN_REFETCH_AFTER_MS);
+    act(() => {
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    nowSpy.mockRestore();
+    visibilitySpy.mockRestore();
+  }
+
+  /** The window loses focus and gets it back. */
+  function refocusWindow() {
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    focusManager.setFocused(undefined);
+  }
+
+  /** Give any refetch the triggers above started time to reach the handler. */
+  const settle = () =>
+    act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+  it("re-reads the tree on a return to the tab when nothing is moving", async () => {
+    mockReorder();
+    await renderTreeWithReturn();
+    const before = treeReads;
+
+    returnToTab();
+
+    await waitFor(() => expect(treeReads).toBe(before + 1));
+  });
+
+  it("re-reads the tree on window focus when nothing is moving", async () => {
+    mockReorder();
+    await renderTreeWithReturn();
+    const before = treeReads;
+
+    refocusWindow();
+
+    await waitFor(() => expect(treeReads).toBe(before + 1));
+  });
+
+  it("does not re-read while a row is held in keyboard move mode", async () => {
+    mockReorder();
+    await renderTreeWithReturn();
+    rowEl(B).focus();
+    fireEvent.keyDown(rowEl(B), { key: " " });
+    fireEvent.keyDown(rowEl(B), { key: "ArrowUp" });
+    const before = treeReads;
+
+    returnToTab();
+    refocusWindow();
+    await settle();
+
+    expect(treeReads).toBe(before);
+    expect(rowEl(B)).toHaveAttribute("data-grabbed", "true");
+    expect(visibleIds()).toEqual([B, A, A1, A2, C]);
+  });
+
+  it("does not re-read while a reorder PATCH is in flight", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockReorder(async () => {
+      await gate;
+      return HttpResponse.json(treeResponse());
+    });
+    await renderTreeWithReturn();
+    rowEl(B).focus();
+    fireEvent.keyDown(rowEl(B), {
+      key: "ArrowUp",
+      altKey: true,
+      shiftKey: true,
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("treegrid")).toHaveAttribute("aria-busy", "true"),
+    );
+    const before = treeReads;
+
+    returnToTab();
+    refocusWindow();
+    await settle();
+
+    expect(treeReads).toBe(before);
+
+    release();
+    await waitFor(() =>
+      expect(screen.getByRole("treegrid")).toHaveAttribute(
+        "aria-busy",
+        "false",
+      ),
+    );
+  });
+
+  it("does not re-read while «Перемістити в…» is open", async () => {
+    mockReorder();
+    await renderTreeWithReturn();
+    rowEl(A1).focus();
+    fireEvent.keyDown(rowEl(A1), { key: "F10", shiftKey: true });
+    fireEvent.click(await screen.findByRole("menuitem", { name: tt.moveTo }));
+    await screen.findByRole("dialog");
+    const before = treeReads;
+
+    returnToTab();
+    refocusWindow();
+    await settle();
+
+    expect(treeReads).toBe(before);
   });
 });

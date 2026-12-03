@@ -101,13 +101,17 @@ export function subscribeToWrites(listener: WriteListener): () => void {
 
 /**
  * Whether a background refetch (another tab's write, a return to the tab) may
- * touch this query: not when an observer opted out of focus refetches. The
- * category treegrid does (`use-admin-category-tree-query.ts`, plan 158 §5) —
- * a refetch in the middle of a move would make the rows jump — and a forced
- * refetch must honour that the same way the focus one does.
+ * touch this query: not when an observer opts out of focus refetches RIGHT
+ * NOW. The option may be a function of the query; it is resolved here at the
+ * moment of the refetch. The category treegrid uses that
+ * (`use-admin-category-tree-query.ts`, plan 158 §5, TASK-2690): it opts out
+ * only while a move is in progress — a refetch then would make the rows jump —
+ * and a forced refetch must honour that the same way the focus one does.
  */
 export function refetchesInBackground(query: Query): boolean {
-  return !query.observers.some(
-    (observer) => observer.options.refetchOnWindowFocus === false,
-  );
+  return !query.observers.some((observer) => {
+    const option = observer.options.refetchOnWindowFocus;
+    const resolved = typeof option === "function" ? option(query) : option;
+    return resolved === false;
+  });
 }

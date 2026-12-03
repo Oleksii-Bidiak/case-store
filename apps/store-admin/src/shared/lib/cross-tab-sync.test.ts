@@ -142,4 +142,44 @@ describe("refetchesInBackground", () => {
     stop.forEach((unsubscribe) => unsubscribe());
     client.clear();
   });
+
+  // TASK-2690: the treegrid opts out only while a move is in progress.
+  it("resolves a function option against the query: true refetches, false skips", () => {
+    const client = new QueryClient();
+    const queryFn = () => Promise.resolve(1);
+    let busy = false;
+    const tree = new QueryObserver(client, {
+      queryKey: ["tree"],
+      queryFn,
+      refetchOnWindowFocus: () => !busy,
+    });
+    const stop = tree.subscribe(() => {});
+    const query = client.getQueryCache().find({ queryKey: ["tree"] })!;
+
+    expect(refetchesInBackground(query)).toBe(true);
+    busy = true;
+    expect(refetchesInBackground(query)).toBe(false);
+
+    stop();
+    client.clear();
+  });
+
+  it("hands the query itself to a function option", () => {
+    const client = new QueryClient();
+    const option = jest.fn(() => true);
+    const observer = new QueryObserver(client, {
+      queryKey: ["tree"],
+      queryFn: () => Promise.resolve(1),
+      refetchOnWindowFocus: option,
+    });
+    const stop = observer.subscribe(() => {});
+    const query = client.getQueryCache().find({ queryKey: ["tree"] })!;
+    option.mockClear();
+
+    refetchesInBackground(query);
+    expect(option).toHaveBeenCalledWith(query);
+
+    stop();
+    client.clear();
+  });
 });

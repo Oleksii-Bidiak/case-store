@@ -269,7 +269,13 @@ function CategoryTreeView() {
 
   const search = (searchParams.get("search") ?? "").trim();
 
-  const query = useAdminCategoryTreeQuery();
+  // TASK-2690: a move in progress (PATCH in flight, keyboard move-mode
+  // preview, «Перемістити в…» open) holds off the background re-reads. The
+  // query is created before the values it depends on, so it reads a ref that
+  // the layout effect below keeps current.
+  const busyRef = useRef(false);
+  const isBusy = useCallback(() => busyRef.current, []);
+  const query = useAdminCategoryTreeQuery(isBusy);
   const serverItems = useMemo(
     () => flattenAdminCategoryTree(query.data?.data),
     [query.data],
@@ -306,6 +312,11 @@ function CategoryTreeView() {
     items: serverItems,
     onFocusRow: focusRow,
   });
+
+  const busy = reorder.isPending || moveState !== null || moveToId !== null;
+  useLayoutEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
 
   /* ── multi-select (TASK-293) ────────────────────────────────────────────── */
 
@@ -1391,6 +1402,7 @@ function CategoryTreeView() {
 
       <CategoryMoveToDialog
         categoryId={moveToId}
+        isTreeBusy={isBusy}
         onOpenChange={(open) => {
           if (!open) setMoveToId(null);
         }}
