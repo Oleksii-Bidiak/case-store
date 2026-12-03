@@ -1406,6 +1406,63 @@ describe("CategoryDeleteDialog — a hidden target (TASK-1837)", () => {
     ]);
   });
 
+  it("409 CATEGORY_MOVE_TARGET_HIDDEN for a hidden ANCESTOR: the re-read tree names the ancestor, in the warning and the toast", async () => {
+    const user = userEvent.setup();
+    let hidden = false;
+    let refusals = 0;
+    stub({
+      impacts: {
+        [HEAD]: { ...HEAD_IMPACT, carouselCount: 0, carousels: [] },
+      },
+      respond: () => {
+        if (refusals > 0)
+          return deleted({ targetId: AUDIO, movedProducts: 15 });
+        refusals += 1;
+        // Someone hid the target's PARENT while the dialog was open.
+        hidden = true;
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            error: "CATEGORY_MOVE_TARGET_HIDDEN",
+            message: "hidden",
+          },
+          { status: 409 },
+        );
+      },
+    });
+    serveTree(() => (hidden ? treeHiding([ACC]) : TREE));
+    const { onDeleted } = renderDialog();
+    await ready();
+    await pickTarget(user, "Аудіоаксесуари");
+
+    await user.click(confirm());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      d.errorTargetHidden("Аудіоаксесуари"),
+    );
+    expect(
+      await screen.findByText(
+        d.hiddenAncestorWarning("Аудіоаксесуари", "Аксесуари", 15, 0),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/прихована: після переїзду/),
+    ).not.toBeInTheDocument();
+
+    await user.click(confirm());
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+    expect(bodies).toEqual([
+      { moveToId: AUDIO, expectedBranchVersion: BRANCH_VERSION },
+      {
+        moveToId: AUDIO,
+        allowHiddenTarget: true,
+        expectedBranchVersion: BRANCH_VERSION,
+      },
+    ]);
+    expect(successToast.mock.calls[0][0]).toBe(
+      "Категорію «Навушники» видалено. 15 товарів тепер у «Аудіоаксесуари». «Аксесуари» прихована, тож на сайті їх не видно, доки ви не покажете її.",
+    );
+  });
+
   it("«Створити нову» under a hidden parent: the note says the moved products are off the site, no consent (TASK-2552)", async () => {
     const user = userEvent.setup();
     stub();
