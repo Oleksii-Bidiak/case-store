@@ -7,11 +7,11 @@ import { SALES_BASE_STATUSES } from './sales-base';
 
 /** Money and count of one range, before net and average are derived. */
 export interface SalesTotals {
-  /** Σ `orders.total` of the sales base created in the range. */
+  /** Σ `LEAST(total, received)` of the sales base created in the range (TASK-2492). */
   sales: number;
   /** Money that went back in the range — the ledger's OUT entries, net of reversals. */
   refunds: number;
-  /** Orders of the sales base created in the range. */
+  /** Orders of the sales base created in the range that received any money. */
   orders: number;
 }
 
@@ -34,9 +34,10 @@ const SALES_BASE = SALES_BASE_STATUSES;
  * The sales report's money, in raw SQL (TASK-686, plan 188).
  *
  * ── The formula (owner decisions B-8 and 2026-09-26) ────────────────────────
- * - **Sales** of a range: Σ `orders.total` and the count of orders in
- *   {@link SALES_BASE} whose `created_at` falls in it. A later refund never
- *   touches this number.
+ * - **Sales** of a range: the orders in {@link SALES_BASE} whose `created_at`
+ *   falls in it, each at `LEAST(orders.total, received)` — `received` being Σ
+ *   its live IN ledger entries net of reversals (TASK-2492) — and their count.
+ *   A later refund never touches this number.
  * - **Refunds** of a range: every refund EVENT dated in it (see
  *   {@link refundEvents}) — a return marked REFUNDED, dated by `resolved_at`,
  *   plus the full-refund residual of an order whose payment is now REFUNDED,
@@ -158,15 +159,34 @@ function inRange(range: ReportRange | null): Prisma.Sql {
 }
 
 /**
- * Every sale, one row per order: `(at, amount)` — an order of the sales base,
- * dated by its creation. A plain projection, so the planner pushes the range
- * predicate straight down onto `orders.created_at`.
+ * Every sale, one row per order: `(at, amount)` in hryvnias — an order of the
+ * sales base, dated by its creation, at the money it actually received:
+ * `LEAST(total, received)` (TASK-2492). `received` is Σ the order's live IN
+ * entries, reversals subtracted; refunds never reduce it, they are events of
+ * their own day. So a refunded prepayment of 500 on a 2000 order is a sale of
+ * 500, not 2000. An order that received nothing is no sale and no order.
+ *
+ * The R2 backfill wrote an IN entry for every PAID / PARTIALLY_REFUNDED /
+ * REFUNDED order, so there is no `orders.total` fallback.
  */
 function saleEvents(): Prisma.Sql {
   return Prisma.sql`
-    SELECT o.created_at AS at, o.total AS amount
-    FROM orders o
-    WHERE o.payment_status IN ${SALES_BASE}
+    SELECT s.at, s.amount
+    FROM (
+      SELECT o.created_at AS at, LEAST(o.total, COALESCE(r.received, 0)) AS amount
+      FROM orders o
+      LEFT JOIN (
+        SELECT m.order_id,
+               SUM(CASE WHEN m.reversal_of_id IS NULL THEN m.amount_kop ELSE -m.amount_kop END)::numeric
+                 / 100 AS received
+        FROM order_money_entries m
+        WHERE m.direction = 'IN'
+          AND m.voided_at IS NULL
+        GROUP BY m.order_id
+      ) r ON r.order_id = o.id
+      WHERE o.payment_status IN ${SALES_BASE}
+    ) s
+    WHERE s.amount > 0
   `;
 }
 
