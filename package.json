@@ -14,7 +14,7 @@
     "prelint": "npm run codegen",
     "lint": "npm run lint -w apps/store-api -w apps/store-client -w apps/store-admin",
     "pretest": "npm run codegen",
-    "test": "npm run test -w apps/store-api -w apps/store-client -w apps/store-admin",
+    "test": "npm run test -w apps/store-api -w apps/store-client -w apps/store-admin --",
     "test:e2e": "npm run test:e2e -w apps/store-api",
     "test:e2e:pw": "playwright test",
     "pretypecheck": "npm run codegen",

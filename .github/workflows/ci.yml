@@ -47,8 +47,9 @@ permissions:
 # "Cannot resolve environment variable: DATABASE_URL" — which is why the
 # workspace's own `db:generate` script cannot be used here.
 #
-# node-version is 22 (not 20) on every job that ends up running orval:
-# orval@8.21 declares `engines.node >= 22.18` and refuses to start on 20.
+# node-version is 22 on EVERY job (TASK-2578): Node 20 reached end of life in
+# April 2026, and the store-api image runs node:22-alpine, so CI tests the
+# runtime that ships. orval@8.21 also declares `engines.node >= 22.18`.
 # ────────────────────────────────────────────────────────────────────────────
 #
 # ────────────────────────────────────────────────────────────────────────────
@@ -360,7 +361,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npx prisma generate --schema=apps/store-api/prisma/schema.prisma
@@ -419,7 +420,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npx prisma generate --schema=apps/store-api/prisma/schema.prisma
@@ -493,7 +494,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npx prisma generate --schema=apps/store-api/prisma/schema.prisma
@@ -528,9 +529,6 @@ jobs:
   # deliberately NOT in the deploy jobs' `needs:` — those export the spec
   # themselves before building images, so a stale committed spec cannot reach an
   # image. The risk this covers is drift in the repo, not in a deployment.
-  #
-  # node 20 is fine here: this job never runs orval (which needs >= 22.18), only
-  # ts-node + Nest, exactly like the deploy jobs' export step.
   # ──────────────────────────────────────────────────────────────────────────
   contract-freshness:
     name: OpenAPI Contract Freshness
@@ -560,7 +558,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npx prisma generate --schema=apps/store-api/prisma/schema.prisma
@@ -707,7 +705,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
 
@@ -1118,7 +1116,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
 
