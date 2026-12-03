@@ -325,7 +325,9 @@ export class NotificationOutboxService {
    */
   async dispatchDue(): Promise<DispatchResult> {
     if (this.dispatchInProgress) {
-      this.logger.debug(
+      // warn: production logs at info, and a pass that outlives the cron
+      // interval (a slow SMTP) is exactly what an operator needs to see.
+      this.logger.warn(
         { event: 'mailOutbox.dispatch.skipped' },
         'Outbox dispatch skipped — the previous pass is still running',
       );

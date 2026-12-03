@@ -611,7 +611,9 @@ describe('NotificationOutboxService', () => {
       expect(mailServiceMock.sendOrderConfirmationPayload).toHaveBeenCalledTimes(1);
       expect(repositoryMock.claimDue).toHaveBeenCalledTimes(1);
       await expect(second).resolves.toEqual({ sent: 0, retried: 0, failed: 0 });
-      expect(loggerMock.debug).toHaveBeenCalledWith(
+      // warn, not debug: production logs at info, and the skip is the only trace
+      // of a pass that outlived the cron interval (SYS-62).
+      expect(loggerMock.warn).toHaveBeenCalledWith(
         expect.objectContaining({ event: 'mailOutbox.dispatch.skipped' }),
         expect.any(String),
       );
@@ -627,7 +629,7 @@ describe('NotificationOutboxService', () => {
       await service.dispatchDue();
 
       expect(repositoryMock.claimDue).toHaveBeenCalledTimes(CHANNEL_COUNT * 2);
-      expect(loggerMock.debug).not.toHaveBeenCalledWith(
+      expect(loggerMock.warn).not.toHaveBeenCalledWith(
         expect.objectContaining({ event: 'mailOutbox.dispatch.skipped' }),
         expect.anything(),
       );
