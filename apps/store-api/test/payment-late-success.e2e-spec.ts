@@ -81,7 +81,8 @@ describe('LiqPay success callback after TTL auto-cancel (e2e, TASK-619)', () => 
     payment: { findUnique: jest.fn(), update: jest.fn(), findFirst: jest.fn() },
     paymentEvent: { create: jest.fn(), delete: jest.fn() },
     order: { update: jest.fn(), updateMany: jest.fn(), findUniqueOrThrow: jest.fn() },
-    product: { update: jest.fn(), updateMany: jest.fn() },
+    // TASK-2704: stock moves through raw SQL (`order/stock-counter.ts`), never `product.*`.
+    $executeRaw: jest.fn().mockResolvedValue(1),
     orderStatusHistory: { create: jest.fn(), count: jest.fn() },
     $transaction: jest.fn(),
   };
@@ -251,8 +252,7 @@ describe('LiqPay success callback after TTL auto-cancel (e2e, TASK-619)', () => 
     // The order is not revived and the cancellation's restock is not undone.
     expect(written).not.toHaveProperty('status');
     expect(written).not.toHaveProperty('restockedAt');
-    expect(prismaServiceMock.product.updateMany).not.toHaveBeenCalled();
-    expect(prismaServiceMock.product.update).not.toHaveBeenCalled();
+    expect(prismaServiceMock.$executeRaw).not.toHaveBeenCalled();
 
     // One row: the payment move, flagged for the operator. No STATUS row.
     expect(historyRows()).toEqual([

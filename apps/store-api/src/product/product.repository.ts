@@ -1287,9 +1287,9 @@ export class ProductRepository {
    * the order a category delete takes (tree key, then product rows). `null` is for a
    * writer with no loaded form behind it (the catalog import): the plain update.
    *
-   * A sale moves `updatedAt` too (the checkout decrements `stock`), and that is right:
-   * `stock` is a field of this form, so a form loaded before the sale must not put the
-   * sold unit back.
+   * A sale or a return does NOT move `updatedAt` (TASK-2704): orders and returns write
+   * `stock` through raw SQL (`order/stock-counter.ts`), so an operator with the product
+   * open is not refused for a change nobody made to the product.
    */
   update(
     id: string,

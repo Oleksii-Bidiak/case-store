@@ -250,6 +250,19 @@ describe('ReturnService.resolveReturn — a stale PATCH never overwrites a newer
     expect(await stock()).toBe(PRODUCT_STOCK);
   });
 
+  // TASK-2704: `updated_at` is the admin product form's edit version; a return credited
+  // back to stock is not an edit of the product.
+  it('credits "received + restock" without moving the product’s edit version', async () => {
+    await seedReturn(ReturnStatus.APPROVED);
+    const before = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+
+    await markReceived(true);
+
+    const after = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
+    expect(after.stock).toBeGreaterThan(before.stock);
+    expect(after.updatedAt.toISOString()).toBe(before.updatedAt.toISOString());
+  });
+
   it('lets only the first of two stale "received" clicks through', async () => {
     await seedReturn(ReturnStatus.APPROVED);
 

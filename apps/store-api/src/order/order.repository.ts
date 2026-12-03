@@ -66,6 +66,7 @@ import { centsToString, sumLineCents, toCents } from '../addon-service';
 import { kyivDayRange } from '../common/time';
 import { PRE_SHIPMENT_STATUSES } from './order.constants';
 import { confirmsPaymentOfLiveOrder } from './shop-order-ping';
+import { returnStock, takeStock } from './stock-counter';
 // TASK-771: a revive that cannot re-claim its promo slot fails with the same
 // stable codes the checkout uses, so the admin sees the reason it already knows.
 import {
@@ -591,12 +592,10 @@ export class OrderRepository {
       // conditional `WHERE stock >= quantity` makes this safe under concurrency:
       // if a racing order already consumed the stock, `count` is 0 and we throw,
       // rolling back the whole transaction (no order, no cart clear, no partial
-      // decrement). Stock can therefore never go negative.
+      // decrement). Stock can therefore never go negative. Raw SQL so a sale does not
+      // move the product's edit version (TASK-2704, see stock-counter.ts).
       for (const item of cartItems) {
-        const { count } = await tx.product.updateMany({
-          where: { id: item.productId, stock: { gte: item.quantity } },
-          data: { stock: { decrement: item.quantity } },
-        });
+        const count = await takeStock(tx, item.productId, item.quantity);
         if (count === 0) {
           throw new ConflictException(
             `Insufficient stock for "${item.product.name}" — please review your cart`,
@@ -772,10 +771,7 @@ export class OrderRepository {
     });
 
     for (const item of params.items) {
-      const { count } = await tx.product.updateMany({
-        where: { id: item.productId, stock: { gte: item.quantity } },
-        data: { stock: { decrement: item.quantity } },
-      });
+      const count = await takeStock(tx, item.productId, item.quantity);
       if (count === 0) {
         throw new ConflictException(
           `Insufficient stock for "${item.name}" — please review the order`,
@@ -1434,10 +1430,7 @@ export class OrderRepository {
 
     if (!releasedHold) {
       for (const item of order.items) {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: { stock: { increment: item.quantity } },
-        });
+        await returnStock(tx, item.productId, item.quantity);
       }
     }
 
@@ -1516,10 +1509,7 @@ export class OrderRepository {
       });
       // The same per-line credit cancelAndRestockTx gives back.
       for (const item of lines) {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: { stock: { increment: item.quantity } },
-        });
+        await returnStock(tx, item.productId, item.quantity);
       }
 
       await tx.orderStatusHistory.create({
@@ -1635,10 +1625,7 @@ export class OrderRepository {
       }
 
       for (const item of order.items) {
-        const { count } = await tx.product.updateMany({
-          where: { id: item.productId, stock: { gte: item.quantity } },
-          data: { stock: { decrement: item.quantity } },
-        });
+        const count = await takeStock(tx, item.productId, item.quantity);
         if (count === 0) {
           throw new ConflictException(
             `Insufficient stock for "${item.product.name}" — cannot revive the order`,
@@ -1714,10 +1701,7 @@ export class OrderRepository {
         select: { productId: true, quantity: true },
       });
       for (const line of lines) {
-        await tx.product.update({
-          where: { id: line.productId },
-          data: { stock: { increment: line.quantity } },
-        });
+        await returnStock(tx, line.productId, line.quantity);
       }
 
       return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: ORDERS_INCLUDE });
@@ -1748,16 +1732,10 @@ export class OrderRepository {
 
     const taken: { productId: string; quantity: number }[] = [];
     for (const line of lines) {
-      const { count } = await tx.product.updateMany({
-        where: { id: line.productId, stock: { gte: line.quantity } },
-        data: { stock: { decrement: line.quantity } },
-      });
+      const count = await takeStock(tx, line.productId, line.quantity);
       if (count === 0) {
         for (const done of taken) {
-          await tx.product.update({
-            where: { id: done.productId },
-            data: { stock: { increment: done.quantity } },
-          });
+          await returnStock(tx, done.productId, done.quantity);
         }
         return false;
       }

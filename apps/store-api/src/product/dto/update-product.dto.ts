@@ -250,8 +250,8 @@ export class UpdateProductDto {
   /**
    * TASK-2537: REQUIRED, unlike every field above — the `updatedAt` the form loaded.
    * Of two tabs saving one product, the later save is refused (409 STALE_WRITE)
-   * instead of silently undoing the first. A sale moves it too (`stock` is on this
-   * form). The specs and compat sections carry their own tokens and do not move it.
+   * instead of silently undoing the first. A sale or a return does not move it
+   * (TASK-2704). The specs and compat sections carry their own tokens and do not move it.
    */
   @IsExpectedUpdatedAt()
   expectedUpdatedAt!: string;

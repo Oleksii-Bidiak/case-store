@@ -15,6 +15,11 @@ import { CacheService } from '../../cache';
 import { ProductIndexer } from '../../search/product-indexer';
 import { ReturnRepository } from './return.repository';
 import { OrderMoneyRepository } from '../order-money.repository';
+import { returnStock } from '../stock-counter';
+
+// TASK-2704: the restock is a raw-SQL helper that leaves the product's edit version alone.
+jest.mock('../stock-counter');
+const returnStockMock = jest.mocked(returnStock);
 
 /** The ledger repository: only decide/setCredit reach it, and only with a credit change. */
 const moneyRepositoryMock = {
@@ -473,7 +478,6 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
       update: jest.fn(),
       updateMany: jest.fn(),
     },
-    product: { update: jest.fn() },
   };
   const txPrismaMock = {
     $transaction: jest.fn((fn: (tx: typeof txMock) => Promise<unknown>) => fn(txMock)),
@@ -544,7 +548,7 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
       error: 'RETURN_ALREADY_RESTOCKED',
       message: 'These returned goods have already been credited back to inventory',
     });
-    expect(txMock.product.update).not.toHaveBeenCalled();
+    expect(returnStockMock).not.toHaveBeenCalled();
   });
 
   // ── The state guard (TASK-1961, TASK-2044) ─────────────────────────────────
@@ -619,6 +623,8 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
         },
       }),
     );
+    // TASK-2704: credited through the helper, inside the same transaction.
+    expect(returnStockMock).toHaveBeenCalledWith(txMock, 'product-uuid-1', 2);
   });
 
   it('409 RETURN_TRANSITION_INVALID when a restock lost to another transition, touching no product', async () => {
@@ -637,7 +643,7 @@ describe('ReturnRepository.resolve — the guarded transition (TASK-340, TASK-19
     expect((caught as ConflictException).getResponse()).toMatchObject({
       error: 'RETURN_TRANSITION_INVALID',
     });
-    expect(txMock.product.update).not.toHaveBeenCalled();
+    expect(returnStockMock).not.toHaveBeenCalled();
   });
 });
 
