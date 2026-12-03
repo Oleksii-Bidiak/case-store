@@ -41,9 +41,8 @@ const SALES_BASE = SALES_BASE_STATUSES;
  *   its live IN ledger entries net of reversals (TASK-2492) — and their count.
  *   A later refund never touches this number.
  * - **Refunds** of a range: every refund EVENT dated in it (see
- *   {@link refundEvents}) — a return marked REFUNDED, dated by `resolved_at`,
- *   plus the full-refund residual of an order whose payment is now REFUNDED,
- *   dated by its move into REFUNDED.
+ *   {@link refundEvents}) — every live OUT ledger entry except «Залік»,
+ *   dated by `occurred_at`, a reversal subtracted on its own day.
  * - **Net** = sales − refunds; it is negative for a month with more refunds
  *   than sales, and that is the truth, not an error.
  *
