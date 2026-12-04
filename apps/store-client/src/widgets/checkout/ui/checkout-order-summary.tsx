@@ -232,12 +232,14 @@ export function CheckoutOrderSummary({
         )}
         {/* TASK-2054 (B-13): «До сплати» is what the shop takes; Nova Poshta is
             paid at the branch on top of it — say so in so many words. */}
-        {paidAtBranch && quote.kind === "carrier-estimate" && (
+        {paidAtBranch && (
           <p className="mt-1 text-right text-xs text-muted-foreground">
             {dict.checkout.delivery.npAtBranch.note(
               paymentMethod,
               totalText,
-              quote.cents === null ? null : centsToMoney(quote.cents),
+              quote.kind === "carrier-estimate" && quote.cents !== null
+                ? centsToMoney(quote.cents)
+                : null,
             )}
           </p>
         )}

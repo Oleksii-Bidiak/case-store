@@ -1,3 +1,5 @@
+import { delay, http, HttpResponse } from "msw";
+import { server } from "@/shared/test/msw-server";
 import { renderWithProviders, screen } from "@/shared/test/render";
 import { clearAppliedDiscount } from "@/features/apply-discount";
 import type { DeliverySelection } from "@/features/checkout";
@@ -55,6 +57,24 @@ describe("useCheckoutTotal", () => {
     expect(await screen.findByText("amount")).toBeInTheDocument();
     expect(screen.getByTestId("total")).toHaveTextContent("1148₴");
     expect(screen.getByTestId("branch")).toHaveTextContent("false");
+  });
+
+  // MX review of TASK-2054: the note under «До сплати» must not blink out while
+  // the estimate is being fetched — the branch pays NP whatever the figure is.
+  it("is «paid at the branch» while the estimate is still being calculated", async () => {
+    server.use(
+      http.get("*/api/delivery/estimate", async () => {
+        await delay("infinite");
+        return HttpResponse.json({ data: null });
+      }),
+    );
+    renderWithProviders(
+      <Probe delivery={{ method: "NOVA_POSHTA", npCityRef: "city-ref-1" }} />,
+      authed,
+    );
+
+    expect(await screen.findByText("calculating")).toBeInTheDocument();
+    expect(screen.getByTestId("branch")).toHaveTextContent("true");
   });
 
   it("is not «paid at the branch» on the manual path — an operator quotes it", async () => {

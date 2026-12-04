@@ -53,8 +53,11 @@ export function useCheckoutTotal(
     /**
      * Nova Poshta is paid at the branch at NP's tariff (TASK-2054): the total
      * is final for the shop, and the summary says what the branch collects.
+     * True while the estimate is still being fetched too, so the note does not
+     * blink out and back in.
      */
-    paidAtBranch: quote.kind === "carrier-estimate",
+    paidAtBranch:
+      quote.kind === "carrier-estimate" || quote.kind === "calculating",
     /** Selected add-on services in cents; 0 when none is selected. */
     addonsCents,
     /** Formatted «До сплати»; `undefined` until the cart has loaded. */
