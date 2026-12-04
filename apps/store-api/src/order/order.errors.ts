@@ -10,6 +10,7 @@ import { DeliveryMethod } from '@prisma/client';
 import type { OrderStatus } from '@prisma/client';
 import type { PayoutRefusal, ReceiptRefusal } from './order-money';
 import type { ParcelReturnRefusal } from './parcel-return';
+import type { PayOnDeliveryRefusal } from './pay-on-delivery';
 
 /**
  * Stable, machine-readable error codes for order-lifecycle conflicts (TASK-332).
@@ -330,6 +331,77 @@ export function parcelReturnHttpError(
     return new NotFoundException('Order not found');
   }
   return new ConflictException(PARCEL_RETURN_CONFLICTS[error.reason]);
+}
+
+// ─── «Оплачу при отриманні» (TASK-2083) ─────────────────────────────────────
+
+/**
+ * Stable codes for a refused switch of an unpaid card order to cash on delivery.
+ * Shopper-facing, like the delivery codes below: the storefront shows the
+ * message as is, so each is one plain Ukrainian sentence.
+ */
+export const PayOnDeliveryErrorCode = {
+  /** The order is not paid by card (already ON_DELIVERY, or a bank transfer). */
+  NOT_ONLINE: 'PAY_ON_DELIVERY_NOT_ONLINE',
+  /** Money already arrived on the order. */
+  ALREADY_PAID: 'PAY_ON_DELIVERY_ALREADY_PAID',
+  /** The reservation is gone: deadline passed, stock released, or the order is closed. */
+  DEADLINE_PASSED: 'PAY_ON_DELIVERY_DEADLINE_PASSED',
+} as const;
+
+export type PayOnDeliveryErrorCode =
+  (typeof PayOnDeliveryErrorCode)[keyof typeof PayOnDeliveryErrorCode];
+
+/**
+ * `OrderRepository.switchToPayOnDelivery` refused, decided under the order-row
+ * lock. A domain error, not an HTTP one: the service maps it
+ * ({@link payOnDeliveryHttpError}). Nothing was written.
+ */
+export class PayOnDeliveryRefusedError extends Error {
+  constructor(readonly reason: PayOnDeliveryRefusal | 'ORDER_NOT_FOUND') {
+    super(`The order cannot be switched to pay on delivery: ${reason}`);
+    this.name = 'PayOnDeliveryRefusedError';
+  }
+}
+
+const PAY_ON_DELIVERY_CONFLICTS: Record<
+  Exclude<PayOnDeliveryRefusal, 'DELIVERY_NOT_ALLOWED'>,
+  { error: PayOnDeliveryErrorCode; message: string }
+> = {
+  NOT_ONLINE: {
+    error: PayOnDeliveryErrorCode.NOT_ONLINE,
+    message: 'Оплату при отриманні можна обрати лише для замовлення з оплатою карткою',
+  },
+  ALREADY_PAID: {
+    error: PayOnDeliveryErrorCode.ALREADY_PAID,
+    message: 'За це замовлення вже внесено оплату — змінити спосіб оплати не можна',
+  },
+  DEADLINE_PASSED: {
+    error: PayOnDeliveryErrorCode.DEADLINE_PASSED,
+    message: 'Час на оплату цього замовлення минув або його скасовано',
+  },
+};
+
+/**
+ * 404 for a missing order, the existing 400 `DELIVERY_PAYMENT_NOT_ALLOWED` for a
+ * delivery the matrix refuses, else the 409 that names why the switch was refused.
+ */
+export function payOnDeliveryHttpError(
+  error: PayOnDeliveryRefusedError,
+): NotFoundException | BadRequestException | ConflictException {
+  if (error.reason === 'ORDER_NOT_FOUND') {
+    return new NotFoundException('Order not found');
+  }
+  if (error.reason === 'DELIVERY_NOT_ALLOWED') {
+    // The same code as checkout's refusal, worded for this action: the
+    // delivery-specific messages of `deliveryPaymentNotAllowedError` tell the
+    // shopper to pick cash on delivery, which is exactly what was refused.
+    return new BadRequestException({
+      error: DeliveryOrderErrorCode.PAYMENT_NOT_ALLOWED,
+      message: 'Оплата при отриманні недоступна для цього способу доставки',
+    });
+  }
+  return new ConflictException(PAY_ON_DELIVERY_CONFLICTS[error.reason]);
 }
 
 // ─── What a guest checkout needs an account for (TASK-2010) ─────────────────

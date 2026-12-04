@@ -37,7 +37,7 @@ import type { OrderWithItems } from '../src/order/order.types';
 import { PrismaService } from '../src/prisma';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
-import { ParcelReturnRefusedError } from '../src/order/order.errors';
+import { ParcelReturnRefusedError, PayOnDeliveryRefusedError } from '../src/order/order.errors';
 import { HttpExceptionFilter } from '../src/common/filters';
 import { createGlobalValidationPipe } from '../src/common/pipes';
 
@@ -91,6 +91,8 @@ describe('OrderController (e2e)', () => {
     // TASK-2575: «Посилку повернуто на склад» and the detail's canReturnParcel.
     returnParcelToStock: jest.fn(),
     readParcelReturnFacts: jest.fn(),
+    // TASK-2083: «Оплачу при отриманні».
+    switchToPayOnDelivery: jest.fn(),
   };
 
   // TASK-2575: kept in a variable so a test can grant a staff member orders:write.
@@ -2310,6 +2312,146 @@ describe('OrderController (e2e)', () => {
 
       expect(response.body.data.internalNotes).toBeUndefined();
       expect(JSON.stringify(response.body)).not.toContain('Suspected fraud');
+    });
+  });
+
+  // ─── «Оплачу при отриманні» (TASK-2083) ──────────────────────────────────────
+
+  describe('POST /api/orders/:orderId/pay-on-delivery', () => {
+    const ORDER_ID = '7b0c7f4e-2a51-4d3a-9a0e-3f1b6c2d8e91';
+    const url = `/api/orders/${ORDER_ID}/pay-on-delivery`;
+    const unpaidCardOrder = () =>
+      makeOrder({
+        id: ORDER_ID,
+        paymentMethod: PaymentMethod.ONLINE,
+        paymentStatus: PaymentStatus.FAILED,
+        reservationExpiresAt: new Date(Date.now() + 60_000),
+      });
+
+    it('returns 401 without a JWT, and switches nothing', async () => {
+      await request(app.getHttpServer()).post(url).expect(401);
+
+      expect(orderRepositoryMock.switchToPayOnDelivery).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 for somebody else’s order, and switches nothing', async () => {
+      const token = generateAccessToken(userB.id, userB.role);
+      orderRepositoryMock.findById.mockResolvedValue(unpaidCardOrder());
+
+      await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(404);
+
+      expect(orderRepositoryMock.switchToPayOnDelivery).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 with the stable code when the deadline has passed', async () => {
+      const token = generateAccessToken(userA.id, userA.role);
+      orderRepositoryMock.findById.mockResolvedValue(unpaidCardOrder());
+      orderRepositoryMock.switchToPayOnDelivery.mockRejectedValue(
+        new PayOnDeliveryRefusedError('DEADLINE_PASSED'),
+      );
+
+      const response = await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(409);
+
+      expect(response.body.error).toBe('PAY_ON_DELIVERY_DEADLINE_PASSED');
+      expect(typeof response.body.message).toBe('string');
+    });
+
+    it('returns 200 with the switched order in the envelope', async () => {
+      const token = generateAccessToken(userA.id, userA.role);
+      orderRepositoryMock.findById.mockResolvedValue(unpaidCardOrder());
+      orderRepositoryMock.switchToPayOnDelivery.mockResolvedValue(
+        makeOrder({
+          id: ORDER_ID,
+          paymentMethod: PaymentMethod.ON_DELIVERY,
+          paymentStatus: PaymentStatus.PENDING,
+          reservationExpiresAt: null,
+        }),
+      );
+
+      const response = await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expectOrderShape(response.body);
+      expect(response.body.data.paymentMethod).toBe(PaymentMethod.ON_DELIVERY);
+      expect(response.body.data.reservationExpiresAt).toBeNull();
+      expect(orderRepositoryMock.switchToPayOnDelivery).toHaveBeenCalledWith(
+        ORDER_ID,
+        userA.id,
+        expect.any(Date),
+        expect.any(Function),
+      );
+    });
+
+    it('returns 400 for an id that is not a UUID', async () => {
+      const token = generateAccessToken(userA.id, userA.role);
+
+      await request(app.getHttpServer())
+        .post('/api/orders/not-a-uuid/pay-on-delivery')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(400);
+
+      expect(orderRepositoryMock.findById).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /api/orders/guest/:token/pay-on-delivery', () => {
+    const RAW_TOKEN = 'c'.repeat(64);
+    const url = `/api/orders/guest/${RAW_TOKEN}/pay-on-delivery`;
+    const guestCardOrder = () =>
+      makeOrder({
+        userId: null,
+        createdAt: new Date(),
+        paymentMethod: PaymentMethod.ONLINE,
+        paymentStatus: PaymentStatus.FAILED,
+        reservationExpiresAt: new Date(Date.now() + 60_000),
+      });
+
+    it('returns 404 for an unknown token, and switches nothing', async () => {
+      orderRepositoryMock.findByAccessTokenHash.mockResolvedValue(null);
+
+      await request(app.getHttpServer()).post(url).expect(404);
+
+      expect(orderRepositoryMock.switchToPayOnDelivery).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 with the stable code when the order is already paid', async () => {
+      orderRepositoryMock.findByAccessTokenHash.mockResolvedValue(guestCardOrder());
+      orderRepositoryMock.switchToPayOnDelivery.mockRejectedValue(
+        new PayOnDeliveryRefusedError('ALREADY_PAID'),
+      );
+
+      const response = await request(app.getHttpServer()).post(url).expect(409);
+
+      expect(response.body.error).toBe('PAY_ON_DELIVERY_ALREADY_PAID');
+    });
+
+    it('returns 200 with the switched order, with no JWT at all, as nobody', async () => {
+      orderRepositoryMock.findByAccessTokenHash.mockResolvedValue(guestCardOrder());
+      orderRepositoryMock.switchToPayOnDelivery.mockResolvedValue(
+        makeOrder({
+          userId: null,
+          paymentMethod: PaymentMethod.ON_DELIVERY,
+          reservationExpiresAt: null,
+        }),
+      );
+
+      const response = await request(app.getHttpServer()).post(url).expect(200);
+
+      expect(response.body.data.paymentMethod).toBe(PaymentMethod.ON_DELIVERY);
+      expect(orderRepositoryMock.switchToPayOnDelivery).toHaveBeenCalledWith(
+        'order-e2e-1',
+        null,
+        expect.any(Date),
+        expect.any(Function),
+      );
     });
   });
 

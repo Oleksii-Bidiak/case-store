@@ -37,6 +37,12 @@ export interface ExpiredReservation {
   id: string;
   status: OrderStatus;
   reservationExpiresAt: Date | null;
+  /**
+   * The version read here. The cancel is conditional on it (TASK-2083): the
+   * read takes no lock, so a switch to pay on delivery that commits before the
+   * cancel must make the cancel a no-op, not cancel a cash-on-delivery order.
+   */
+  updatedAt: Date;
 }
 
 /**
@@ -249,7 +255,7 @@ export class PaymentRepository {
         status: { in: [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PROCESSING] },
         deletedAt: null,
       },
-      select: { id: true, status: true, reservationExpiresAt: true },
+      select: { id: true, status: true, reservationExpiresAt: true, updatedAt: true },
       orderBy: { reservationExpiresAt: 'asc' },
       take: limit,
     });

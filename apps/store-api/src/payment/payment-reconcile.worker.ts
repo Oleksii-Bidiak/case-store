@@ -313,10 +313,14 @@ export class PaymentReconcileWorker implements OnModuleInit, OnModuleDestroy {
         // attempts EXPIRED is idempotent, so if the cancel below fails the next
         // tick finds the same order (still unpaid and pre-shipment) and retries.
         await this.paymentRepository.markExpiredByOrderId(order.id);
+        // TASK-2083: only the version read above. A customer's switch to pay on
+        // delivery that committed since then wins; this cancel answers stale and
+        // the next tick no longer selects the order.
         const cancelledOrder = await this.orderService.updateStatus(
           order.id,
           OrderStatus.CANCELLED,
           null,
+          { expectedUpdatedAt: order.updatedAt },
         );
         // TASK-352 (b): one «оплату не отримано» letter — reached only when the
         // cancel above resolved; a cancel that threw skips it with the rest.

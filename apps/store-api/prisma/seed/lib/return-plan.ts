@@ -463,6 +463,7 @@ export function planReturns(
             paidKop: after.paidKop,
             refundedKop: after.refundedKop,
             lastAttemptFailed: false,
+            paymentMethod: order.spec.paymentMethod,
           });
           const nextStatus = deriveOrderStatus({
             orderStatus,

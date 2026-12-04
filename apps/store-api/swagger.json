@@ -13919,6 +13919,66 @@
         ]
       }
     },
+    "/api/orders/guest/{token}/pay-on-delivery": {
+      "post": {
+        "operationId": "switchGuestOrderToPayOnDelivery",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "description": "Opaque access token from the confirmation email",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order, now paid on delivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderResponseEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OrderEntity"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`DELIVERY_PAYMENT_NOT_ALLOWED` — the delivery method admits no cash on delivery"
+          },
+          "404": {
+            "description": "No order for this token, or the link has expired (deliberately indistinguishable)"
+          },
+          "409": {
+            "description": "`PAY_ON_DELIVERY_NOT_ONLINE` — not a card order; `PAY_ON_DELIVERY_ALREADY_PAID` — money already arrived; `PAY_ON_DELIVERY_DEADLINE_PASSED` — the reservation is gone or the order is closed"
+          },
+          "429": {
+            "description": "Too many requests — rate limit exceeded"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Switch an unpaid card order to pay on delivery (guest link)",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
     "/api/orders/lookup": {
       "post": {
         "operationId": "lookupOrder",
@@ -14062,6 +14122,63 @@
           }
         ],
         "summary": "Cancel a pending order",
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/api/orders/{orderId}/pay-on-delivery": {
+      "post": {
+        "operationId": "switchOrderToPayOnDelivery",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "description": "Order UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order, now paid on delivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderResponseEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/OrderEntity"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a UUID, or `DELIVERY_PAYMENT_NOT_ALLOWED` — the delivery method admits no cash on delivery"
+          },
+          "404": {
+            "description": "Order not found"
+          },
+          "409": {
+            "description": "`PAY_ON_DELIVERY_NOT_ONLINE` — not a card order; `PAY_ON_DELIVERY_ALREADY_PAID` — money already arrived; `PAY_ON_DELIVERY_DEADLINE_PASSED` — the reservation is gone or the order is closed"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Switch an unpaid card order to pay on delivery",
         "tags": [
           "Orders"
         ]
@@ -33438,7 +33555,8 @@
               "PROVIDER_REFUND_UNMATCHED",
               "COPIED_TO_ORDER",
               "COPY_OF_ORDER",
-              "PARCEL_RETURNED_TO_STOCK"
+              "PARCEL_RETURNED_TO_STOCK",
+              "PAY_ON_DELIVERY_CHOSEN"
             ],
             "nullable": true,
             "example": null
