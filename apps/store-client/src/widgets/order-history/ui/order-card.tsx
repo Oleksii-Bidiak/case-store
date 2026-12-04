@@ -83,7 +83,7 @@ export function OrderCard({
     setPayFailure(null);
     // The same handoff as the confirmation page's retry: a NEW payment
     // attempt each time. On success the browser is already leaving.
-    const reason = await startPayment(order.id);
+    const reason = await startPayment({ orderId: order.id });
     if (reason) setPayFailure(reason);
   };
 

@@ -438,13 +438,19 @@ describe("useCheckout — the payment method travels on the create call (TASK-65
     mockPush.mockClear();
   });
 
+  // TASK-2082: a handoff that failed says so on the confirmation page —
+  // `?payment=handoff-failed` — instead of the reason dying with this hook.
   it.each([
-    ["ON_DELIVERY", "ON_DELIVERY"],
-    ["ONLINE", "ONLINE"],
-    ["INSTALLMENTS", "INSTALLMENTS"],
+    ["ON_DELIVERY", "ON_DELIVERY", "/orders/order-1/confirmation"],
+    ["ONLINE", "ONLINE", "/orders/order-1/confirmation?payment=handoff-failed"],
+    [
+      "INSTALLMENTS",
+      "INSTALLMENTS",
+      "/orders/order-1/confirmation?payment=handoff-failed",
+    ],
   ] as const)(
     "sends paymentMethod %s when the shopper picks %s",
-    async (expected, picked) => {
+    async (expected, picked, route) => {
       let orderBody: Record<string, unknown> | null = null;
       server.use(
         http.post("*/api/orders", async ({ request }) => {
@@ -468,9 +474,7 @@ describe("useCheckout — the payment method travels on the create call (TASK-65
 
       await user.click(screen.getByRole("button", { name: "submit" }));
 
-      await waitFor(() =>
-        expect(mockPush).toHaveBeenCalledWith("/orders/order-1/confirmation"),
-      );
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith(route));
       expect(orderBody).toMatchObject({ paymentMethod: expected });
     },
   );

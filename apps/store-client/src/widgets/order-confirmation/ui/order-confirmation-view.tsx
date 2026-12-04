@@ -1,22 +1,27 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/entities/session";
 import {
   OrderTotalsBreakdown,
   OrderDeliveryBlock,
+  isUnpaidOnlineOrder,
   orderDeliveryDetails,
   orderNpAtBranch,
+  paymentLapsePoll,
   useGetOrder,
+  useNow,
 } from "@/entities/order";
 import { OrderReturnHistory } from "@/entities/return";
 import { CancelOrderButton } from "@/features/cancel-order";
 import { ReturnRequestButton } from "@/features/return-request";
 import {
   OrderPaymentPanel,
-  offersPaymentRetry,
+  PAYMENT_HANDOFF_FAILED,
+  PAYMENT_RESULT_PARAM,
+  paymentPanelOffersPay,
   useForgetSettledPaymentAttempt,
   usePaymentAttemptWatch,
 } from "@/features/checkout";
@@ -63,15 +68,28 @@ export function OrderConfirmationView({ orderId }: OrderConfirmationViewProps) {
   // to pay, whether we are still inside the wait window, and the poll that
   // asks the server meanwhile. Shared with the account order detail (TASK-217).
   const watch = usePaymentAttemptWatch(orderId);
+  // TASK-2082: checkout could not hand the browser to the bank — the payment
+  // panel names that as the reason the order is still unpaid.
+  const handoffFailed =
+    useSearchParams().get(PAYMENT_RESULT_PARAM) === PAYMENT_HANDOFF_FAILED;
 
   const { data, isLoading, isError, error, refetch } = useGetOrder(orderId, {
     query: {
       enabled: isAuthenticated,
-      refetchInterval: watch.refetchInterval,
+      // The callback wait, then — past the payment deadline — the server's
+      // cancel, which lands within a minute (TASK-2082).
+      refetchInterval: (query) =>
+        watch.refetchInterval(query) ||
+        paymentLapsePoll(query.state.data?.data, Date.now()),
     },
   });
 
   useForgetSettledPaymentAttempt(orderId, data?.data?.paymentStatus);
+
+  // The countdown clock runs only while the order waits for a card payment.
+  const fetched = data?.data;
+  const now = useNow(!!fetched && isUnpaidOnlineOrder(fetched));
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Redirect unauthenticated visitors to login (once init has settled).
   useEffect(() => {
@@ -141,11 +159,18 @@ export function OrderConfirmationView({ orderId }: OrderConfirmationViewProps) {
 
   // `notes` is generated as a loose nullable object; narrow to a display string.
   const notes = typeof order.notes === "string" ? order.notes : null;
-  const retryIsPrimary = offersPaymentRetry(order.paymentStatus, order.status);
+  const paymentIsPrimary = paymentPanelOffersPay({
+    order,
+    now,
+    hasRecentAttempt: watch.hasRecentAttempt,
+    isAwaitingCallback: watch.isAwaitingCallback,
+    handoffFailed,
+  });
 
   return (
     <div className="flex flex-col gap-8">
       <OrderConfirmationHeader
+        headingRef={headingRef}
         orderId={order.id}
         status={order.status}
         paymentStatus={order.paymentStatus}
@@ -158,19 +183,15 @@ export function OrderConfirmationView({ orderId }: OrderConfirmationViewProps) {
           Arriving here from the provider's redirect proves only that a browser
           was pointed at this URL — the money is confirmed by a signed callback
           that may still be in flight (docs/payments-liqpay.md §4, rule 1).
-          `status` is passed for one narrow purpose: a closed order gets no
-          retry button (TASK-407). */}
+          A closed order gets no payment button (TASK-407); an unpaid card
+          order gets the one «unpaid» panel of every order page (TASK-2082). */}
       <OrderPaymentPanel
-        orderId={order.id}
-        paymentStatus={order.paymentStatus}
-        orderStatus={order.status}
+        order={order}
+        now={now}
         hasRecentAttempt={watch.hasRecentAttempt}
         isAwaitingCallback={watch.isAwaitingCallback}
-        partial={{
-          paidKop: order.paidKop,
-          total: order.total,
-          balanceKop: order.balanceKop,
-        }}
+        handoffFailed={handoffFailed}
+        onSwitched={() => headingRef.current?.focus()}
       />
 
       <div className="flex flex-col gap-8 lg:grid lg:grid-cols-3">
@@ -190,13 +211,14 @@ export function OrderConfirmationView({ orderId }: OrderConfirmationViewProps) {
           />
 
           <div className="flex flex-wrap items-center gap-4">
-            {/* With a declined payment the panel's «Спробувати ще раз» is the
-                page's one primary; «Продовжити покупки» steps down to outline
-                so the two do not compete (design-system §1, TASK-865). */}
+            {/* While the order is still to be paid the panel's «Оплатити» is
+                the page's one primary; «Продовжити покупки» steps down to
+                outline so the two do not compete (design-system §1, TASK-865,
+                TASK-2082). */}
             <Button
               asChild
               size="lg"
-              variant={retryIsPrimary ? "outline" : "default"}
+              variant={paymentIsPrimary ? "outline" : "default"}
               className={PAGE_CTA}
             >
               <Link href="/">{dict.common.continueShopping}</Link>

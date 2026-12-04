@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import {
   Ban,
   Check,
@@ -10,19 +11,26 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import type {
-  OrderEntityPaymentStatus,
-  OrderEntityStatus,
+import {
+  isUnpaidOnlineOrder,
+  orderNpAtBranch,
+  reservationMinutesLeft,
+  type OrderEntity,
+  type OrderEntityStatus,
 } from "@/entities/order";
 import { dict } from "@/shared/config";
-import { formatMoney } from "@/shared/lib";
+import { formatMoney, formatTime } from "@/shared/lib";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui";
+import { useDeliveryOptions } from "../model/use-delivery-options";
 import {
   retryHandoffMessage,
   useOrderPayment,
-  type PaymentStartFailure,
 } from "../model/use-order-payment";
+import {
+  payOnDeliveryMessage,
+  usePayOnDelivery,
+} from "../model/use-pay-on-delivery";
 
 /**
  * Order statuses past which no further payment can be started (TASK-407).
@@ -43,39 +51,133 @@ function isClosedOrder(status: OrderEntityStatus): boolean {
   return (CLOSED_ORDER_STATUSES as readonly string[]).includes(status);
 }
 
-/**
- * Whether the panel offers «Спробувати ще раз» as a PRIMARY button: a declined
- * payment on an order that is still open. The confirmation page reads the same
- * answer to demote its own «Продовжити покупки» to outline, so the screen keeps
- * one primary action (design-system §1, TASK-865). The slow-PENDING retry is an
- * outline button and does not count.
- */
-export function offersPaymentRetry(
-  paymentStatus: OrderEntityPaymentStatus,
-  orderStatus: OrderEntityStatus,
-): boolean {
-  return paymentStatus === "FAILED" && !isClosedOrder(orderStatus);
+/** The methods with a card or bank page behind them — the ones to pay online. */
+const ONLINE_METHODS: readonly string[] = ["ONLINE", "INSTALLMENTS"];
+
+/** What the panel reads of an order — every page has the whole `OrderEntity`. */
+export type PaymentPanelOrder = Pick<
+  OrderEntity,
+  | "id"
+  | "status"
+  | "paymentStatus"
+  | "paymentMethod"
+  | "deliveryMethod"
+  | "total"
+  | "paidKop"
+  | "balanceKop"
+  | "reservationExpiresAt"
+  | "shippingCost"
+  | "shippingAddress"
+>;
+
+/** Why an unpaid order is unpaid — the title of the panel (TASK-2082). */
+type UnpaidReason = "handoff" | "failed" | "awaiting";
+
+type PanelState =
+  | { kind: "none" | "paid" | "partial" | "refunded" }
+  | { kind: "closed"; cancelled: boolean }
+  | { kind: "confirming" | "slow" }
+  /** Payable now. `minutes` is `null` when the order runs no deadline. */
+  | { kind: "unpaid"; reason: UnpaidReason; minutes: number | null }
+  /** The deadline passed; the server cancels the order within a minute. */
+  | { kind: "lapsed"; reason: UnpaidReason };
+
+interface PanelInput {
+  order: PaymentPanelOrder;
+  now: number;
+  hasRecentAttempt: boolean;
+  isAwaitingCallback?: boolean;
+  handoffFailed?: boolean;
 }
 
-/** An unpaid ONLINE order that still holds its stock reservation (TASK-217). */
-export interface AwaitingPayment {
-  /** Whole minutes left — `awaitingPaymentMinutes`; `0` = not awaiting. */
-  minutes: number;
-  /** The reservation deadline, already formatted «14:52». */
-  until: string;
-  /** The order total, already formatted «3 200 ₴». */
-  total: string;
+/**
+ * Which face the panel shows. Pure, so a page can ask the same question
+ * ({@link paymentPanelOffersPay}) without rendering it.
+ */
+function resolvePanelState({
+  order,
+  now,
+  hasRecentAttempt,
+  isAwaitingCallback = false,
+  handoffFailed = false,
+}: PanelInput): PanelState {
+  const { paymentStatus, status } = order;
+
+  if (paymentStatus === "PAID") return { kind: "paid" };
+  // R2: part of the money is in, the rest is paid outside LiqPay (on delivery
+  // or by transfer). No retry, no «Оплатити» — the API refuses an attempt here.
+  if (paymentStatus === "PARTIALLY_PAID") return { kind: "partial" };
+  if (paymentStatus === "REFUNDED") return { kind: "refunded" };
+
+  // The order is closed: whatever the payment status says, there is no second
+  // attempt to offer. Checked BEFORE the payable branches below, which is the
+  // whole point — each of them used to render its own button here.
+  if (isClosedOrder(status)) {
+    const cancelled = status !== "DELIVERED";
+    // Say nothing to the cash-on-delivery shopper whose delivered order was
+    // never going to be paid online.
+    if (!cancelled && paymentStatus !== "FAILED") return { kind: "none" };
+    return { kind: "closed", cancelled };
+  }
+
+  // Cash on delivery (also an order switched to it — TASK-2083 leaves a refused
+  // card's FAILED behind) or a bank transfer: nothing to pay online.
+  if (!ONLINE_METHODS.includes(order.paymentMethod)) return { kind: "none" };
+  if (paymentStatus !== "PENDING" && paymentStatus !== "FAILED") {
+    return { kind: "none" };
+  }
+
+  // This browser went off to pay: say we are confirming, or — once the wait
+  // window is over — that the confirmation is late. A refused card is an
+  // answer already, so it skips this.
+  if (paymentStatus === "PENDING" && hasRecentAttempt) {
+    return { kind: isAwaitingCallback ? "confirming" : "slow" };
+  }
+
+  const reason: UnpaidReason = handoffFailed
+    ? "handoff"
+    : paymentStatus === "FAILED"
+      ? "failed"
+      : "awaiting";
+
+  // The countdown: a deadline on an order nobody has moved past PENDING
+  // (`isUnpaidOnlineOrder`, the history's rule).
+  if (isUnpaidOnlineOrder(order) && order.reservationExpiresAt) {
+    const minutes = reservationMinutesLeft(order.reservationExpiresAt, now);
+    return minutes > 0
+      ? { kind: "unpaid", reason, minutes }
+      : { kind: "lapsed", reason };
+  }
+
+  // No deadline to count (auto-cancel off, the reservation released, or an
+  // order an operator confirmed): a refused card or a broken handoff still
+  // gets its «Оплатити»; a quiet PENDING stays quiet, as it always has.
+  return reason === "awaiting"
+    ? { kind: "none" }
+    : { kind: "unpaid", reason, minutes: null };
+}
+
+/**
+ * Whether the panel holds the page's one PRIMARY action — «Оплатити X ₴» on an
+ * order still to be paid. The confirmation page reads the same answer to demote
+ * its own «Продовжити покупки» to outline, so the screen keeps one primary
+ * (design-system §1, TASK-865). The slow-PENDING retry is an outline button and
+ * does not count.
+ */
+export function paymentPanelOffersPay(input: PanelInput): boolean {
+  return resolvePanelState(input).kind === "unpaid";
 }
 
 interface OrderPaymentPanelProps {
-  orderId: string;
-  /** The server's word on the money. The ONLY thing this panel may assert from. */
-  paymentStatus: OrderEntityPaymentStatus;
+  /** The server's word on the order — the ONLY thing this panel asserts from. */
+  order: PaymentPanelOrder;
   /**
-   * The server's word on the order. Read only to decide whether a retry is
-   * still possible — never to say anything about whether money moved.
+   * The guest door (TASK-2033): the e-mailed link token. Present → «Оплатити»
+   * and «Оплачу при отриманні» go to the token endpoints, no session needed.
    */
-  orderStatus: OrderEntityStatus;
+  guestToken?: string;
+  /** The page's clock (`useNow`), so the countdown ticks with the page. */
+  now: number;
   /**
    * Whether this browser recently handed itself off to the provider for this
    * order. Local, forgeable, and used for nothing but choosing wording — see
@@ -85,21 +187,15 @@ interface OrderPaymentPanelProps {
   /** True while we are still refetching in the hope the callback lands. */
   isAwaitingCallback: boolean;
   /**
-   * The account order detail passes this for an unpaid online order (TASK-217):
-   * with no recent attempt in this browser, the panel then says how long the
-   * goods are held and offers «Оплатити {total}». The confirmation page leaves
-   * it out — there a silent PENDING stays silent.
+   * Checkout could not hand the browser to the bank (`?payment=handoff-failed`
+   * on the confirmation page) — the title says so instead of a bare countdown.
    */
-  awaiting?: AwaitingPayment;
+  handoffFailed?: boolean;
   /**
-   * What came in so far on a PARTIALLY_PAID order (R2, TASK-2047): the ledger's
-   * `paidKop` and the order total as the API sends it ("1200.00"). Read only
-   * for that status — «Сплачено X з Y», never a pay button (TASK-2340: an
-   * attempt would charge the whole total again). `balanceKop` is the server's
-   * balance (TASK-2544): it already nets out a return credit and is 0 on a
-   * cancelled order, so «Залишок» is never recomputed here.
+   * The order is cash on delivery now and the panel is about to go: the page
+   * moves focus somewhere that stays (its h1), so it is not lost with the button.
    */
-  partial?: { paidKop: number; total: string; balanceKop: number };
+  onSwitched?: () => void;
 }
 
 type Tone = "positive" | "neutral" | "warning" | "negative";
@@ -119,12 +215,20 @@ const ICON: Record<Tone, string> = {
   negative: "text-destructive",
 };
 
+/** Foreground on the warning tint: muted-foreground there is under 4.5:1. */
+const textOn = (tone: Tone) =>
+  tone === "warning" ? "text-foreground" : "text-muted-foreground";
+
 /** AccountOrders.dc.html `.ao-btn`: 44px, the CTA radius. */
 const ACTION_CLASS = "h-11 self-start rounded-cta px-4.5 font-semibold";
 
+/** The unpaid panel's buttons: full width in their column (stacked at 390). */
+const UNPAID_ACTION_CLASS = "h-11 w-full rounded-cta px-4.5 font-semibold";
+
 /**
- * OrderPaymentPanel — what the shopper is told about the money (TASK-330-B),
- * on the checkout confirmation page and the account order detail (TASK-217).
+ * OrderPaymentPanel — what the shopper is told about the money (TASK-330-B), on
+ * every order page: the checkout confirmation, the account order detail
+ * (TASK-217) and the guest order page (TASK-2033).
  *
  * ── The rule this component exists to enforce ─────────────────────────────────
  * The shopper arrives at the confirmation page from the provider's `result_url`.
@@ -134,69 +238,92 @@ const ACTION_CLASS = "h-11 self-start rounded-cta px-4.5 font-semibold";
  * reconciliation cron if it never arrives at all (docs/payments-liqpay.md
  * §3–§4, rule 1).
  *
- * So this panel never reasons from "the shopper came back". It renders
- * {@link paymentStatus} — the server's answer — and nothing else decides whether
- * the word "оплачено" appears. `hasRecentAttempt` may soften a PENDING into "we
- * are confirming your payment" rather than silence, because a cash-on-delivery
- * order is also PENDING and forever will be; that is a choice of sentence, not a
- * claim about money.
+ * So this panel never reasons from "the shopper came back". It renders the
+ * order's `paymentStatus` — the server's answer — and nothing else decides
+ * whether the word "оплачено" appears. `hasRecentAttempt` may soften a PENDING
+ * into "we are confirming your payment", a choice of sentence, not a claim.
  *
- * ── Retry ─────────────────────────────────────────────────────────────────────
- * A failed payment gets a retry that calls the checkout endpoint again. Each call
- * opens a **new** `Payment` with a new id, which is not an implementation detail:
- * the provider refuses a second payment under an identifier it has already seen,
- * so reusing the old handoff would fail every time. «Оплатити» on an awaiting
- * order is the same call.
+ * ── The unpaid order (TASK-2082, owner decision B-13) ─────────────────────────
+ * One panel for a card or instalment order still to be paid, wherever the order
+ * is shown: the reason as the title («Не вдалося перейти до оплати», «Оплата не
+ * пройшла», otherwise «Очікує оплати · N хв»), until when the goods are held,
+ * the one primary «Оплатити X ₴» — X is the order total and only it (TASK-2054:
+ * the Nova Poshta tariff is paid at the branch, the note under the button says
+ * so) — and, where the shop's delivery × payment matrix allows it, an outline
+ * «Оплачу при отриманні» (TASK-2083). At the deadline both buttons go: the
+ * server cancels the order within a minute, and the page polls for that.
  *
- * The retry is withheld once the ORDER is closed ({@link CLOSED_ORDER_STATUSES},
- * TASK-407). Both retry branches used to reason from `paymentStatus` alone, so a
- * shopper who cancelled an order with a declined payment was still invited to pay
- * for it — twice over, since the slow-PENDING branch offered the same button.
+ * Each «Оплатити» opens a **new** `Payment` with a new id: the provider refuses
+ * a second payment under an identifier it has already seen.
  *
  * ── Look (TASK-217, AccountOrders.dc.html `.ao-panel`) ─────────────────────────
  * A bordered card with no shadow — a message, not a block of content: neutral on
- * `card`, the awaiting state on a warning tint, a declined payment on a
- * destructive one. At most one primary button. Deliberately not a live region:
- * the awaiting title is a countdown, and a region that re-announced «Очікує
- * оплати · 22 хв» every minute would be noise.
+ * `card`, an unpaid order on a warning tint, a declined payment on a destructive
+ * one. Deliberately not a live region: the awaiting title is a countdown, and a
+ * region that re-announced «Очікує оплати · 22 хв» every minute would be noise.
+ * Failures speak through their own `role="alert"` line, the switch through a
+ * toast.
  */
 export function OrderPaymentPanel({
-  orderId,
-  paymentStatus,
-  orderStatus,
+  order,
+  guestToken,
+  now,
   hasRecentAttempt,
   isAwaitingCallback,
-  awaiting,
-  partial,
+  handoffFailed = false,
+  onSwitched,
 }: OrderPaymentPanelProps) {
+  const door = { orderId: order.id, guestToken };
   const { startPayment, isStarting } = useOrderPayment();
-  const [failure, setFailure] = useState<PaymentStartFailure | null>(null);
+  const { switchToPayOnDelivery, isSwitching } = usePayOnDelivery(door);
+  const { options, isLoading: optionsLoading } = useDeliveryOptions();
+  const [message, setMessage] = useState<string | null>(null);
 
   const copy = dict.order.payment;
+  const state = resolvePanelState({
+    order,
+    now,
+    hasRecentAttempt,
+    isAwaitingCallback,
+    handoffFailed,
+  });
 
   const pay = async () => {
-    setFailure(null);
-    const reason = await startPayment(orderId);
+    setMessage(null);
+    const reason = await startPayment(door);
     // On success the browser is already leaving for the provider's page.
-    if (reason) setFailure(reason);
+    if (reason) setMessage(retryHandoffMessage(reason));
   };
 
-  const action = (label: string, primary: boolean) => (
+  const switchMethod = async () => {
+    setMessage(null);
+    const reason = await switchToPayOnDelivery();
+    if (reason) {
+      setMessage(payOnDeliveryMessage(reason));
+      return;
+    }
+    toast.success(copy.payOnDeliveryDone);
+    onSwitched?.();
+  };
+
+  const alert = message && (
+    <p role="alert" className="text-sm text-destructive">
+      {message}
+    </p>
+  );
+
+  const retry = (label: string) => (
     <div className="flex flex-col gap-2">
       <Button
         type="button"
-        variant={primary ? "default" : "outline"}
+        variant="outline"
         onClick={() => void pay()}
-        disabled={isStarting}
+        loading={isStarting}
         className={ACTION_CLASS}
       >
         {isStarting ? copy.retrying : label}
       </Button>
-      {failure && (
-        <p role="alert" className="text-sm text-destructive">
-          {retryHandoffMessage(failure)}
-        </p>
-      )}
+      {alert}
     </div>
   );
 
@@ -204,7 +331,7 @@ export function OrderPaymentPanel({
     tone: Tone,
     icon: ReactNode,
     title: string,
-    body: string,
+    body: string | null,
     extra?: ReactNode,
   ) => (
     <section
@@ -219,127 +346,178 @@ export function OrderPaymentPanel({
         <span className={cn("inline-flex shrink-0", ICON[tone])}>{icon}</span>
         {title}
       </h2>
-      {/* Foreground on the warning tint: muted-foreground there is under 4.5:1. */}
-      <p
-        className={cn(
-          "text-sm",
-          tone === "warning" ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        {body}
-      </p>
+      {body && <p className={cn("text-sm", textOn(tone))}>{body}</p>}
       {extra}
     </section>
   );
 
-  if (paymentStatus === "PAID") {
-    return shell(
-      "positive",
-      <Check className="size-5" strokeWidth={2.5} aria-hidden />,
-      copy.paidTitle,
-      copy.paidBody,
-    );
-  }
+  switch (state.kind) {
+    case "none":
+      return null;
 
-  // R2: part of the money is in, the rest is paid outside LiqPay (on delivery
-  // or by transfer). No retry, no «Оплатити» — the API refuses an attempt here.
-  if (paymentStatus === "PARTIALLY_PAID") {
-    // TASK-2544: what is left is the server's balance, as the admin shows it —
-    // none on a cancelled order (nothing is owed there) or when nothing is due.
-    let body: string = copy.partiallyPaidNoAmount;
-    if (partial) {
-      const paid = formatMoney((partial.paidKop / 100).toFixed(2));
-      const total = formatMoney(partial.total);
-      body =
-        orderStatus !== "CANCELLED" && partial.balanceKop > 0
+    case "paid":
+      return shell(
+        "positive",
+        <Check className="size-5" strokeWidth={2.5} aria-hidden />,
+        copy.paidTitle,
+        copy.paidBody,
+      );
+
+    case "partial": {
+      // TASK-2544: what is left is the server's balance, as the admin shows it —
+      // none on a cancelled order (nothing is owed there) or when nothing is due.
+      const paid = formatMoney((order.paidKop / 100).toFixed(2));
+      const total = formatMoney(order.total);
+      const body =
+        order.status !== "CANCELLED" && order.balanceKop > 0
           ? copy.partiallyPaidBody(
               paid,
               total,
-              formatMoney((partial.balanceKop / 100).toFixed(2)),
+              formatMoney((order.balanceKop / 100).toFixed(2)),
             )
           : copy.partiallyPaidBodyNoRest(paid, total);
+      return shell(
+        "neutral",
+        <CircleDollarSign className="size-5" aria-hidden />,
+        copy.partiallyPaidTitle,
+        body,
+      );
     }
-    return shell(
-      "neutral",
-      <CircleDollarSign className="size-5" aria-hidden />,
-      copy.partiallyPaidTitle,
-      body,
-    );
-  }
 
-  if (paymentStatus === "REFUNDED") {
-    return shell(
-      "neutral",
-      <Undo2 className="size-5" aria-hidden />,
-      copy.refundedTitle,
-      copy.refundedBody,
-    );
-  }
+    case "refunded":
+      return shell(
+        "neutral",
+        <Undo2 className="size-5" aria-hidden />,
+        copy.refundedTitle,
+        copy.refundedBody,
+      );
 
-  // The order is closed: whatever the payment status says, there is no second
-  // attempt to offer. Checked BEFORE the two retry branches below, which is the
-  // whole point — each of them used to render its own «Спробувати ще раз» here.
-  if (isClosedOrder(orderStatus)) {
-    const cancelled = orderStatus !== "DELIVERED";
-    // Say nothing to the cash-on-delivery shopper whose delivered order was
-    // never going to be paid online — the silent PENDING branch below is right
-    // for them too.
-    if (!cancelled && paymentStatus !== "FAILED") return null;
+    case "closed":
+      return shell(
+        "neutral",
+        <Ban className="size-5" aria-hidden />,
+        state.cancelled ? copy.orderCancelledTitle : copy.orderClosedTitle,
+        state.cancelled ? copy.orderCancelledBody : copy.orderClosedBody,
+      );
 
-    return shell(
-      "neutral",
-      <Ban className="size-5" aria-hidden />,
-      cancelled ? copy.orderCancelledTitle : copy.orderClosedTitle,
-      cancelled ? copy.orderCancelledBody : copy.orderClosedBody,
-    );
-  }
+    case "confirming":
+      return shell(
+        "neutral",
+        <Loader2
+          className="size-5 animate-spin motion-reduce:animate-none"
+          aria-hidden
+        />,
+        copy.pendingTitle,
+        copy.pendingBody,
+        <p className="text-xs text-muted-foreground">{copy.pendingNote}</p>,
+      );
 
-  if (offersPaymentRetry(paymentStatus, orderStatus)) {
-    return shell(
-      "negative",
-      <X className="size-5" strokeWidth={2.5} aria-hidden />,
-      copy.failedTitle,
-      copy.failedBody,
-      action(copy.retry, true),
-    );
-  }
+    case "slow":
+      return shell(
+        "neutral",
+        <Clock className="size-5" aria-hidden />,
+        copy.slowTitle,
+        copy.slowBody,
+        retry(copy.retry),
+      );
 
-  // PENDING. This browser went off to pay: say we are confirming, or — once
-  // the wait window is over — that the confirmation is late.
-  if (hasRecentAttempt) {
-    return isAwaitingCallback
-      ? shell(
-          "neutral",
-          <Loader2
-            className="size-5 animate-spin motion-reduce:animate-none"
-            aria-hidden
-          />,
-          copy.pendingTitle,
-          copy.pendingBody,
-          <p className="text-xs text-muted-foreground">{copy.pendingNote}</p>,
-        )
-      : shell(
-          "neutral",
-          <Clock className="size-5" aria-hidden />,
-          copy.slowTitle,
-          copy.slowBody,
-          action(copy.retry, false),
+    case "lapsed":
+      return shell(
+        state.reason === "failed" ? "negative" : "neutral",
+        <Clock className="size-5" aria-hidden />,
+        state.reason === "failed" ? copy.failedTitle : copy.deadlinePassed,
+        state.reason === "failed" ? copy.deadlinePassed : null,
+      );
+
+    case "unpaid": {
+      const tone: Tone = state.reason === "failed" ? "negative" : "warning";
+      const title =
+        state.reason === "handoff"
+          ? copy.handoffFailedTitle
+          : state.reason === "failed"
+            ? copy.failedTitle
+            : dict.orderHistory.awaitingPayment(state.minutes ?? 0);
+      // With a deadline: until when the goods are held. Without one, a refused
+      // card keeps its old explanation; a broken handoff needs no second line.
+      const body =
+        state.minutes !== null && order.reservationExpiresAt
+          ? copy.awaitingBody(formatTime(order.reservationExpiresAt))
+          : state.reason === "failed"
+            ? copy.failedBody
+            : null;
+
+      // The same note as under «Разом»: the NP tariff is the branch's to take.
+      const npAtBranch = orderNpAtBranch(order);
+      const npNote =
+        npAtBranch &&
+        dict.order.deliveryBlock.npAtBranch.note(
+          npAtBranch.paymentMethod,
+          formatMoney(order.total),
+          npAtBranch.estimate ? formatMoney(npAtBranch.estimate) : null,
         );
-  }
 
-  // An unpaid online order still holding its goods (the account detail only).
-  if (awaiting && awaiting.minutes > 0) {
-    return shell(
-      "warning",
-      <Clock className="size-5" aria-hidden />,
-      dict.orderHistory.awaitingPayment(awaiting.minutes),
-      copy.awaitingBody(awaiting.until),
-      action(dict.orderHistory.pay(awaiting.total), true),
-    );
-  }
+      // The server refuses the switch without a running deadline, and the
+      // shop's matrix decides whether this delivery takes cash at all.
+      const onDeliveryNote =
+        dict.checkout.delivery.onDeliveryNote[order.deliveryMethod];
+      const canSwitch =
+        state.minutes !== null &&
+        !optionsLoading &&
+        (options.paymentMatrix[order.deliveryMethod] ?? []).includes(
+          "ON_DELIVERY",
+        );
 
-  // Otherwise say nothing at all — a cash-on-delivery order is PENDING by
-  // design, and telling that shopper we are "confirming their payment" would be
-  // a small lie of its own.
-  return null;
+      const caption = cn("text-xs", textOn(tone));
+
+      return shell(
+        tone,
+        state.reason === "failed" ? (
+          <X className="size-5" strokeWidth={2.5} aria-hidden />
+        ) : (
+          <Clock className="size-5" aria-hidden />
+        ),
+        title,
+        body,
+        <>
+          <div
+            className={cn(
+              "grid gap-3",
+              canSwitch ? "sm:grid-cols-2" : "sm:max-w-sm",
+            )}
+          >
+            <div className="flex flex-col gap-1.5">
+              <Button
+                type="button"
+                onClick={() => void pay()}
+                loading={isStarting}
+                disabled={isSwitching}
+                className={UNPAID_ACTION_CLASS}
+              >
+                {isStarting
+                  ? copy.retrying
+                  : dict.orderHistory.pay(formatMoney(order.total))}
+              </Button>
+              {npNote && <p className={caption}>{npNote}</p>}
+            </div>
+            {canSwitch && (
+              <div className="flex flex-col gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void switchMethod()}
+                  loading={isSwitching}
+                  disabled={isStarting}
+                  className={UNPAID_ACTION_CLASS}
+                >
+                  {isSwitching ? copy.payOnDeliveryPending : copy.payOnDelivery}
+                </Button>
+                <p className={caption}>{onDeliveryNote}</p>
+              </div>
+            )}
+          </div>
+          {alert}
+        </>,
+      );
+    }
+  }
 }

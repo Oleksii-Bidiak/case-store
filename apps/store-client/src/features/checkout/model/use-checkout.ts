@@ -137,6 +137,15 @@ export function toDeliveryPayload(
  */
 export const GUEST_ORDER_PLACED_PARAM = "placed";
 
+/**
+ * The query flag on `/orders/[id]/confirmation` that says "checkout could not
+ * hand you to the bank" (TASK-2082): `?payment=handoff-failed`. The payment
+ * panel takes it as the reason in its title. Like the flag above it carries no
+ * data, and it claims nothing about money — no payment was even attempted.
+ */
+export const PAYMENT_RESULT_PARAM = "payment";
+export const PAYMENT_HANDOFF_FAILED = "handoff-failed";
+
 /** How an order attempt ended — see `submitOrder`. */
 export type SubmitOrderOutcome =
   | "placed"
@@ -431,14 +440,18 @@ export function useCheckout({ isGuest, setError }: UseCheckoutOptions) {
       const failure =
         askedForAccount && !sessionToken
           ? "account"
-          : await startPayment(order.id);
+          : await startPayment({ orderId: order.id });
       // On success the browser is already leaving for the provider's page, so
       // anything after this line only runs when the handoff did NOT happen.
       if (!failure) return "placed";
 
       setHandoffMessage(checkoutHandoffMessage(failure));
       if (!asGuest) {
-        router.push(`/orders/${order.id}/confirmation`);
+        // TASK-2082: the message above dies with this page — the flag carries
+        // the reason to the confirmation page's payment panel.
+        router.push(
+          `/orders/${order.id}/confirmation?${PAYMENT_RESULT_PARAM}=${PAYMENT_HANDOFF_FAILED}`,
+        );
         return "placed";
       }
       setGuestAccessToken(order.guestAccessToken ?? null);

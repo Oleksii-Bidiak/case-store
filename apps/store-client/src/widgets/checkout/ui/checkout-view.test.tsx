@@ -1028,10 +1028,13 @@ describe("CheckoutView", () => {
       await user.click(screen.getByRole("radio", { name: /Картка онлайн/ }));
       await placeOrder(user);
 
-      // The order exists and is unpaid. The shopper is told about the handoff,
-      // and taken to the page that shows the server's real payment status.
+      // The order exists and is unpaid. The shopper is taken to the page that
+      // shows the server's real payment status, with the reason the payment
+      // did not start (TASK-2082: `?payment=handoff-failed`).
       await waitFor(() =>
-        expect(mockPush).toHaveBeenCalledWith("/orders/order-1/confirmation"),
+        expect(mockPush).toHaveBeenCalledWith(
+          "/orders/order-1/confirmation?payment=handoff-failed",
+        ),
       );
     });
   });

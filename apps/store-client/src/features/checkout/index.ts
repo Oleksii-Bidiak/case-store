@@ -15,6 +15,8 @@ export { CheckoutConsent } from "./ui/checkout-consent";
 export {
   useCheckout,
   GUEST_ORDER_PLACED_PARAM,
+  PAYMENT_RESULT_PARAM,
+  PAYMENT_HANDOFF_FAILED,
   type SubmitOrderOutcome,
 } from "./model/use-checkout";
 export { useCheckoutPrefill } from "./model/use-checkout-prefill";
@@ -73,8 +75,15 @@ export {
   useOrderPayment,
   retryHandoffMessage,
   checkoutHandoffMessage,
+  type OrderDoor,
   type PaymentStartFailure,
 } from "./model/use-order-payment";
+// TASK-2083: «Оплачу при отриманні» — the same door, the other way out.
+export {
+  usePayOnDelivery,
+  payOnDeliveryMessage,
+  type PayOnDeliveryFailure,
+} from "./model/use-pay-on-delivery";
 export { submitPaymentHandoff } from "./lib/payment-handoff";
 
 // What an order screen says about the money, and the callback wait behind it
@@ -83,8 +92,8 @@ export { submitPaymentHandoff } from "./lib/payment-handoff";
 // may not import another widget.
 export {
   OrderPaymentPanel,
-  offersPaymentRetry,
-  type AwaitingPayment,
+  paymentPanelOffersPay,
+  type PaymentPanelOrder,
 } from "./ui/order-payment-panel";
 export {
   usePaymentAttemptWatch,

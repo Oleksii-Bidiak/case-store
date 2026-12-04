@@ -1,21 +1,27 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { UserPlus } from "lucide-react";
 import {
   OrderTotalsBreakdown,
   OrderDeliveryBlock,
+  isUnpaidOnlineOrder,
   orderDeliveryDetails,
   orderNpAtBranch,
+  paymentLapsePoll,
   useGetGuestOrder,
+  useNow,
 } from "@/entities/order";
 import { GuestOrderReturnHistory } from "@/entities/return";
 import { useAuth } from "@/entities/session";
 import {
   GUEST_ORDER_PLACED_PARAM,
   OrderPaymentPanel,
+  paymentPanelOffersPay,
+  useForgetSettledPaymentAttempt,
+  usePaymentAttemptWatch,
 } from "@/features/checkout";
 import { CreateGuestAccount } from "@/features/guest-order-account";
 import { ReturnRequestButton } from "@/features/return-request";
@@ -24,6 +30,7 @@ import type { SiteContactSettingsEntity } from "@/shared/api/generated/models";
 import { dict, H1_CLASS } from "@/shared/config";
 import { RETURN_POLICY } from "@/shared/config/return-policy";
 import { displayPhone } from "@/shared/lib/phone";
+import { Button } from "@/shared/ui";
 import { OrderConfirmationSkeleton } from "./order-confirmation-skeleton";
 import { OrderConfirmationHeader } from "./order-confirmation-header";
 import { OrderItemList } from "./order-item-list";
@@ -98,6 +105,9 @@ function GuestReturnHelp({
 const primaryCta =
   "inline-block rounded-cta bg-primary px-6 py-3 font-semibold text-primary-foreground transition-interactive hover:bg-primary-hover hover:shadow-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring active:scale-98 active:bg-primary active:shadow-none motion-reduce:active:scale-100";
 
+/** «Продовжити покупки» on the `Button` primitive — the confirmation page's box. */
+const PAGE_CTA = "h-12 rounded-cta px-6 text-base font-semibold";
+
 /**
  * GuestOrderView — a shopper without an account looking at their own order
  * (TASK-338), reached from the link in the confirmation email.
@@ -135,12 +145,29 @@ const primaryCta =
  * the one not-found view and asks the returns endpoint nothing.
  */
 export function GuestOrderView({ token, contact }: GuestOrderViewProps) {
+  // LiqPay sends a guest who paid by the token door back HERE (TASK-2033), so
+  // the page runs the same callback wait as the account's. The attempt note is
+  // keyed by the order id, known once the order has loaded — held in state and
+  // synced during render, so the watch and its poll run from the first render
+  // that has the order (not one effect later).
+  const [orderId, setOrderId] = useState("");
+  const watch = usePaymentAttemptWatch(orderId);
   const { data, isLoading, isError } = useGetGuestOrder(token, {
     query: {
       // A bad link is a permanent answer; retrying it just delays the message.
       retry: false,
+      // The callback wait, then the server's cancel past the deadline.
+      refetchInterval: (query) =>
+        watch.refetchInterval(query) ||
+        paymentLapsePoll(query.state.data?.data, Date.now()),
     },
   });
+  const fetched = data?.data;
+  if (fetched && fetched.id !== orderId) setOrderId(fetched.id);
+  useForgetSettledPaymentAttempt(orderId, fetched?.paymentStatus);
+  const now = useNow(!!fetched && isUnpaidOnlineOrder(fetched));
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
   const justPlaced = useSearchParams().get(GUEST_ORDER_PLACED_PARAM) === "1";
   const { isInitializing, isAuthenticated } = useAuth();
   const offerAccount = !isInitializing && !isAuthenticated;
@@ -168,10 +195,18 @@ export function GuestOrderView({ token, contact }: GuestOrderViewProps) {
   }
 
   const notes = typeof order.notes === "string" ? order.notes : null;
+  // An unpaid card order's «Оплатити» is the page's one primary (TASK-2082).
+  const paymentIsPrimary = paymentPanelOffersPay({
+    order,
+    now,
+    hasRecentAttempt: watch.hasRecentAttempt,
+    isAwaitingCallback: watch.isAwaitingCallback,
+  });
 
   return (
     <div className="flex flex-col gap-8">
       <OrderConfirmationHeader
+        headingRef={headingRef}
         orderId={order.id}
         status={order.status}
         paymentStatus={order.paymentStatus}
@@ -182,19 +217,20 @@ export function GuestOrderView({ token, contact }: GuestOrderViewProps) {
       />
 
       {/* TASK-2544: a part-paid order says how much came in and what is
-          left, as the confirmation page does. No other payment state here. */}
-      {order.paymentStatus === "PARTIALLY_PAID" && (
+          left, as the confirmation page does. TASK-2082: an unpaid card or
+          instalment order gets the same «unpaid» panel as the account — pay
+          or switch to cash on delivery through the token doors (TASK-2033,
+          TASK-2083). Nothing else here: a guest page never had the other
+          payment states. */}
+      {(order.paymentStatus === "PARTIALLY_PAID" ||
+        isUnpaidOnlineOrder(order)) && (
         <OrderPaymentPanel
-          orderId={order.id}
-          paymentStatus={order.paymentStatus}
-          orderStatus={order.status}
-          hasRecentAttempt={false}
-          isAwaitingCallback={false}
-          partial={{
-            paidKop: order.paidKop,
-            total: order.total,
-            balanceKop: order.balanceKop,
-          }}
+          order={order}
+          guestToken={token}
+          now={now}
+          hasRecentAttempt={watch.hasRecentAttempt}
+          isAwaitingCallback={watch.isAwaitingCallback}
+          onSwitched={() => headingRef.current?.focus()}
         />
       )}
 
@@ -264,9 +300,16 @@ export function GuestOrderView({ token, contact }: GuestOrderViewProps) {
           )}
 
           <div className="flex flex-wrap items-center gap-4">
-            <Link href="/" className={primaryCta}>
-              {dict.common.continueShopping}
-            </Link>
+            {/* Outline while the panel's «Оплатити» is the page's primary
+                (design-system §1, TASK-865). */}
+            <Button
+              asChild
+              size="lg"
+              variant={paymentIsPrimary ? "outline" : "default"}
+              className={PAGE_CTA}
+            >
+              <Link href="/">{dict.common.continueShopping}</Link>
+            </Button>
             {/* TASK-1999: the way back to an order once this link is lost. */}
             <Link
               href="/orders/status"

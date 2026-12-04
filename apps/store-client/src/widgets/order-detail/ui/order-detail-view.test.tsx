@@ -3,6 +3,7 @@ import {
   renderWithProviders,
   screen,
   userEvent,
+  waitFor,
   within,
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
@@ -229,7 +230,7 @@ describe("OrderDetailView (TASK-217)", () => {
       expect(primaries(container)).toHaveLength(0);
     });
 
-    it("failed — destructive tint and one primary retry", async () => {
+    it("failed — destructive tint and one primary «Оплатити»", async () => {
       const { container } = await renderDetail({
         status: "PENDING",
         paymentStatus: "FAILED",
@@ -239,7 +240,72 @@ describe("OrderDetailView (TASK-217)", () => {
       expect(panel()).toHaveTextContent(pay.failedTitle);
       const buttons = primaries(container);
       expect(buttons).toHaveLength(1);
-      expect(buttons[0]).toHaveTextContent(pay.retry);
+      expect(buttons[0].textContent).toBe(
+        dict.orderHistory.pay(formatMoney("998.00")),
+      );
+    });
+
+    // TASK-2082: an instalment order holds its goods on the same deadline.
+    it("instalments — the countdown and «Оплатити», like a card order", async () => {
+      const expires = new Date(Date.now() + 23 * 60_000 - 1_000).toISOString();
+      const { container } = await renderDetail({
+        status: "PENDING",
+        paymentStatus: "PENDING",
+        paymentMethod: "INSTALLMENTS",
+        reservationExpiresAt: expires,
+        total: "3200.00",
+      });
+      expect(panel()).toHaveTextContent(dict.orderHistory.awaitingPayment(23));
+      expect(panel()).toHaveTextContent(pay.awaitingBody(formatTime(expires)));
+      const buttons = primaries(container);
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0]).toHaveTextContent(/^Оплатити 3\s200\s₴$/);
+      expect(
+        await screen.findByRole("button", { name: pay.payOnDelivery }),
+      ).toHaveAttribute("data-variant", "outline");
+    });
+
+    it("switching to cash on delivery drops the panel and keeps focus on the page", async () => {
+      let switched = false;
+      server.use(
+        http.get("*/api/orders/:id", () =>
+          HttpResponse.json(
+            makeOrder(
+              switched
+                ? { paymentMethod: "ON_DELIVERY", paymentStatus: "FAILED" }
+                : {
+                    paymentMethod: "ONLINE",
+                    paymentStatus: "FAILED",
+                    reservationExpiresAt: new Date(
+                      Date.now() + 10 * 60_000,
+                    ).toISOString(),
+                  },
+            ),
+          ),
+        ),
+        http.post("*/api/orders/:orderId/pay-on-delivery", () => {
+          switched = true;
+          return HttpResponse.json(makeOrder({ paymentMethod: "ON_DELIVERY" }));
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<OrderDetailView orderId="order-1" />, authed);
+
+      await user.click(
+        await screen.findByRole("button", { name: pay.payOnDelivery }),
+      );
+
+      await waitFor(() => expect(panel()).toBeNull());
+      // «Спосіб оплати» reads cash on delivery now.
+      expect(
+        totals().getByText(dict.checkout.payment.onDeliveryTitle),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", {
+          level: 1,
+          name: dict.account.dashboard.orderHeading("ORDER-1"),
+        }),
+      ).toHaveFocus();
     });
 
     it("done — a delivered order whose payment failed: no retry", async () => {

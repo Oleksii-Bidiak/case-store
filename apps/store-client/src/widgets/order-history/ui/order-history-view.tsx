@@ -7,6 +7,7 @@ import { Package } from "lucide-react";
 import { useAuth } from "@/entities/session";
 import {
   awaitingPaymentMinutes,
+  isUnpaidOnlineOrder,
   useGetOrders,
   useNow,
   type GetOrdersParams,
@@ -61,14 +62,12 @@ function useTabTotal(
   return data;
 }
 
-/** Whether a card could be showing the «Очікує оплати» countdown at all. */
+/**
+ * Whether a card could be showing the «Очікує оплати» countdown at all — a
+ * card or instalment order still unpaid (TASK-2082) with a deadline to count.
+ */
 function mayAwaitPayment(order: OrderEntity): boolean {
-  return (
-    order.paymentMethod === "ONLINE" &&
-    order.paymentStatus === "PENDING" &&
-    order.status === "PENDING" &&
-    order.reservationExpiresAt !== null
-  );
+  return isUnpaidOnlineOrder(order) && order.reservationExpiresAt !== null;
 }
 
 interface OrderHistoryViewProps {
