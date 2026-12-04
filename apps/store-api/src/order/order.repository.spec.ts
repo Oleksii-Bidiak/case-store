@@ -1634,6 +1634,7 @@ describe('OrderRepository', () => {
         id: 'order-1',
         status: OrderStatus.PENDING,
         paymentStatus: PaymentStatus.PENDING,
+        paymentMethod: PaymentMethod.ONLINE,
       });
       moneyMock.findProviderEntry.mockResolvedValue(null);
       moneyMock.insertEntry.mockResolvedValue({ id: 'entry-1' });
@@ -2094,6 +2095,21 @@ describe('OrderRepository', () => {
           { paymentId: 'payment-1', orderId: 'order-1', ...partial },
           onPaid,
         );
+
+        expect(onPaid).not.toHaveBeenCalled();
+      });
+
+      it('is not called when the locked row is cash on delivery — the switch announced it (TASK-2083)', async () => {
+        seedTx();
+        moneyMock.lockOrder.mockResolvedValue({
+          id: 'order-1',
+          status: OrderStatus.PENDING,
+          paymentStatus: PaymentStatus.PENDING,
+          paymentMethod: PaymentMethod.ON_DELIVERY,
+        });
+        const onPaid = jest.fn();
+
+        await repository.applyPaymentOutcome(successPlan, onPaid);
 
         expect(onPaid).not.toHaveBeenCalled();
       });

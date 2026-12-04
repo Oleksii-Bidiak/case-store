@@ -53,6 +53,7 @@ describe('Switch an unpaid card order to pay on delivery (integration, TASK-2083
   let payments: PaymentService;
   let orders: OrderService;
   let paymentRepository: PaymentRepository;
+  let orderRepository: OrderRepository;
 
   const provider = {
     key: 'liqpay',
@@ -142,6 +143,7 @@ describe('Switch an unpaid card order to pay on delivery (integration, TASK-2083
     payments = moduleRef.get(PaymentService);
     orders = moduleRef.get(OrderService);
     paymentRepository = moduleRef.get(PaymentRepository);
+    orderRepository = moduleRef.get(OrderRepository);
     await prisma.$connect();
   });
 
@@ -454,6 +456,24 @@ describe('Switch an unpaid card order to pay on delivery (integration, TASK-2083
       const order = await orderNow(orderId);
       expect(order.paidKop).toBe(TOTAL * 100);
       expect(order.paymentStatus).toBe(PaymentStatus.PAID);
+      expect(await pings(orderId)).toHaveLength(1);
+    });
+
+    it('does not ping twice when the switch commits between the callback’s read and its write', async () => {
+      const orderId = await placeOrder();
+      const open = await openAttempt(orderId);
+      const read = orderRepository.findPaymentWithOrder.bind(orderRepository);
+      jest.spyOn(orderRepository, 'findPaymentWithOrder').mockImplementationOnce(async (id) => {
+        const row = await read(id);
+        await orders.switchToPayOnDelivery(userId, orderId);
+        return row;
+      });
+
+      await payments.applyEvent(event(open, PaymentOutcome.SUCCEEDED, 'success'));
+
+      const order = await orderNow(orderId);
+      expect(order.paymentMethod).toBe(PaymentMethod.ON_DELIVERY);
+      expect(order.paidKop).toBe(TOTAL * 100);
       expect(await pings(orderId)).toHaveLength(1);
     });
   });

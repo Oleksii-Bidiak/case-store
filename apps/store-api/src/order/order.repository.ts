@@ -70,7 +70,7 @@ import { payOnDeliveryRefusal } from './pay-on-delivery';
 import { centsToString, sumLineCents, toCents } from '../addon-service';
 import { kyivDayRange } from '../common/time';
 import { PRE_SHIPMENT_STATUSES } from './order.constants';
-import { confirmsPaymentOfLiveOrder } from './shop-order-ping';
+import { confirmsPaymentOfLiveOrder, shopPingOnPaymentConfirmed } from './shop-order-ping';
 import { returnStock, takeStock } from './stock-counter';
 // TASK-771: a revive that cannot re-claim its promo slot fails with the same
 // stable codes the checkout uses, so the admin sees the reason it already knows.
@@ -2451,7 +2451,16 @@ export class OrderRepository {
         include: ORDERS_INCLUDE,
       })) as OrderWithItems;
 
-      if (onPaid && confirmsPaymentOfLiveOrder(plan)) await onPaid(tx, order);
+      // The method is read under the lock: the service chose the hook from an
+      // unlocked row, and a switch to pay-on-delivery committed since has
+      // already announced the order (TASK-2083).
+      if (
+        onPaid &&
+        confirmsPaymentOfLiveOrder(plan) &&
+        shopPingOnPaymentConfirmed(locked.paymentMethod)
+      ) {
+        await onPaid(tx, order);
+      }
 
       return order;
     })) as OrderWithItems;
