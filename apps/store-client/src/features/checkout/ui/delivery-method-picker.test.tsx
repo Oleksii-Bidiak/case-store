@@ -12,7 +12,7 @@ import {
 } from "../model/delivery";
 import { DeliveryMethodPicker } from "./delivery-method-picker";
 
-function renderPicker(options: CheckoutDeliveryOptions) {
+function renderPicker(options: CheckoutDeliveryOptions, npCityRef?: string) {
   function Harness() {
     const form = useForm<CheckoutFormValues>({
       defaultValues: CHECKOUT_DEFAULT_VALUES,
@@ -22,6 +22,7 @@ function renderPicker(options: CheckoutDeliveryOptions) {
         control={form.control}
         setValue={form.setValue}
         options={options}
+        npCityRef={npCityRef}
       />
     );
   }
@@ -62,4 +63,14 @@ describe("DeliveryMethodPicker", () => {
       expect(screen.queryByRole("radio")).toBeNull();
     },
   );
+
+  // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the
+  // branch — the figure on the card is an estimate, not a price the shop adds.
+  it("marks the Nova Poshta figure as an estimate", async () => {
+    renderPicker(offer({ methods: ["NOVA_POSHTA", "PICKUP"] }), "city-ref-1");
+
+    expect(
+      await screen.findByText(/^≈ 60\s₴ · 2–3 роб\. дн\.$/),
+    ).toBeInTheDocument();
+  });
 });

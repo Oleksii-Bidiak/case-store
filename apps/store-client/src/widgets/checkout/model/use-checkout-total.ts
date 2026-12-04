@@ -31,6 +31,9 @@ export function useCheckoutTotal(
   const totals = cartQuery.data?.data?.totals;
   const subtotalCents = toCents(totals?.subtotal);
   const couponCents = applied ? toCents(applied.amount) : 0;
+  // Only a sum the shop charges. A Nova Poshta estimate (`carrier-estimate`)
+  // is paid to the carrier at the branch and never enters the total
+  // (owner decision B-13, TASK-2054) — the server books NP at 0 as well.
   const shipCents = quote.kind === "amount" ? quote.cents : 0;
   // Add-on services (TASK-2519) are charged on top and never discounted — the
   // coupon is clamped against the goods subtotal alone, as the server and the
@@ -47,6 +50,14 @@ export function useCheckoutTotal(
      * the summary says so under it rather than letting it pass for the bill.
      */
     excludesShipping: quote.kind === "pending",
+    /**
+     * Nova Poshta is paid at the branch at NP's tariff (TASK-2054): the total
+     * is final for the shop, and the summary says what the branch collects.
+     * True while the estimate is still being fetched too, so the note does not
+     * blink out and back in.
+     */
+    paidAtBranch:
+      quote.kind === "carrier-estimate" || quote.kind === "calculating",
     /** Selected add-on services in cents; 0 when none is selected. */
     addonsCents,
     /** Formatted «До сплати»; `undefined` until the cart has loaded. */

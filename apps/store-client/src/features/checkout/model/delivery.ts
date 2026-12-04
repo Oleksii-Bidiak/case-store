@@ -215,16 +215,21 @@ export function courierFreeProgress(
  *
  *   - `select-city` — Nova Poshta before a city is picked;
  *   - `calculating` — the Nova Poshta estimate is in flight;
- *   - `amount`      — a real sum (NP estimate, or the courier's flat price);
+ *   - `amount`      — a real sum the shop charges: the courier's flat price;
+ *   - `carrier-estimate` — Nova Poshta: the recipient pays the carrier at the
+ *                     branch at NP's tariff (owner decision B-13, TASK-2054).
+ *                     `cents` is the estimate shown beside the row — a
+ *                     reference, NEVER added to «До сплати» — or null when it
+ *                     failed / came back empty;
  *   - `free`        — pickup, or a courier above the threshold;
- *   - `pending`     — nobody has priced it: «інша доставка», the NP manual
- *                     path, or an NP estimate that failed / came back empty.
- *                     Never rendered as «0 ₴» (plan 184, «Навіщо» §3).
+ *   - `pending`     — nobody has priced it: «інша доставка» or the NP manual
+ *                     path. Never rendered as «0 ₴» (plan 184, «Навіщо» §3).
  */
 export type DeliveryQuote =
   | { kind: "select-city" }
   | { kind: "calculating" }
   | { kind: "amount"; cents: number; etaDays?: number | null }
+  | { kind: "carrier-estimate"; cents: number | null; etaDays?: number | null }
   | { kind: "free" }
   | { kind: "pending" };
 
@@ -260,8 +265,14 @@ export function quoteDelivery(input: QuoteDeliveryInput): DeliveryQuote {
       if (!input.npCityRef) return { kind: "select-city" };
       if (input.isEstimating) return { kind: "calculating" };
       const cents = input.estimate ? toCents(input.estimate.cost) : 0;
-      if (input.isEstimateError || cents <= 0) return { kind: "pending" };
-      return { kind: "amount", cents, etaDays: input.estimate?.etaDays };
+      if (input.isEstimateError || cents <= 0) {
+        return { kind: "carrier-estimate", cents: null };
+      }
+      return {
+        kind: "carrier-estimate",
+        cents,
+        etaDays: input.estimate?.etaDays,
+      };
     }
   }
 }
@@ -271,6 +282,10 @@ export function deliveryQuoteText(quote: DeliveryQuote): string {
   switch (quote.kind) {
     case "amount":
       return centsToMoney(quote.cents);
+    case "carrier-estimate":
+      return dict.checkout.delivery.npAtBranch.value(
+        quote.cents === null ? null : centsToMoney(quote.cents),
+      );
     case "free":
       return dict.checkout.delivery.free;
     case "calculating":

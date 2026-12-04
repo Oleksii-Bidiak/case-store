@@ -16,11 +16,11 @@ export const DELIVERY_UNAVAILABLE = 'DELIVERY_UNAVAILABLE';
  *
  * This is a **deployment defect, not a runtime hiccup**. It does not heal on
  * retry, it does not depend on NP's uptime, and — critically — it is not
- * order-shaped: whoever catches this must NOT paper over it with a zero
- * shipping cost, because a zero here means the shop silently pays for delivery
- * on every single order, forever, and every downstream surface HIDES a zero
- * (the checkout summary reads `0` as "no cost yet", the order email and the
- * confirmation breakdown omit zero rows). Nobody would ever see it.
+ * order-shaped. Since TASK-2054 no money depends on it: the recipient pays
+ * Nova Poshta at the branch, so an order books NP at 0 and the estimate is only
+ * a hint — `OrderService.estimateNpShipping` swallows this into "no estimate".
+ * Whoever catches it must still log it loudly (`delivery.notConfigured`):
+ * without the key the storefront has no city or branch lookup at all.
  *
  * Contrast {@link DeliveryUnavailableException}, which IS safe to swallow.
  */

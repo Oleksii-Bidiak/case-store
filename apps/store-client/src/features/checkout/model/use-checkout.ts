@@ -208,6 +208,19 @@ export interface UseCheckoutOptions {
  */
 const isDeliveryRefusal = (code: string | undefined) =>
   code?.startsWith("DELIVERY_") ?? false;
+/**
+ * TASK-2442: a cart line refused at order time — withdrawn from sale or short
+ * of stock. 400 from the pre-check (every refused line), 409 when a racing
+ * order took the last units. The server's sentence names the products.
+ */
+const LINE_REFUSAL_CODES = new Set([
+  "PRODUCT_UNAVAILABLE",
+  "INSUFFICIENT_STOCK",
+]);
+const isLineRefusal = (status: number | undefined, code: string | undefined) =>
+  (status === 400 || status === 409) &&
+  code !== undefined &&
+  LINE_REFUSAL_CODES.has(code);
 
 /**
  * useCheckout — order creation, cart invalidation, and whatever has to happen
@@ -297,7 +310,8 @@ export function useCheckout({ isGuest, setError }: UseCheckoutOptions) {
    *                 method or point switched off, a product gone). The caller
    *                 takes the shopper back to step 1, where the reason is shown
    *                 and the delivery can be changed (CheckoutDelivery.dc.html
-   *                 #error).
+   *                 #error). Also a 409 line refusal (TASK-2442): a racing
+   *                 order took the last units, so a retry cannot succeed.
    *   - `invalid` — a 400 whose `fieldErrors` landed on step-1 fields
    *                 (TASK-1984): the caller goes back to step 1 and focuses
    *                 {@link firstRefusedField}. Whatever did not map stays the
@@ -367,6 +381,13 @@ export function useCheckout({ isGuest, setError }: UseCheckoutOptions) {
       }
       if (code && code in ACCOUNT_REQUIRED_MESSAGES) return "account-required";
       if (isPromoRefusal(code)) return "promo-refused";
+      // TASK-2442: the cart is no longer what the shopper is ordering — refetch
+      // it so the summary and /cart show the line as it is now. Refused, not
+      // failed: retrying unchanged cannot succeed, the 409 race included.
+      if (isLineRefusal(apiErrorStatus(error), code)) {
+        void queryClient.invalidateQueries({ queryKey: getGetCartQueryKey() });
+        return "refused";
+      }
       if (apiErrorStatus(error) !== 400) return "failed";
 
       // A DTO failure names its fields (forms Rule 6b): put each under its
@@ -455,10 +476,13 @@ export function useCheckout({ isGuest, setError }: UseCheckoutOptions) {
   // What a 400 from `createOrder` says on the page (TASK-1984, forms Rule 6b–c):
   //   - a delivery refusal (`DELIVERY_*`) — the server's own sentence, written
   //     in Ukrainian for the shopper (`order.errors.ts`);
+  //   - a line refusal (TASK-2442: 400 or 409 PRODUCT_UNAVAILABLE /
+  //     INSUFFICIENT_STOCK) — likewise the server's sentence, which names the
+  //     products and says what to do with the cart;
   //   - a DTO failure whose every field landed under its input — nothing more;
   //   - anything else — `dict.checkout.error400`. The server's other 400
-  //     sentences («Product "…" is no longer available», the ValidationPipe's
-  //     list) are English and are never shown verbatim.
+  //     sentences (the ValidationPipe's list) are English and are never shown
+  //     verbatim.
   //
   // TASK-2010: the account rules have their own Ukrainian sentences, and
   // ACCOUNT_EXISTS has none at all — checkout answers it with the sign-in
@@ -478,15 +502,17 @@ export function useCheckout({ isGuest, setError }: UseCheckoutOptions) {
         ? ACCOUNT_REQUIRED_MESSAGES[errorCode]
         : isPromoRefusal(errorCode)
           ? promoRefusalMessage(errorCode)
-          : status === 400
-            ? isDeliveryRefusal(errorCode)
-              ? (apiErrorMessage(mutation.error) ?? dict.checkout.error400)
-              : fieldsCoverRefusal
-                ? null
-                : dict.checkout.error400
-            : mutation.isError
-              ? dict.common.genericError
-              : null;
+          : isLineRefusal(status, errorCode)
+            ? (apiErrorMessage(mutation.error) ?? dict.checkout.error400)
+            : status === 400
+              ? isDeliveryRefusal(errorCode)
+                ? (apiErrorMessage(mutation.error) ?? dict.checkout.error400)
+                : fieldsCoverRefusal
+                  ? null
+                  : dict.checkout.error400
+              : mutation.isError
+                ? dict.common.genericError
+                : null;
 
   /** Forget a shown refusal — the shopper has moved on to try again. */
   const clearError = () => {

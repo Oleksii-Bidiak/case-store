@@ -1,4 +1,5 @@
 import { BannerEntityPlacement } from "@/entities/banner";
+import { HomeBlockType } from "@/entities/home-block";
 import { PageEntityKind } from "@/entities/page";
 import { dict } from "@/shared/config";
 
@@ -29,7 +30,8 @@ export type ContentMapZoneId =
   | "site-contact"
   | "seo-settings"
   | "promo-codes"
-  | "sale-products";
+  | "sale-products"
+  | "newsletter";
 
 /**
  * Where a zone's live state comes from. Typed against the real enums
@@ -40,10 +42,13 @@ export type ContentMapZoneId =
  * the homepage, and where, is the homepage blocks' answer. `tabs` = the tabs of the
  * TABS blocks, `rails` = the CAROUSEL blocks. `home-blocks` (TASK-664) is the page
  * itself: which sections it has, in what order — the «Головна» screen at `/home`.
+ * `home-block-type` (TASK-2698) is one singleton block's publish switch — the
+ * NEWSLETTER block, which also rules the /promo subscribe form.
  */
 export type ContentMapZoneSource =
   | { kind: "banner"; placement: BannerEntityPlacement }
   | { kind: "home-blocks" }
+  | { kind: "home-block-type"; type: HomeBlockType }
   | { kind: "home-carousels"; slot: HomeCarouselSlot }
   | { kind: "faq" }
   | { kind: "pages"; pageKind: PageEntityKind }
@@ -144,6 +149,17 @@ export const CONTENT_MAP_ZONES: readonly ContentMapZone[] = [
     appliesTo: z.carouselRails.appliesTo,
     sitePath: "/",
     source: { kind: "home-carousels", slot: "rails" },
+  },
+  // TASK-2698: the subscribe form. Its switch is the NEWSLETTER block on
+  // «Головна», and the same switch hides the form on /promo.
+  {
+    id: "newsletter",
+    sourceLabel: z.newsletter.source,
+    targetLabel: z.newsletter.target,
+    targetHref: "/home",
+    appliesTo: z.newsletter.appliesTo,
+    sitePath: "/",
+    source: { kind: "home-block-type", type: HomeBlockType.NEWSLETTER },
   },
   {
     id: "site-contact",
@@ -283,6 +299,7 @@ export const CONTENT_MAP_TABS: readonly ContentMapTab[] = [
       { id: "carousel-tabs" },
       { id: "promo-banner" },
       { id: "carousel-rails" },
+      { id: "newsletter" },
       {
         id: "site-contact",
         title: dict.contentMap.contactsFooter,
@@ -303,7 +320,8 @@ export const CONTENT_MAP_TABS: readonly ContentMapTab[] = [
       { zone: 5, label: z.carouselTabs.source, size: "lg" },
       { zone: 6, label: z.promoBanner.source, size: "md" },
       { zone: 7, label: z.carouselRails.source, size: "lg" },
-      { zone: 8, label: b.footer, size: "md" },
+      { zone: 8, label: z.newsletter.source, size: "sm" },
+      { zone: 9, label: b.footer, size: "md" },
     ],
   },
   {
@@ -330,11 +348,20 @@ export const CONTENT_MAP_TABS: readonly ContentMapTab[] = [
     id: "promo",
     label: t.promo,
     schemaTitle: s.promo,
-    zones: [{ id: "promo-codes" }, { id: "sale-products" }],
+    zones: [
+      { id: "promo-codes" },
+      { id: "sale-products" },
+      // TASK-2698: no switch of its own here — the homepage block rules it.
+      {
+        id: "newsletter",
+        appliesTo: dict.contentMap.newsletterPromoWhere,
+      },
+    ],
     blocks: [
       { label: b.headerFull, size: "sm" },
       { zone: 1, label: z.promoCodes.source, size: "lg" },
       { zone: 2, label: z.saleProducts.source, size: "xl" },
+      { zone: 3, label: z.newsletter.source, size: "sm" },
       { label: b.footer, size: "md" },
     ],
   },

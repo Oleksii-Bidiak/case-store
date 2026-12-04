@@ -646,8 +646,17 @@ describe("OrderCreateForm — by mockup (TASK-1047)", () => {
         HttpResponse.json(
           {
             statusCode: 400,
-            message: 'Insufficient stock for "Силіконовий чохол" — 0 available',
-            error: "Bad Request",
+            message:
+              "Товару «Силіконовий чохол» лишилось лише 1 шт. — зменште кількість",
+            error: "INSUFFICIENT_STOCK",
+            lines: [
+              {
+                productId: "p-1",
+                name: "Силіконовий чохол",
+                reason: "INSUFFICIENT_STOCK",
+                available: 1,
+              },
+            ],
           },
           { status: 400 },
         ),
@@ -659,7 +668,7 @@ describe("OrderCreateForm — by mockup (TASK-1047)", () => {
 
     await user.click(screen.getByRole("button", { name: t.submit }));
 
-    expect(await screen.findByText(t.lineStockGone(0))).toBeInTheDocument();
+    expect(await screen.findByText(t.lineStockGone(1))).toBeInTheDocument();
     const summary = within(
       screen.getByRole("complementary", { name: t.summaryHeading }),
     );

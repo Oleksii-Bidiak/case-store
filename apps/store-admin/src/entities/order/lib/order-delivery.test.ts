@@ -2,6 +2,7 @@ import {
   deliveryMethodLabel,
   deliverySnapshot,
   isShippingCostPending,
+  npPaidAtBranch,
   orderDeliveryMethod,
 } from "./order-delivery";
 
@@ -146,5 +147,48 @@ describe("order-delivery (TASK-648)", () => {
       pickupPointName: undefined,
     });
     expect(deliverySnapshot(null).city).toBeUndefined();
+  });
+
+  // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the
+  // branch; the snapshot keeps the estimate as a reference.
+  describe("npPaidAtBranch (TASK-2054)", () => {
+    const address = { firstName: "", lastName: "", address1: "", city: "" };
+
+    it("reads an NP order booked at 0 with the estimate the snapshot kept", () => {
+      expect(
+        npPaidAtBranch({
+          deliveryMethod: "NOVA_POSHTA",
+          shippingAddress: { ...address, npShippingEstimate: "95.00" },
+          shippingCost: "0.00",
+        }),
+      ).toEqual({ estimate: "95.00" });
+    });
+
+    it("has no estimate when the snapshot kept none", () => {
+      expect(
+        npPaidAtBranch({
+          deliveryMethod: "NOVA_POSHTA",
+          shippingAddress: address,
+          shippingCost: "0",
+        }),
+      ).toEqual({ estimate: null });
+    });
+
+    it("is null for a legacy NP order priced into the total, and for other methods", () => {
+      expect(
+        npPaidAtBranch({
+          deliveryMethod: "NOVA_POSHTA",
+          shippingAddress: address,
+          shippingCost: "70.00",
+        }),
+      ).toBeNull();
+      expect(
+        npPaidAtBranch({
+          deliveryMethod: "COURIER",
+          shippingAddress: { ...address, npShippingEstimate: "95.00" },
+          shippingCost: "0.00",
+        }),
+      ).toBeNull();
+    });
   });
 });

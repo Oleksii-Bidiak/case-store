@@ -8,6 +8,7 @@ import {
   OrderTotalsBreakdown,
   OrderDeliveryBlock,
   orderDeliveryDetails,
+  orderNpAtBranch,
   useGetGuestOrder,
 } from "@/entities/order";
 import { GuestOrderReturnHistory } from "@/entities/return";
@@ -284,6 +285,7 @@ export function GuestOrderView({ token, contact }: GuestOrderViewProps) {
             discountCode={order.discountCode}
             shippingCost={order.shippingCost}
             shippingPending={orderDeliveryDetails(order).shippingCostPending}
+            npAtBranch={orderNpAtBranch(order)}
             tax={order.tax}
             total={order.total}
             className="p-6 shadow-none"

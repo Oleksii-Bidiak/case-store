@@ -27,6 +27,7 @@ const SNAPSHOT_KEYS = [
   'deliveryMethod',
   'carrier',
   'shippingCostPending',
+  'npShippingEstimate',
   'pickupPointName',
   'pickupPointAddress',
   'pickupPointHours',
@@ -94,7 +95,9 @@ export function withoutNpRefs(
  * so a stale one (a pickup point on what is now an NP order, a «to be quoted»
  * flag on a priced one) can never survive a rebuild.
  *
- * - NOVA_POSHTA → the address with its refs, `carrier: 'NOVA_POSHTA'`.
+ * - NOVA_POSHTA → the address with its refs, `carrier: 'NOVA_POSHTA'`, and the
+ *   carrier's estimate when the caller has one (TASK-2054 — a reference only,
+ *   never part of the total).
  * - PICKUP → the point's city and address win over whatever was typed (the
  *   parcel is collected THERE), plus the frozen point fields.
  * - COURIER / OTHER → no NP refs, `carrier: null`; `shippingCostPending` only
@@ -103,13 +106,25 @@ export function withoutNpRefs(
 export function buildDeliverySnapshot(
   address: AddressDto | Partial<ShippingAddressData>,
   method: DeliveryMethod,
-  options: { point?: PickupPointSnapshot | null; shippingCostPending?: boolean } = {},
+  options: {
+    point?: PickupPointSnapshot | null;
+    shippingCostPending?: boolean;
+    npShippingEstimate?: string;
+  } = {},
 ): ShippingAddressData {
   const base = { ...address } as ShippingAddressData;
   for (const key of SNAPSHOT_KEYS) delete base[key];
 
   if (method === DeliveryMethod.NOVA_POSHTA) {
-    return { ...base, deliveryMethod: method, carrier: 'NOVA_POSHTA' };
+    return {
+      ...base,
+      deliveryMethod: method,
+      carrier: 'NOVA_POSHTA',
+      // A zero or unreadable estimate is no estimate (MX review of TASK-2054).
+      ...(Number(options.npShippingEstimate) > 0
+        ? { npShippingEstimate: options.npShippingEstimate }
+        : {}),
+    };
   }
 
   const plain = withoutNpRefs(base);

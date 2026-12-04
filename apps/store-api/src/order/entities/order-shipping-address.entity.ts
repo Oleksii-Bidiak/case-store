@@ -110,6 +110,18 @@ export class OrderShippingAddressEntity {
   shippingCostPending?: boolean;
 
   @ApiProperty({
+    description:
+      "NOVA_POSHTA only (TASK-2054): the carrier's estimate kept as a decimal string. A " +
+      'REFERENCE, not part of the total — the recipient pays Nova Poshta at the branch. Shown ' +
+      'as "≈ 95 ₴, оплата у відділенні" when the booked shipping cost is 0. Absent when no ' +
+      'estimate was available and on NP orders placed before TASK-2054',
+    type: String,
+    required: false,
+    example: '95.00',
+  })
+  npShippingEstimate?: string;
+
+  @ApiProperty({
     description: 'PICKUP only: the point name as it was at checkout',
     type: String,
     nullable: true,

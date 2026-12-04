@@ -8,6 +8,7 @@ export {
 // sentence (TASK-332 / 335 / 336 / 341).
 export {
   ORDER_CONFLICT_CODE,
+  ORDER_PRICE_CHANGE_FORBIDDEN,
   ORDER_STALE_REVIEW_LABELS,
   isOrderConflict,
   isStaleWriteConflict,

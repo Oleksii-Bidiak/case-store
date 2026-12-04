@@ -5,6 +5,7 @@ import {
   deliveryMethodLabel,
   deliverySnapshot,
   isShippingCostPending,
+  npPaidAtBranch,
   orderDeliveryMethod,
   type OrderEntity,
 } from "@/entities/order";
@@ -54,11 +55,25 @@ interface Row {
 }
 
 /**
+ * An NP order paid at the branch (TASK-2054): «≈ 95 ₴ — за тарифом НП, оплата
+ * у відділенні (не входить у суму)», or the tariff wording without an estimate.
+ * Shared with the totals' «Доставка» row, which would otherwise print «0,00 ₴».
+ */
+export function npAtBranchCost(estimate: string | null): string {
+  return estimate
+    ? d.deliveryCostNpEstimate(formatCurrency(estimate))
+    : d.deliveryCostNpAtBranch;
+}
+
+/**
  * «Доставка» in the order card — ONE block for all four methods (TASK-648,
  * ДН-1.13): the title with the method's badge, then a label column of rows,
  * then the operator's tools that were in this card before.
  *
- *  - Нова Пошта  Отримувач · Куди · Вартість «70 ₴ — за тарифом НП»; the ТТН
+ *  - Нова Пошта  Отримувач · Куди · Вартість: at 0 (TASK-2054, paid at the
+ *                branch) «≈ 95 ₴ — за тарифом НП, оплата у відділенні (не
+ *                входить у суму)», plus the waybill's money fields for cash on
+ *                delivery; a legacy booked cost «70 ₴ — за тарифом НП». The ТТН
  *                field below, as before.
  *  - Самовивіз   Отримувач · Точка · Адреса · Години · Вартість «Безкоштовно»,
  *                and why the point reads as it did at checkout. No ТТН field
@@ -81,6 +96,7 @@ export function OrderDeliverySection({ order }: { order: OrderEntity }) {
   const method = orderDeliveryMethod(order);
   const pending = isShippingCostPending(order);
   const snap = deliverySnapshot(order.shippingAddress);
+  const npAtBranch = npPaidAtBranch(order);
   const settings = useGetDeliverySettings({
     query: {
       enabled:
@@ -164,14 +180,21 @@ export function OrderDeliverySection({ order }: { order: OrderEntity }) {
       },
       {
         label: d.deliveryCost,
-        // 0 on an NP order means the buyer pays the carrier, not "free".
-        value:
-          Number(order.shippingCost) > 0
-            ? d.deliveryCostNp(formatCurrency(order.shippingCost))
-            : d.deliveryCostNpTariff,
+        // 0 on an NP order means the buyer pays the carrier at the branch, not
+        // "free" (B-13, TASK-2054); a booked cost is a legacy order's estimate.
+        value: npAtBranch
+          ? npAtBranchCost(npAtBranch.estimate)
+          : d.deliveryCostNp(formatCurrency(order.shippingCost)),
       },
     );
   }
+  // The waybill's money fields, for an NP parcel paid at the branch with cash
+  // on delivery: the carrier collects its own fee from the recipient, and the
+  // cash-on-delivery is «Разом» — the goods alone (TASK-2054).
+  const waybillHint =
+    npAtBranch && order.paymentMethod === "ON_DELIVERY"
+      ? d.deliveryNpWaybillHint(formatCurrency(order.total))
+      : null;
 
   return (
     <section
@@ -227,6 +250,9 @@ export function OrderDeliverySection({ order }: { order: OrderEntity }) {
       ) : null}
       {pending ? (
         <Callout variant="warning">{d.deliveryOtherWarning}</Callout>
+      ) : null}
+      {waybillHint ? (
+        <p className="text-xs text-muted-foreground">{waybillHint}</p>
       ) : null}
 
       {/* TASK-341: correctable until the parcel is with the courier. */}

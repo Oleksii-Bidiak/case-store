@@ -89,7 +89,9 @@ test.describe("admin orders — delivery (TASK-648)", () => {
     const block = page.getByRole("region", { name: "Доставка" });
     await expect(block).toBeVisible();
     await expect(block.getByText(NP, { exact: true })).toBeVisible();
-    await expect(block.getByText("Отримувач")).toBeVisible();
+    await expect(block.getByText("Отримувач", { exact: true })).toBeVisible();
+    // TASK-2054: the waybill line — the recipient pays NP, COD is goods only.
+    await expect(block.getByText(/Для ТТН: платник доставки — отримувач/)).toBeVisible();
   });
 
   test("a phone order chooses its delivery method; «Інша доставка» refuses card payment (TASK-1973 / TASK-1021)", async ({

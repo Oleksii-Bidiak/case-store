@@ -352,6 +352,8 @@ export class MailService {
         // the snapshot predates TASK-643. Rows queued before this field existed
         // fall back inside the template (`resolveDeliveryMethod`).
         deliveryMethod: order.deliveryMethod,
+        // TASK-2054: a Nova Poshta letter says what the branch collects.
+        paymentMethod: order.paymentMethod,
       },
     };
   }

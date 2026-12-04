@@ -90,6 +90,19 @@ describe('seeded orders — reachable through the domain', () => {
     }
   });
 
+  // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the branch.
+  it('books Nova Poshta at 0 and keeps the estimate in the snapshot only', () => {
+    const np = plans.filter((p) => p.deliveryMethod === 'NOVA_POSHTA');
+    expect(np.length).toBeGreaterThan(0);
+    for (const p of np) {
+      expect(p.shippingKop).toBe(0);
+      expect(p.shippingAddress.npShippingEstimate).toBe('95.00');
+    }
+    for (const p of plans.filter((p) => p.deliveryMethod !== 'NOVA_POSHTA')) {
+      expect(p.shippingAddress).not.toHaveProperty('npShippingEstimate');
+    }
+  });
+
   it('keeps total = subtotal + shipping + add-ons − discount', () => {
     for (const p of plans) {
       expect(p.totalKop).toBe(p.subtotalKop + p.shippingKop + p.addonsKop - p.discountKop);

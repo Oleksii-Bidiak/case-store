@@ -32,6 +32,7 @@ import {
 import {
   bannerZoneState,
   homeBlocksZoneState,
+  homeBlockTypeZoneState,
   homeCarouselZoneState,
   contactsZoneState,
   promoCodesZoneState,
@@ -160,6 +161,15 @@ export function ContentMapView() {
             data: homeBlocks.data?.data,
           },
           (data) => homeCarouselZoneState(data, source.slot),
+        );
+      case "home-block-type":
+        return fromSource(
+          {
+            allowed: canHome,
+            ...pick(homeBlocks),
+            data: homeBlocks.data?.data,
+          },
+          (data) => homeBlockTypeZoneState(data, source.type),
         );
       case "faq":
         return fromSource(

@@ -123,22 +123,34 @@ export class PublicOrderDeliveryEntity {
     example: false,
   })
   shippingCostPending!: boolean;
+
+  @ApiProperty({
+    description:
+      "NOVA_POSHTA only (TASK-2054): the carrier's estimate kept at checkout, a decimal " +
+      'string. A reference, NOT part of the total — the recipient pays Nova Poshta at the ' +
+      'branch. Render "≈ 95 ₴, оплата у відділенні" when the booked shipping cost is 0; null ' +
+      'for other methods or when no estimate was available',
+    type: String,
+    nullable: true,
+    example: '95.00',
+  })
+  npShippingEstimate!: string | null;
 }
 
 /**
  * Whether an order's shipping cost is still to be quoted by the operator
  * (TASK-647 / TASK-1030).
  *
- * The snapshot flag (TASK-643) is the primary signal, but a booked 0 is "free"
- * only for the two methods that can actually be free: PICKUP (always) and
- * COURIER (above the free threshold). For NOVA_POSHTA and OTHER a 0 means the
- * cost was never computed: the NP estimate failed at checkout
- * (`OrderService.estimateNpShipping` books 0 and sets no flag), the order was
- * taken by phone (TASK-1019 books 0), or it is a free-text-city order the
- * TASK-642 migration backfilled to OTHER. None of those is free delivery
- * (TASK-647 acceptance: no path shows a 0 where the cost was not computed).
- * A non-zero cost wins over everything: once there is an amount, it has been
- * quoted (the snapshot flag is never rewritten).
+ * The snapshot flag (TASK-643) is the primary signal, but a booked 0 is final
+ * only for the methods whose 0 means something: PICKUP (always free), COURIER
+ * (above the free threshold) and NOVA_POSHTA — the recipient pays the carrier
+ * at the branch, so an NP order books 0 by design (owner decision B-13,
+ * TASK-2054) and nothing is left to quote. For OTHER a 0 means the cost was
+ * never computed: the order was taken by phone without a cost (TASK-1019), or
+ * it is a free-text-city order the TASK-642 migration backfilled to OTHER.
+ * Neither is free delivery (TASK-647 acceptance: no path shows a 0 where the
+ * cost was not computed). A non-zero cost wins over everything: once there is
+ * an amount, it has been quoted (the snapshot flag is never rewritten).
  * The order-confirmation letter applies the same rule (`shippingCostKind`).
  */
 export function isShippingCostPending(
@@ -148,7 +160,7 @@ export function isShippingCostPending(
 ): boolean {
   if (toCents(shippingCost) !== 0) return false;
   if (address?.shippingCostPending === true) return true;
-  return method !== DeliveryMethod.PICKUP && method !== DeliveryMethod.COURIER;
+  return method === DeliveryMethod.OTHER;
 }
 
 /**
@@ -292,6 +304,10 @@ export class PublicOrderEntity {
       pickupPointName: isPickup ? (address?.pickupPointName ?? null) : null,
       pickupPointAddress: isPickup ? (address?.pickupPointAddress ?? null) : null,
       shippingCostPending: isShippingCostPending(deliveryMethod, address, row.shippingCost),
+      npShippingEstimate:
+        deliveryMethod === DeliveryMethod.NOVA_POSHTA
+          ? (address?.npShippingEstimate ?? null)
+          : null,
     };
     entity.trackingNumber = row.trackingNumber ?? null;
     return entity;

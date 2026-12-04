@@ -152,27 +152,29 @@ describe("quoteDelivery", () => {
     expect(quoteDelivery(input)).toEqual({ kind: "select-city" });
   });
 
-  it("returns the Nova Poshta estimate with its ETA", () => {
+  // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the
+  // branch at NP's tariff — the estimate is a reference, never a sum to add.
+  it("returns the Nova Poshta estimate with its ETA as a carrier estimate", () => {
     expect(
       quoteDelivery({
         ...input,
         npCityRef: "ref",
         estimate: { cost: "60.00", etaDays: 2 },
       }),
-    ).toEqual({ kind: "amount", cents: 6000, etaDays: 2 });
+    ).toEqual({ kind: "carrier-estimate", cents: 6000, etaDays: 2 });
   });
 
-  it("says «уточнить оператор» for a failed or empty estimate — never 0 ₴", () => {
+  it("keeps a failed or empty estimate a carrier estimate without a figure — never 0 ₴, never «уточнить оператор»", () => {
     expect(
       quoteDelivery({ ...input, npCityRef: "ref", isEstimateError: true }),
-    ).toEqual({ kind: "pending" });
+    ).toEqual({ kind: "carrier-estimate", cents: null });
     expect(
       quoteDelivery({
         ...input,
         npCityRef: "ref",
         estimate: { cost: "0.00", etaDays: 2 },
       }),
-    ).toEqual({ kind: "pending" });
+    ).toEqual({ kind: "carrier-estimate", cents: null });
   });
 
   it("prices the manual path and «інша доставка» as pending", () => {
@@ -208,5 +210,17 @@ describe("quoteDelivery", () => {
       dict.checkout.shippingCostUnknown,
     );
     expect(deliveryQuoteText({ kind: "amount", cents: 15000 })).toMatch(/150/);
+  });
+
+  it("reads a Nova Poshta estimate as «≈ X ₴, оплата у відділенні» (TASK-2054)", () => {
+    expect(
+      deliveryQuoteText({ kind: "carrier-estimate", cents: 9500 }).replace(
+        /\s/g,
+        " ",
+      ),
+    ).toBe("≈ 95 ₴, оплата у відділенні");
+    expect(deliveryQuoteText({ kind: "carrier-estimate", cents: null })).toBe(
+      "За тарифом Нової Пошти, оплата у відділенні",
+    );
   });
 });

@@ -53,6 +53,39 @@ function orderStatusLabelFor(
   return ORDER_STATUS_LABELS[status] ?? status;
 }
 
+/**
+ * Nova Poshta paid at the branch (TASK-2054, owner decision B-13): the recipient
+ * pays NP at its tariff; the estimate is a reference, never part of the total.
+ * One wording for the checkout and every order page — the amounts arrive
+ * already formatted («95 ₴»), `null` when there is no estimate to show.
+ */
+const NP_AT_BRANCH = {
+  /** The bare estimate — «≈ 95 ₴». */
+  approx: (estimate: string) => `≈ ${estimate}`,
+  /** The «Доставка» value. */
+  value: (estimate: string | null) =>
+    estimate
+      ? `≈ ${estimate}, оплата у відділенні`
+      : "За тарифом Нової Пошти, оплата у відділенні",
+  /** Under «Разом», cash on delivery: the branch collects the order AND the delivery. */
+  onDeliveryNote: (total: string, estimate: string | null) =>
+    `У відділенні сплатите замовлення ${total} і доставку за тарифом Нової Пошти${estimate ? ` (≈ ${estimate})` : ""}`,
+  /** Under «Разом», paid by card / instalments / transfer: only the delivery is left. */
+  prepaidNote: (estimate: string | null) =>
+    estimate
+      ? `Доставку (≈ ${estimate}) сплатите у відділенні Нової Пошти`
+      : "Доставку сплатите у відділенні Нової Пошти",
+  /** Under «Разом»: the note for the order's payment method. */
+  note: (
+    paymentMethod: string | null | undefined,
+    total: string,
+    estimate: string | null,
+  ) =>
+    paymentMethod === "ON_DELIVERY"
+      ? NP_AT_BRANCH.onDeliveryNote(total, estimate)
+      : NP_AT_BRANCH.prepaidNote(estimate),
+};
+
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
   PENDING: "Очікує оплати",
   PAID: "Оплачено",
@@ -397,7 +430,9 @@ export const dict = {
 
     // Trust bar — four reassurance items (icon + title + subtitle) under the
     // «Акції» block (Д3-2 Homepage §5). «Відправка», not «Доставка»: the shop
-    // sends the same day, the carrier takes its own time.
+    // sends the same day, the carrier takes its own time. Only the first three
+    // are static; the fourth follows the enabled payment methods
+    // (`trustPayment`, TASK-2699).
     trustAria: "Чому ми",
     trust: [
       {
@@ -411,10 +446,6 @@ export const dict = {
       {
         title: "Повернення 14 днів",
         subtitle: "Легкий обмін і повернення",
-      },
-      {
-        title: "Оплата частинами",
-        subtitle: "Від 3 платежів без переплат",
       },
     ],
 
@@ -459,12 +490,32 @@ export const dict = {
       error: "Не вдалося завантажити переглянуті товари. Спробуйте пізніше.",
     },
 
+    // TASK-2698 — subscribing issues no promo code, so the block promises news,
+    // not a discount (owner decision 2026-12-04).
     newsletter: {
-      heading: "−10% на перше замовлення",
+      heading: "Новинки й розпродажі першими",
       subtitle:
-        "Підпишіться на розсилку та отримуйте добірки новинок і персональні промокоди.",
+        "Підпишіться на розсилку — добірки новинок і анонси розпродажів.",
       // The social buttons come from «Контакти магазину» (TASK-741); the old
       // `href: "#"` list here was dead and is gone (TASK-873).
+    },
+
+    // TASK-2699 — the fourth «Чому ми» item, picked by the payment methods the
+    // deployment actually offers: instalments → card online → on delivery.
+    // Never «без переплат»: the bank sets the instalment terms, not the shop.
+    trustPayment: {
+      installments: {
+        title: "Оплата частинами",
+        subtitle: "Розстрочка від банку",
+      },
+      online: {
+        title: "Безпечна оплата",
+        subtitle: "Картка онлайн або при отриманні",
+      },
+      onDelivery: {
+        title: "Оплата при отриманні",
+        subtitle: "На відділенні Нової Пошти",
+      },
     },
   },
 
@@ -946,17 +997,11 @@ export const dict = {
       "Не вдалося завантажити більше товарів. Спробуйте ще раз.",
     dealsShownOfTotal: (shown: number, total: number) =>
       `Показано ${shown} з ${total}`,
+    // The form itself is `newsletterForm`; this block owns only its text.
+    // TASK-2698 — no promo code is issued on subscribing, so none is promised.
     newsletter: {
       heading: "Першими дізнавайтесь про знижки",
-      subtitle:
-        "Підпишіться — і ми надішлемо промокод −5% на перше замовлення та анонси розпродажів.",
-      placeholder: "Ваш email",
-      emailAria: "Email для підписки",
-      submit: "Підписатися",
-      submitted: "Готово ✓",
-      success: "Дякуємо за підписку!",
-      stubNote:
-        "Форма демонстраційна — підписка поки не надсилається на сервер.",
+      subtitle: "Підпишіться — і першими дізнаєтесь про розпродажі та новинки.",
     },
     // TASK-870 — the deals listing with nothing on sale and no filter to drop.
     dealsEmptyHeading: "Зараз немає товарів зі знижкою",
@@ -1791,7 +1836,9 @@ export const dict = {
         "Вартість доставки уточнить оператор, коли зателефонує підтвердити замовлення. Оплатити такий спосіб можна лише при отриманні.",
       // «Оплата при отриманні» — where the money changes hands, by method.
       onDeliveryNote: {
-        NOVA_POSHTA: "Готівкою або карткою у відділенні перевізника.",
+        // TASK-2054: the branch collects the order AND NP's delivery tariff.
+        NOVA_POSHTA:
+          "Готівкою або карткою у відділенні — за замовлення й доставку за тарифом Нової Пошти.",
         PICKUP: "Готівкою або карткою в магазині.",
         COURIER: "Готівкою або карткою кур'єру.",
         OTHER: "Готівкою або карткою при отриманні.",
@@ -1823,6 +1870,11 @@ export const dict = {
       // TASK-647: the mobile «До сплати» bar under a total that leaves the
       // delivery out — the short form of `summaryWithoutShipping`.
       payBarWithoutShipping: "без доставки",
+      // TASK-2054 (B-13): Nova Poshta is paid at the branch — the estimate row
+      // and the note under «До сплати», shared with the order pages.
+      npAtBranch: NP_AT_BRANCH,
+      // The mobile bar's short form: «До сплати» is the goods, NP comes on top.
+      payBarNpAtBranch: "+ доставка у відділенні НП",
     },
     // The title of the refusal alert at the top of step 1; the server's own
     // sentence follows it verbatim (CheckoutDelivery.dc.html #error).
@@ -2065,6 +2117,8 @@ export const dict = {
         "Вартість доставки уточнить оператор, коли зателефонує підтвердити замовлення. Її додадуть до суми при отриманні.",
       // Under «Разом» while the delivery is unpriced (shippingCostPending).
       totalWithoutShipping: "Без доставки — її вартість уточнить оператор",
+      // TASK-2054 (B-13): a Nova Poshta order booked at 0 — paid at the branch.
+      npAtBranch: NP_AT_BRANCH,
     },
 
     // TASK-2052 (B-12 topic 6): the status of a concrete order — a SHIPPED
@@ -2911,9 +2965,11 @@ export const dict = {
     placeholder: "Ваш email",
     submit: "Підписатися",
     pending: "Підписуємо…",
-    /** Success message — reinforces the −10% first-order incentive. */
-    success:
-      "Дякуємо за підписку! Промокод −10% на перше замовлення вже у вас.",
+    /**
+     * Success message. Thanks only: subscribing issues no promo code
+     * (TASK-2698), so the message must not promise one.
+     */
+    success: "Дякуємо за підписку!",
     /** Inline validation message for an empty/invalid email (mirrors zod). */
     invalidEmail: "Вкажіть коректний email",
     /** Generic failure. */

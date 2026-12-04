@@ -108,6 +108,16 @@ export interface ShippingAddressData {
    */
   shippingCostPending?: boolean;
   /**
+   * NOVA_POSHTA only (TASK-2054, owner decision B-13): the carrier's estimate at
+   * the time the order was placed or its city last changed, as a decimal money
+   * string ("95.00"). A REFERENCE for the buyer — «≈ 95 ₴, оплата у відділенні»
+   * — never money the shop collects: the recipient pays Nova Poshta at the
+   * branch, so an NP order books `shippingCost` 0 and this stays out of `total`.
+   * Absent when the estimate could not be had, and on NP orders placed before
+   * TASK-2054 (those carry the estimate in `shippingCost` instead).
+   */
+  npShippingEstimate?: string;
+  /**
    * PICKUP only: the point's name and address AS THEY WERE at checkout, so a
    * later edit or deletion of the point cannot rewrite this order's history.
    * `city`/`address1` carry the point's city/address too.

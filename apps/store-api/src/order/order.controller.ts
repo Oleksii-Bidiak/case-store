@@ -41,6 +41,9 @@ import {
   PublicOrderEntity,
   PublicOrderItemEntity,
   PublicOrderDeliveryEntity,
+  ORDER_LINES_REFUSED_400,
+  ORDER_LINES_REFUSED_409,
+  OrderLinesRefusedErrorBody,
 } from './entities';
 import { CreateOrderDto, GuestContactDto, OrderListQueryDto, OrderLookupDto } from './dto';
 // `RolesGuard` is gone (TASK-475): it carried no `@Roles` metadata at any of its
@@ -290,17 +293,22 @@ export class OrderController {
   })
   @ApiResponse({
     status: 400,
+    type: OrderLinesRefusedErrorBody,
     description:
-      'Empty cart, insufficient stock, or missing guest contact details. For a guest without ' +
+      'Empty cart, or missing guest contact details. For a guest without ' +
       '`contact.createAccount` (TASK-2010): `DISCOUNT_ACCOUNT_REQUIRED` for a `discountCode`, ' +
-      '`PAYMENT_ACCOUNT_REQUIRED` for ONLINE / INSTALLMENTS.',
+      '`PAYMENT_ACCOUNT_REQUIRED` for ONLINE / INSTALLMENTS. ' +
+      ORDER_LINES_REFUSED_400,
   })
   @ApiResponse({ status: 404, description: 'Cart not found' })
   @ApiResponse({
     status: 409,
+    type: OrderLinesRefusedErrorBody,
     description:
       '`ACCOUNT_EXISTS` — `contact.createAccount: true` on an address that already has an ' +
-      'account (sign in instead; nothing was written). Also stock or promo-cap conflicts.',
+      'account (sign in instead; nothing was written). ' +
+      ORDER_LINES_REFUSED_409 +
+      ' Also promo-cap conflicts.',
   })
   @ApiResponse({ status: 429, description: 'Too many requests — rate limit exceeded' })
   async createOrder(

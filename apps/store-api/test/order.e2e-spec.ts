@@ -27,12 +27,18 @@ import { MailService } from '../src/mail/mail.service';
 import { NotificationOutboxService } from '../src/notification-outbox';
 import { ShopNotifier } from '../src/notification/shop-notifier.service';
 import { NovaPoshtaClient } from '../src/delivery';
-import { orderPaymentInProgressError } from '../src/order/order.errors';
+import {
+  OrderBalanceChangeUnconfirmedException,
+  orderPaymentInProgressError,
+  orderPriceChangeForbiddenError,
+  stockTakenByRaceError,
+} from '../src/order/order.errors';
 import type { OrderWithItems } from '../src/order/order.types';
 import { PrismaService } from '../src/prisma';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { ParcelReturnRefusedError } from '../src/order/order.errors';
+import { HttpExceptionFilter } from '../src/common/filters';
 import { createGlobalValidationPipe } from '../src/common/pipes';
 
 /**
@@ -380,6 +386,9 @@ describe('OrderController (e2e)', () => {
     app.use(cookieParser());
 
     app.useGlobalPipes(createGlobalValidationPipe());
+    // The production error envelope (main.ts), so a pass-through key such as the
+    // refused `lines` (TASK-2442) is asserted as clients receive it.
+    app.useGlobalFilters(moduleFixture.get(HttpExceptionFilter));
 
     app.setGlobalPrefix('api', { exclude: ['health'] });
 
@@ -476,7 +485,11 @@ describe('OrderController (e2e)', () => {
 
     // ── Legacy clients (no deliveryMethod) ──────────────────────────────────
 
-    it('LEGACY: an NP-picked city becomes NOVA_POSHTA at exactly the NP estimate', async () => {
+    // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the
+    // branch. The estimate the checkout summary showed is kept as a reference in
+    // the snapshot — never in `shippingCost`, so never in the total LiqPay signs
+    // or the cash-on-delivery the operator collects.
+    it('LEGACY: an NP-picked city becomes NOVA_POSHTA at 0, the NP estimate in the snapshot', async () => {
       const cityRef = 'city-ref-legacy';
       // What the storefront's checkout summary shows before submit.
       const estimate = await request(app.getHttpServer())
@@ -488,15 +501,15 @@ describe('OrderController (e2e)', () => {
         shippingAddress: { ...validAddress, npCityRef: cityRef, npWarehouseRef: 'wh-1' },
       }).expect(201);
 
-      expect(createdParams()).toMatchObject({
-        deliveryMethod: 'NOVA_POSHTA',
-        shippingCost: Number(estimate.body.data.cost),
-      });
-      expect(createdParams().shippingCost).toBe(NP_COST);
+      expect(createdParams()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
       expect(createdParams().shippingAddress).toMatchObject({
         npCityRef: cityRef,
         deliveryMethod: 'NOVA_POSHTA',
         carrier: 'NOVA_POSHTA',
+        npShippingEstimate: estimate.body.data.cost,
+      });
+      expect(createdParams().shippingAddress).toMatchObject({
+        npShippingEstimate: NP_COST.toFixed(2),
       });
     });
 
@@ -519,7 +532,7 @@ describe('OrderController (e2e)', () => {
         prismaServiceMock.deliverySetting.findUnique.mockResolvedValue(allMethodsRow);
       });
 
-      it('NOVA_POSHTA → 201 priced by the NP estimate', async () => {
+      it('NOVA_POSHTA → 201 at 0: the card pays the goods, the estimate is a reference', async () => {
         await placeOrder({
           shippingAddress: { ...validAddress, npCityRef: 'city-ref-explicit' },
           deliveryMethod: 'NOVA_POSHTA',
@@ -528,9 +541,24 @@ describe('OrderController (e2e)', () => {
 
         expect(createdParams()).toMatchObject({
           deliveryMethod: 'NOVA_POSHTA',
-          shippingCost: NP_COST,
+          shippingCost: 0,
           paymentMethod: 'ONLINE',
         });
+        expect(createdParams().shippingAddress).toMatchObject({
+          npShippingEstimate: NP_COST.toFixed(2),
+        });
+      });
+
+      it('NOVA_POSHTA → 201 without the estimate when Nova Poshta fails', async () => {
+        novaPoshtaClientMock.estimateShipping.mockRejectedValue(new Error('NP down'));
+
+        await placeOrder({
+          shippingAddress: { ...validAddress, npCityRef: 'city-ref-np-down' },
+          deliveryMethod: 'NOVA_POSHTA',
+        }).expect(201);
+
+        expect(createdParams()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
+        expect(createdParams().shippingAddress).not.toHaveProperty('npShippingEstimate');
       });
 
       it('PICKUP → 201 at 0, linked to the active point and snapshotting it', async () => {
@@ -997,6 +1025,50 @@ describe('OrderController (e2e)', () => {
         .expect(403);
 
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+    });
+
+    // TASK-2442: a refused line reaches the client coded, in Ukrainian, with `lines`.
+    it('400 PRODUCT_UNAVAILABLE with `lines` for a line withdrawn from sale', async () => {
+      const token = generateAccessToken(userA.id, userA.role);
+      cartRepositoryMock.findByUserId.mockResolvedValue(
+        makeCart(userA.id, [{ ...cartItem, product: { ...cartItem.product, isActive: false } }]),
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/api/orders')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ shippingAddress: validAddress })
+        .expect(400);
+
+      expect(res.body).toMatchObject({
+        error: 'PRODUCT_UNAVAILABLE',
+        message: 'Товар «iPhone 15 Pro Case» більше не продається — приберіть його з кошика',
+        lines: [{ productId: 'prod-e2e-1', name: 'iPhone 15 Pro Case', reason: 'UNAVAILABLE' }],
+      });
+      expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+    });
+
+    it('409 INSUFFICIENT_STOCK with the one line when a racing order took the stock', async () => {
+      const token = generateAccessToken(userA.id, userA.role);
+      cartRepositoryMock.findByUserId.mockResolvedValue(makeCart(userA.id));
+      orderRepositoryMock.createFromCart.mockRejectedValue(
+        stockTakenByRaceError('prod-e2e-1', 'iPhone 15 Pro Case'),
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/api/orders')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ shippingAddress: validAddress })
+        .expect(409);
+
+      expect(res.body).toMatchObject({
+        error: 'INSUFFICIENT_STOCK',
+        message: 'Товар «iPhone 15 Pro Case» щойно закінчився — приберіть його з кошика',
+        lines: [
+          { productId: 'prod-e2e-1', name: 'iPhone 15 Pro Case', reason: 'INSUFFICIENT_STOCK' },
+        ],
+      });
+      expect(res.body.lines[0]).not.toHaveProperty('available');
     });
 
     it('should return 400 when shippingAddress is missing', async () => {
@@ -2865,6 +2937,7 @@ describe('OrderController (e2e)', () => {
         pickupPointName: null,
         pickupPointAddress: null,
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       // The fixture row carries no method column: the column default.
       expect(response.body.data[0].deliveryMethod).toBe('NOVA_POSHTA');
@@ -2931,8 +3004,8 @@ describe('OrderController (e2e)', () => {
           },
         },
         {
-          // TASK-647: the 0 OrderService books when the NP estimate failed — no
-          // flag in the snapshot, and still not "free".
+          // TASK-2054 (B-13): Nova Poshta books 0 — paid at the branch — and
+          // keeps the estimate in the snapshot as a reference.
           ...base,
           id: '94f5f971-0000-0000-0000-000000000004',
           deliveryMethod: 'NOVA_POSHTA',
@@ -2944,6 +3017,7 @@ describe('OrderController (e2e)', () => {
             npWarehouseName: 'Відділення №12',
             deliveryMethod: 'NOVA_POSHTA',
             carrier: 'NOVA_POSHTA',
+            npShippingEstimate: '95.00',
           },
         },
       ]);
@@ -2958,6 +3032,7 @@ describe('OrderController (e2e)', () => {
         pickupPointName: 'Магазин на Хрещатику',
         pickupPointAddress: 'вул. Хрещатик, 22',
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       expect(courier.deliveryMethod).toBe('COURIER');
       expect(courier.delivery).toEqual({
@@ -2966,11 +3041,13 @@ describe('OrderController (e2e)', () => {
         pickupPointName: null,
         pickupPointAddress: null,
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       expect(other.deliveryMethod).toBe('OTHER');
       expect(other.delivery.shippingCostPending).toBe(true);
       expect(novaPoshtaAtZero.deliveryMethod).toBe('NOVA_POSHTA');
-      expect(novaPoshtaAtZero.delivery.shippingCostPending).toBe(true);
+      expect(novaPoshtaAtZero.delivery.shippingCostPending).toBe(false);
+      expect(novaPoshtaAtZero.delivery.npShippingEstimate).toBe('95.00');
 
       const body = JSON.stringify(response.body);
       for (const secret of ['Olena', 'Shevchenko', '380501112233', 'Січових', 'Корзо']) {
@@ -3710,8 +3787,11 @@ describe('OrderController (e2e)', () => {
           shippingAddress: { ...validAddress, npCityRef: 'city-ref-1' },
         }).expect(201);
 
-        expect(novaPoshtaClientMock.estimateShipping).not.toHaveBeenCalled();
         expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
+        // TASK-2054: the estimate is kept for the letter and the order pages.
+        expect(created().shippingAddress).toMatchObject({
+          npShippingEstimate: NP_COST.toFixed(2),
+        });
       });
 
       it('refuses a method the shop switched off (400 DELIVERY_METHOD_UNAVAILABLE)', async () => {
@@ -3831,7 +3911,13 @@ describe('OrderController (e2e)', () => {
             shippingAddress: { ...validAddress, deliveryMethod: 'OTHER', carrier: null },
             shippingCost: 180,
           },
-          { expectedUpdatedAt: new Date(VERSION), changedBy: admin.id },
+          {
+            expectedUpdatedAt: new Date(VERSION),
+            changedBy: admin.id,
+            // The owner holds every key by level (TASK-2375).
+            mayCorrectPayments: true,
+            confirmBalanceChange: false,
+          },
         );
       });
 
@@ -3880,6 +3966,78 @@ describe('OrderController (e2e)', () => {
 
         expect(res.body.error).toBe('ORDER_PAYMENT_IN_PROGRESS');
       });
+
+      // TASK-2375: re-pricing an order with money received is a money correction.
+      describe('on an order with money received (TASK-2375)', () => {
+        const manager = { id: 'manager-price-1', role: 'MANAGER' as const };
+        const asManager = (payload: Record<string, unknown>) =>
+          request(app.getHttpServer())
+            .patch('/api/admin/orders/order-e2e-1')
+            .set('Authorization', `Bearer ${generateAccessToken(manager.id, manager.role)}`)
+            .send({ expectedUpdatedAt: VERSION, ...payload });
+
+        beforeEach(() => {
+          orderRepositoryMock.findById.mockResolvedValue(makeOrder({ deliveryMethod: 'OTHER' }));
+        });
+
+        afterEach(() => {
+          permissionRepositoryMock.setGrants('MANAGER', []);
+        });
+
+        it('refuses a staff member with orders:write but without payments:correct (403)', async () => {
+          permissionRepositoryMock.setGrants('MANAGER', ['orders:read', 'orders:write']);
+          orderRepositoryMock.updateDetails.mockRejectedValue(orderPriceChangeForbiddenError());
+
+          const res = await asManager({ shippingCost: 180, confirmBalanceChange: true }).expect(
+            403,
+          );
+
+          expect(res.body.error).toBe('ORDER_PRICE_CHANGE_FORBIDDEN');
+          expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).toMatchObject({
+            mayCorrectPayments: false,
+            confirmBalanceChange: true,
+          });
+        });
+
+        it('passes the confirmed edit of a staff member holding payments:correct (200)', async () => {
+          permissionRepositoryMock.setGrants('MANAGER', [
+            'orders:read',
+            'orders:write',
+            'payments:correct',
+          ]);
+
+          await asManager({ shippingCost: 180, confirmBalanceChange: true }).expect(200);
+
+          expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).toMatchObject({
+            changedBy: manager.id,
+            mayCorrectPayments: true,
+            confirmBalanceChange: true,
+          });
+        });
+
+        it('answers an unconfirmed re-price with 409 and the four numbers', async () => {
+          const balanceChange = {
+            totalBeforeKop: 53_000,
+            totalAfterKop: 68_000,
+            balanceBeforeKop: 0,
+            balanceAfterKop: 15_000,
+          };
+          orderRepositoryMock.updateDetails.mockRejectedValue(
+            new OrderBalanceChangeUnconfirmedException(balanceChange),
+          );
+
+          const res = await patch({ shippingCost: 180 }).expect(409);
+
+          expect(res.body.error).toBe('ORDER_BALANCE_CHANGE_UNCONFIRMED');
+          expect(res.body.balanceChange).toEqual(balanceChange);
+        });
+
+        it('refuses a non-boolean confirmBalanceChange (400)', async () => {
+          await patch({ shippingCost: 180, confirmBalanceChange: 'yes' }).expect(400);
+
+          expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
+        });
+      });
     });
   });
 
@@ -3908,7 +4066,10 @@ describe('OrderController (e2e)', () => {
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-e2e-1',
         { trackingNumber: '20450000000001' },
-        { expectedUpdatedAt: new Date(ORDER_VERSION), changedBy: admin.id },
+        expect.objectContaining({
+          expectedUpdatedAt: new Date(ORDER_VERSION),
+          changedBy: admin.id,
+        }),
       );
     });
 
@@ -3967,7 +4128,10 @@ describe('OrderController (e2e)', () => {
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-e2e-1',
         { internalNotes: 'Передзвонити' },
-        { expectedUpdatedAt: new Date(ORDER_VERSION), changedBy: admin.id },
+        expect.objectContaining({
+          expectedUpdatedAt: new Date(ORDER_VERSION),
+          changedBy: admin.id,
+        }),
       );
       // Not `{ trackingNumber: 'ТТН уточнюється', … }`: the legacy value is not
       // re-sent, so it is never judged — and never rewritten either.
@@ -3993,7 +4157,10 @@ describe('OrderController (e2e)', () => {
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-e2e-1',
         { trackingNumber: null },
-        { expectedUpdatedAt: new Date(ORDER_VERSION), changedBy: admin.id },
+        expect.objectContaining({
+          expectedUpdatedAt: new Date(ORDER_VERSION),
+          changedBy: admin.id,
+        }),
       );
     });
 
@@ -4034,7 +4201,7 @@ describe('OrderController (e2e)', () => {
           shippingAddress: expect.objectContaining({ city: 'Львів' }),
           trackingNumber: '20450000000001',
         }),
-        { expectedUpdatedAt: version, changedBy: admin.id },
+        expect.objectContaining({ expectedUpdatedAt: version, changedBy: admin.id }),
       );
     });
 

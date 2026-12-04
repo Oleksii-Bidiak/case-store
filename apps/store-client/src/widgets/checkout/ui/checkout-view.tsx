@@ -562,16 +562,19 @@ export function CheckoutView() {
   };
 
   // The same «До сплати» the order summary prints (TASK-864), for the bar.
-  const { totalText, excludesShipping } = useCheckoutTotal({
+  const { totalText, excludesShipping, paidAtBranch } = useCheckoutTotal({
     method: deliveryMethod,
     npManual,
     npCityRef,
   });
   // TASK-647: the bar says what the summary says under «До сплати» — a total
-  // that leaves an unpriced delivery out must not pass for the bill.
+  // that leaves an unpriced delivery out must not pass for the bill. TASK-2054:
+  // nor may one that leaves out Nova Poshta, paid at the branch on top of it.
   const payBarNote = excludesShipping
     ? dict.checkout.delivery.payBarWithoutShipping
-    : undefined;
+    : paidAtBranch
+      ? dict.checkout.delivery.payBarNpAtBranch
+      : undefined;
 
   const items = data?.data?.items ?? [];
   const cartIsEmpty = !isInitializing && !isCartLoading && items.length === 0;
@@ -874,6 +877,7 @@ export function CheckoutView() {
             method={deliveryMethod}
             npManual={npManual}
             npCityRef={npCityRef}
+            paymentMethod={paymentMethod}
           />
           {/* Trust strip under the summary at every width (TASK-864). */}
           <OrderTrustStrip />

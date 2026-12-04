@@ -7,6 +7,7 @@ import {
   OrderTotalsBreakdown,
   awaitingPaymentMinutes,
   orderDeliveryDetails,
+  orderNpAtBranch,
   orderTimelineIndex,
   useGetOrder,
   useNow,
@@ -257,6 +258,7 @@ function OrderDetailContent({
             discountCode={order.discountCode}
             shippingCost={order.shippingCost}
             shippingPending={orderDeliveryDetails(order).shippingCostPending}
+            npAtBranch={orderNpAtBranch(order)}
             tax={order.tax}
             total={order.total}
             className={DETAIL_CARD_CLASS}

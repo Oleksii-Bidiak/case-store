@@ -80,22 +80,92 @@ describe("readCreateOrderRefusal — a copy whose original moved on", () => {
   });
 });
 
+/** A coded line refusal (TASK-2442) — the message is never read. */
+const linesRefusal = (
+  status: number,
+  error: string,
+  lines: Array<{
+    productId: string;
+    name: string;
+    reason: string;
+    available?: number;
+  }>,
+) => ({
+  response: {
+    status,
+    data: { statusCode: status, error, message: "Ignored sentence", lines },
+  },
+});
+
 describe("readCreateOrderRefusal — a 400 placed where it can be fixed (Н3)", () => {
-  it("puts a stock refusal under the line it names, with the free count", () => {
+  it("puts a stock refusal under the line with its productId, with the free count", () => {
     const result = readCreateOrderRefusal(
-      refusal(400, 'Insufficient stock for "Захисне скло 9H" — 0 available'),
+      linesRefusal(400, "INSUFFICIENT_STOCK", [
+        {
+          productId: "p-2",
+          name: "Another name entirely",
+          reason: "INSUFFICIENT_STOCK",
+          available: 3,
+        },
+      ]),
       LINES,
     );
-    expect(result?.lines).toEqual({ "p-2": t.lineStockGone(0) });
+    expect(result?.lines).toEqual({ "p-2": t.lineStockGone(3) });
     expect(result?.summary).toBe(t.serverErrorLine);
   });
 
-  it("marks a product that stopped being sold", () => {
+  it("marks every refused line at once, a withdrawn one included", () => {
     const result = readCreateOrderRefusal(
-      refusal(400, 'Product "Силіконовий чохол" is no longer available'),
+      linesRefusal(400, "PRODUCT_UNAVAILABLE", [
+        { productId: "p-1", name: "Силіконовий чохол", reason: "UNAVAILABLE" },
+        {
+          productId: "p-2",
+          name: "Захисне скло 9H",
+          reason: "INSUFFICIENT_STOCK",
+          available: 0,
+        },
+      ]),
       LINES,
     );
-    expect(result?.lines).toEqual({ "p-1": t.lineUnavailable });
+    expect(result).toEqual({
+      lines: { "p-1": t.lineUnavailable, "p-2": t.lineSoldOut },
+      summary: t.serverErrorLine,
+    });
+  });
+
+  it("marks the line a racing order emptied (409, no count)", () => {
+    const result = readCreateOrderRefusal(
+      linesRefusal(409, "INSUFFICIENT_STOCK", [
+        {
+          productId: "p-1",
+          name: "Силіконовий чохол",
+          reason: "INSUFFICIENT_STOCK",
+        },
+      ]),
+      LINES,
+    );
+    expect(result).toEqual({
+      lines: { "p-1": t.lineSoldOut },
+      summary: t.serverErrorLine,
+    });
+  });
+
+  it("leaves a refused line the form does not hold to the summary", () => {
+    const result = readCreateOrderRefusal(
+      linesRefusal(400, "PRODUCT_UNAVAILABLE", [
+        { productId: "p-9", name: "Силіконовий чохол", reason: "UNAVAILABLE" },
+      ]),
+      LINES,
+    );
+    expect(result).toEqual({ lines: {}, summary: t.failedBadRequest });
+  });
+
+  it("falls back to the summary when the coded refusal carries no lines", () => {
+    const result = readCreateOrderRefusal(
+      linesRefusal(400, "INSUFFICIENT_STOCK", []),
+      LINES,
+    );
+    expect(result).toEqual({ lines: {}, summary: t.failedBadRequest });
   });
 
   it("says nothing in the summary when every field error was placed", () => {

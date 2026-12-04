@@ -85,12 +85,75 @@ describe("OrderDeliverySection — one block for four methods (TASK-648, ДН-1.
     expect(screen.getByText(d.trackingNumber)).toBeInTheDocument();
   });
 
-  it("Нова Пошта with no booked cost: the carrier's tariff, never «0 ₴»", () => {
-    renderWithProviders(
-      <OrderDeliverySection order={makeOrder({ shippingCost: "0" })} />,
-    );
+  // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the
+  // branch; the snapshot's estimate is a reference, not part of «Разом».
+  describe("Нова Пошта paid at the branch (TASK-2054)", () => {
+    const npAtZero = (overrides: Partial<OrderEntity> = {}) =>
+      makeOrder({
+        shippingCost: "0",
+        total: "1299",
+        shippingAddress: {
+          ...RECIPIENT,
+          city: "Київ",
+          address1: "Відділення №1",
+          npWarehouseName: "Відділення №1",
+          npShippingEstimate: "95.00",
+        },
+        ...overrides,
+      });
 
-    expect(row(d.deliveryCost)).toHaveTextContent(d.deliveryCostNpTariff);
+    it("shows the estimate as paid at the branch and outside the sum", () => {
+      renderWithProviders(<OrderDeliverySection order={npAtZero()} />);
+
+      expect(plain(row(d.deliveryCost).textContent ?? "")).toBe(
+        "≈ 95 ₴ — за тарифом НП, оплата у відділенні (не входить у суму)",
+      );
+    });
+
+    it("without an estimate: the carrier's tariff at the branch, never «0 ₴»", () => {
+      renderWithProviders(
+        <OrderDeliverySection
+          order={npAtZero({
+            shippingAddress: {
+              ...RECIPIENT,
+              city: "Київ",
+              address1: "Відділення №1",
+            },
+          })}
+        />,
+      );
+
+      expect(row(d.deliveryCost)).toHaveTextContent(
+        "За тарифом НП, оплата у відділенні",
+      );
+    });
+
+    it("cash on delivery: tells the operator how to fill the waybill", () => {
+      renderWithProviders(<OrderDeliverySection order={npAtZero()} />);
+
+      expect(
+        within(section()).getByText(
+          plain(
+            "Для ТТН: платник доставки — отримувач, накладений платіж — 1 299 ₴ (лише товари)",
+          ),
+          { normalizer: (s) => plain(s).trim() },
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("paid by card: no cash-on-delivery line for the waybill", () => {
+      renderWithProviders(
+        <OrderDeliverySection order={npAtZero({ paymentMethod: "ONLINE" })} />,
+      );
+
+      expect(within(section()).queryByText(/Для ТТН/)).toBeNull();
+    });
+
+    it("a legacy NP order priced into the total keeps its amount and no waybill line", () => {
+      renderWithProviders(<OrderDeliverySection order={makeOrder({})} />);
+
+      expect(within(section()).queryByText(/Для ТТН/)).toBeNull();
+    });
   });
 
   it("Самовивіз: the point as the buyer saw it, free, and no waybill", () => {
@@ -357,6 +420,34 @@ describe("OrderDetailView — the totals for an OTHER order (TASK-648)", () => {
     expect(
       within(totals).getByText(d.shipping).nextElementSibling,
     ).toHaveTextContent(d.deliveryCostNotCalculated);
+  });
+
+  // TASK-2054 (owner decision B-13): «0,00 ₴» read as free delivery.
+  it("reads a Nova Poshta order at 0 as paid at the branch, never «0 ₴»", async () => {
+    server.use(
+      http.get("*/api/admin/orders/:orderId", () =>
+        HttpResponse.json({
+          data: makeOrder({
+            shippingCost: "0",
+            total: "1299",
+            shippingAddress: {
+              ...RECIPIENT,
+              city: "Київ",
+              address1: "Відділення №1",
+              npShippingEstimate: "95.00",
+            },
+          }),
+        }),
+      ),
+    );
+    renderWithProviders(<OrderDetailView orderId="order-uuid-12345678" />);
+
+    const totals = await screen.findByRole("group", { name: d.summary });
+    const value = within(totals).getByText(d.shipping)
+      .nextElementSibling as HTMLElement;
+    expect(plain(value.textContent ?? "")).toBe(
+      "≈ 95 ₴ — за тарифом НП, оплата у відділенні (не входить у суму)",
+    );
   });
 
   it("shows the booked cost once quoted — the same 90 ₴ «Разом» includes", async () => {

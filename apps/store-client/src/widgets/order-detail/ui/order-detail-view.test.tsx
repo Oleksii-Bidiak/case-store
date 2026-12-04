@@ -333,20 +333,36 @@ describe("OrderDetailView (TASK-217)", () => {
       expect(totals().getByText(dict.order.shippingFree)).toBeInTheDocument();
     });
 
-    // TASK-647: a legacy Nova Poshta order booked at 0 was never priced (the
-    // estimate failed, or it was taken by phone) — the API's own rule.
-    it("never reads a Nova Poshta order at 0 as «Безкоштовно»", async () => {
+    // TASK-2054 (owner decision B-13): a Nova Poshta order books 0 — the
+    // recipient pays the carrier at the branch. Never «Безкоштовно», never
+    // «Уточнить оператор»: the estimate, and what the branch collects.
+    it("reads a Nova Poshta order at 0 as paid at the branch, with its estimate", async () => {
       await renderDetail({
         deliveryMethod: "NOVA_POSHTA",
+        paymentMethod: "ON_DELIVERY",
         shippingCost: "0.00",
+        total: "998.00",
+        shippingAddress: {
+          firstName: "Олена",
+          lastName: "Коваль",
+          address1: "Відділення №12",
+          city: "Київ",
+          npShippingEstimate: "95.00",
+        } as OrderEntity["shippingAddress"],
       });
       expect(
-        totals().getByText(dict.order.shippingPending),
+        totals().getByText(/^≈ 95\s₴, оплата у відділенні$/),
+      ).toBeInTheDocument();
+      expect(
+        totals().getByText(
+          /^У відділенні сплатите замовлення 998\s₴ і доставку за тарифом Нової Пошти \(≈ 95\s₴\)$/,
+        ),
       ).toBeInTheDocument();
       expect(totals().queryByText(dict.order.shippingFree)).toBeNull();
+      expect(totals().queryByText(dict.order.shippingPending)).toBeNull();
       expect(
-        totals().getByText(dict.order.deliveryBlock.totalWithoutShipping),
-      ).toBeInTheDocument();
+        totals().queryByText(dict.order.deliveryBlock.totalWithoutShipping),
+      ).toBeNull();
     });
 
     it.each([

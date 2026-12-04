@@ -34,6 +34,7 @@ const order: PublicOrderEntity = {
     pickupPointName: null,
     pickupPointAddress: null,
     shippingCostPending: false,
+    npShippingEstimate: null,
   },
   trackingNumber: null,
 };
@@ -74,6 +75,7 @@ describe("OrderLookupResult — delivery (TASK-1030)", () => {
             pickupPointName: "Магазин на Хрещатику",
             pickupPointAddress: "вул. Хрещатик, 22",
             shippingCostPending: false,
+            npShippingEstimate: null,
           },
         }}
       />,
@@ -104,6 +106,33 @@ describe("OrderLookupResult — delivery (TASK-1030)", () => {
     expect(screen.getByText("Київ")).toBeInTheDocument();
     expect(screen.queryByText(/вул\./)).toBeNull();
     expect(shippingCell().textContent?.replace(/\s/g, "")).toBe("150₴");
+  });
+
+  // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the
+  // branch; the public page shows the estimate and what the branch collects.
+  it("Nova Poshta at 0 — the estimate «≈ 95 ₴, оплата у відділенні» and the branch note", () => {
+    renderWithProviders(
+      <OrderLookupResult
+        order={{
+          ...order,
+          shippingCost: "0.00",
+          total: "598.00",
+          totalKop: 59_800,
+          delivery: { ...order.delivery, npShippingEstimate: "95.00" },
+        }}
+      />,
+    );
+
+    expect(shippingCell().textContent?.replace(/\s/g, " ")).toBe(
+      "≈ 95 ₴, оплата у відділенні",
+    );
+    expect(
+      screen.getByText(
+        /^У відділенні сплатите замовлення 598\s₴ і доставку за тарифом Нової Пошти \(≈ 95\s₴\)$/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(d.shippingFree)).toBeNull();
+    expect(screen.queryByText(d.shippingPending)).toBeNull();
   });
 
   it("other — the operator sentence and «Уточнить оператор», never «0 ₴»", () => {
