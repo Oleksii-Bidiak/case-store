@@ -1898,8 +1898,9 @@ export const dict = {
       nameMax: "Назва має містити не більше 255 символів",
       slugMax: "Slug має містити не більше 255 символів",
       descriptionMax: "Опис має містити не більше 2000 символів",
-      // TASK-1984: the API's rule — an absolute http(s) link.
-      imageUrl: "Вкажіть посилання на зображення, що починається з https://",
+      // TASK-2477: only a legacy saved link can fail here — the field has no link box.
+      imageUrl:
+        "Це зображення не з медіатеки магазину — завантажте його ще раз або виберіть з медіатеки",
       parentInvalid: "Оберіть коректну категорію",
       // TASK-1984: the API's 409 CATEGORY_SLUG_CONFLICT, under the slug field.
       slugTaken:
@@ -2968,7 +2969,9 @@ export const dict = {
       categoryRequired: "Оберіть категорію",
       authorRequired: "Вкажіть автора",
       authorMax: "Імʼя автора має містити не більше 120 символів",
-      coverUrl: "Вкажіть коректний URL обкладинки",
+      // TASK-2477: only a legacy saved link can fail here — the field has no link box.
+      coverUrl:
+        "Ця обкладинка не з медіатеки магазину — завантажте її ще раз або виберіть з медіатеки",
       readingInt: "Час читання має бути додатним цілим числом",
       scheduledAtRequired: "Вкажіть дату публікації для запланованої статті",
       // TASK-1984: the API's 409 BLOG_POST_SLUG_CONFLICT, under the slug.
@@ -3467,8 +3470,9 @@ export const dict = {
       nameRequired: "Вкажіть назву бренду",
       nameMax: "Назва має містити не більше 255 символів",
       slugMax: "Slug має містити не більше 255 символів",
-      // TASK-1984: the API's rule — an absolute http(s) link.
-      logoUrl: "Вкажіть посилання на логотип, що починається з https://",
+      // TASK-2477: only a legacy saved link can fail here — the field has no link box.
+      logoUrl:
+        "Цей логотип не з медіатеки магазину — завантажте його ще раз або виберіть з медіатеки",
       // БР7 — what the slug may contain, with an example (wave 198).
       slugPattern:
         "Лише малі латинські літери, цифри й дефіси — напр. «apple-inc».",
@@ -7240,6 +7244,9 @@ export const dict = {
     // upload, no picker, no link box left; the current image stays visible.
     fieldNoAccess:
       "Змінити зображення можна лише з доступом до розділу «Медіатека» — попросіть адміністратора.",
+    // TASK-2477: media:read without media:write — pick or remove, no upload.
+    fieldPickOnly:
+      "Виберіть зображення з медіатеки. Завантажити новий файл може той, хто має право змінювати медіатеку.",
   },
 
   // Content map («Де що на сайті», TASK-264) — an orientation page that maps each

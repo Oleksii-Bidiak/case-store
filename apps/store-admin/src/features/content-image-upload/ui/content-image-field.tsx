@@ -130,7 +130,13 @@ export function ContentImageField({
           cancel: dict.common.cancel,
           confirmDelete: copy.remove,
         }}
-        hint={readOnly ? dict.mediaPicker.fieldNoAccess : copy.hint}
+        hint={
+          readOnly
+            ? dict.mediaPicker.fieldNoAccess
+            : canUpload
+              ? copy.hint
+              : dict.mediaPicker.fieldPickOnly
+        }
         error={canUpload ? uploadError : null}
         isUploading={isUploading}
         onSelectFile={onSelectFile}

@@ -132,6 +132,11 @@ describe("ContentImageField", () => {
     expect(
       screen.queryByText(dict.mediaPicker.fieldNoAccess),
     ).not.toBeInTheDocument();
+    // No upload button, so no file-format hint either.
+    expect(
+      screen.getByText(dict.mediaPicker.fieldPickOnly),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(copy.hint)).not.toBeInTheDocument();
   });
 
   it("announces the field error and ties it to the group", () => {
