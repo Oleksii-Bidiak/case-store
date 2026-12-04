@@ -1418,25 +1418,149 @@ describe('ReturnService (TASK-340)', () => {
 
       // R2 A3 (TASK-2046): "money already went out" is read from the ledger —
       // the payouts on this return — under the order lock, by the repository.
-      it.each([ReturnDecision.REPLACEMENT, ReturnDecision.REPAIR])(
-        'moving REFUND to %s asks the repository to refuse when payouts exist, and to clear the credit',
-        async (decision) => {
-          returnRepositoryMock.findById.mockResolvedValue(
-            makeReturn({ status: ReturnStatus.RECEIVED, decision: ReturnDecision.REFUND }),
-          );
+      it('moving REFUND to REPAIR asks the repository to refuse when payouts exist, and to clear the credit', async () => {
+        returnRepositoryMock.findById.mockResolvedValue(
+          makeReturn({
+            status: ReturnStatus.RECEIVED,
+            decision: ReturnDecision.REFUND,
+            creditKop: 40_000,
+          } as Partial<ReturnWithItems>),
+        );
+
+        await service.decideReturn(RETURN_ID, OPERATOR_ID, {
+          decision: ReturnDecision.REPAIR,
+          reason: 'Покупець передумав',
+        });
+
+        expect(returnRepositoryMock.decide).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          { refuseIfPaidOut: true, credit: 'clear', actorId: OPERATOR_ID },
+        );
+      });
+
+      // TASK-2049: the credit exists under REFUND and under REPLACEMENT — it is
+      // what the replacement order is paid with.
+      describe('the credit under REPLACEMENT (TASK-2049)', () => {
+        const withCredit = (decision: ReturnDecision, creditKop: number | null = 35_000) =>
+          makeReturn({
+            status: ReturnStatus.RECEIVED,
+            decision,
+            creditKop,
+          } as Partial<ReturnWithItems>);
+
+        it('a REPLACEMENT decision computes the credit', async () => {
+          returnRepositoryMock.findById.mockResolvedValue(makeReturn());
 
           await service.decideReturn(RETURN_ID, OPERATOR_ID, {
-            decision,
+            decision: ReturnDecision.REPLACEMENT,
+          });
+
+          expect(returnRepositoryMock.decide).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            { credit: 'compute', actorId: OPERATOR_ID },
+          );
+        });
+
+        it('REPAIR to REPLACEMENT computes the credit', async () => {
+          returnRepositoryMock.findById.mockResolvedValue(withCredit(ReturnDecision.REPAIR, null));
+
+          await service.decideReturn(RETURN_ID, OPERATOR_ID, {
+            decision: ReturnDecision.REPLACEMENT,
+            reason: 'Не підлягає ремонту',
+          });
+
+          expect(returnRepositoryMock.decide).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            { credit: 'compute', actorId: OPERATOR_ID },
+          );
+        });
+
+        it('REFUND to REPLACEMENT keeps the credit (a lowered one included) and still refuses after a payout', async () => {
+          returnRepositoryMock.findById.mockResolvedValue(withCredit(ReturnDecision.REFUND));
+
+          await service.decideReturn(RETURN_ID, OPERATOR_ID, {
+            decision: ReturnDecision.REPLACEMENT,
             reason: 'Покупець передумав',
           });
 
           expect(returnRepositoryMock.decide).toHaveBeenCalledWith(
             expect.anything(),
             expect.anything(),
-            { refuseIfPaidOut: true, credit: 'clear', actorId: OPERATOR_ID },
+            { refuseIfPaidOut: true },
           );
-        },
-      );
+        });
+
+        it('REPLACEMENT to REFUND keeps the credit', async () => {
+          returnRepositoryMock.findById.mockResolvedValue(withCredit(ReturnDecision.REPLACEMENT));
+
+          await service.decideReturn(RETURN_ID, OPERATOR_ID, {
+            decision: ReturnDecision.REFUND,
+            reason: 'Заміни немає на складі',
+          });
+
+          expect(returnRepositoryMock.decide).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            {},
+          );
+        });
+
+        it('a REPLACEMENT decided before the credit existed gets one when it becomes a REFUND', async () => {
+          returnRepositoryMock.findById.mockResolvedValue(
+            withCredit(ReturnDecision.REPLACEMENT, null),
+          );
+
+          await service.decideReturn(RETURN_ID, OPERATOR_ID, {
+            decision: ReturnDecision.REFUND,
+            reason: 'Заміни немає на складі',
+          });
+
+          expect(returnRepositoryMock.decide).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            { credit: 'compute', actorId: OPERATOR_ID },
+          );
+        });
+
+        it('REPLACEMENT to REPAIR clears the credit', async () => {
+          returnRepositoryMock.findById.mockResolvedValue(withCredit(ReturnDecision.REPLACEMENT));
+
+          await service.decideReturn(RETURN_ID, OPERATOR_ID, {
+            decision: ReturnDecision.REPAIR,
+            reason: 'Відремонтуємо',
+          });
+
+          expect(returnRepositoryMock.decide).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            { credit: 'clear', actorId: OPERATOR_ID },
+          );
+        });
+
+        it('refusing an approved REPLACEMENT clears the credit', async () => {
+          returnRepositoryMock.findById.mockResolvedValue(
+            makeReturn({
+              status: ReturnStatus.APPROVED,
+              decision: ReturnDecision.REPLACEMENT,
+              creditKop: 35_000,
+            } as Partial<ReturnWithItems>),
+          );
+
+          await service.decideReturn(RETURN_ID, OPERATOR_ID, {
+            decision: ReturnDecision.REJECT,
+            reason: 'Сліди використання',
+          });
+
+          expect(returnRepositoryMock.decide).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            { credit: 'clear', actorId: OPERATOR_ID },
+          );
+        });
+      });
 
       it('surfaces the repository refusal as 409 RETURN_REFUND_RECORDED', async () => {
         returnRepositoryMock.findById.mockResolvedValue(
@@ -1769,11 +1893,40 @@ describe('ReturnService (TASK-340)', () => {
       expect(caught.getResponse()).toMatchObject({ error: 'RETURN_CREDIT_BELOW_PAID_OUT' });
     });
 
-    it.each([ReturnDecision.REPLACEMENT, null])(
+    // TASK-2049: «Зменшити з причиною» works on a replacement's credit too.
+    it('lowers the credit of a REPLACEMENT return', async () => {
+      returnRepositoryMock.findById.mockResolvedValue(
+        makeReturn({
+          status: ReturnStatus.RECEIVED,
+          decision: ReturnDecision.REPLACEMENT,
+          creditKop: 40_000,
+        } as Partial<ReturnWithItems>),
+      );
+
+      const result = await service.reduceReturnCredit(RETURN_ID, OPERATOR_ID, {
+        expectedUpdatedAt: LOADED,
+        creditKop: 35_000,
+        reason: 'Без зарядного блока',
+      });
+
+      expect(returnRepositoryMock.setCredit).toHaveBeenCalledWith(
+        expect.objectContaining({ decision: ReturnDecision.REPLACEMENT }),
+        { creditKop: 35_000, creditReason: 'Без зарядного блока' },
+        expect.anything(),
+      );
+      expect(result.creditKop).toBe(35_000);
+    });
+
+    it.each([ReturnDecision.REPAIR, ReturnDecision.REJECT, null])(
       '409 RETURN_CREDIT_NOT_REFUND on a return decided %s, writing nothing',
       async (decision) => {
         returnRepositoryMock.findById.mockResolvedValue(
-          makeReturn({ status: ReturnStatus.APPROVED, decision }),
+          makeReturn({
+            status: ReturnStatus.APPROVED,
+            decision,
+            // Even with a stray credit on the row: the decision is what counts.
+            creditKop: 40_000,
+          } as Partial<ReturnWithItems>),
         );
         const caught = (await service
           .reduceReturnCredit(RETURN_ID, OPERATOR_ID, {

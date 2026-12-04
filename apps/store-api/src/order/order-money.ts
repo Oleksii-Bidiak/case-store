@@ -437,6 +437,26 @@ export function offsetAmountKop(input: {
   return Math.max(0, Math.min(paidKop - refundedKop, copyTotalKop));
 }
 
+/**
+ * How much of a return's credit moves to its replacement order (TASK-2049):
+ * what the return still owes (`credit − paid out`), but never more than the
+ * original still holds (`paid − refunded`) — an unpaid original has nothing to
+ * give, and the replacement is then paid in full. Never negative.
+ */
+export function replacementOffsetKop(input: {
+  /** The return's «до повернення». */
+  creditKop: number;
+  /** Σ of the return's payouts, net of reversals. */
+  paidOutKop: number;
+  /** The original order's Σ IN and Σ OUT. */
+  paidKop: number;
+  refundedKop: number;
+}): number {
+  const { creditKop, paidOutKop, paidKop, refundedKop } = input;
+  assertKopecks(creditKop, paidOutKop, paidKop, refundedKop);
+  return Math.max(0, Math.min(creditKop - paidOutKop, paidKop - refundedKop));
+}
+
 // ── LiqPay refunds ──────────────────────────────────────────────────────────
 
 export interface ProviderRefundCeilingInput {

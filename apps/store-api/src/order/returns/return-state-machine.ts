@@ -105,6 +105,21 @@ export function decisionPermitsTransition(
 }
 
 /**
+ * The decisions under which a return carries a credit («до повернення»,
+ * TASK-2046 / TASK-2049): a REFUND pays it out in money, a REPLACEMENT moves it
+ * to the replacement order as an offset. A repair or a refusal owes nothing.
+ */
+export const CREDIT_DECISIONS: readonly ReturnDecision[] = Object.freeze([
+  ReturnDecision.REFUND,
+  ReturnDecision.REPLACEMENT,
+]);
+
+/** Whether a return decided this way carries a credit. */
+export function carriesCredit(decision: ReturnDecision | null): boolean {
+  return decision !== null && CREDIT_DECISIONS.includes(decision);
+}
+
+/**
  * The steps of a repair, in the only order they can happen (TASK-2045, B-12
  * theme 1.7): taken from the customer → sent to the service centre → back from
  * it → handed to the customer. None is skipped and none repeats.

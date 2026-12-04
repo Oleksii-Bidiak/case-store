@@ -10,6 +10,7 @@ import {
   returnAlreadyRestockedError,
   returnNotFoundError,
 } from './return.errors';
+import { CREDIT_DECISIONS } from './return-state-machine';
 import { guardedUpdate, StaleWriteException } from '../../common/concurrency';
 import { toCents } from '../../addon-service';
 import { returnCreditFor } from '../order-money';
@@ -648,7 +649,11 @@ export class ReturnRepository {
       await guardedUpdate(
         tx.return,
         {
-          where: { id: current.id, decision: ReturnDecision.REFUND, creditKop: { not: null } },
+          where: {
+            id: current.id,
+            decision: { in: [...CREDIT_DECISIONS] },
+            creditKop: { not: null },
+          },
           expectedUpdatedAt: options.expectedUpdatedAt,
         },
         { creditKop: change.creditKop, creditReason: change.creditReason },

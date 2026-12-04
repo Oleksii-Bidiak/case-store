@@ -379,4 +379,56 @@ describe('Order money — payouts on returns (integration, R2 A3)', () => {
       error: 'RETURN_CREDIT_ABOVE_COMPUTED',
     });
   });
+
+  // TASK-2049: the credit a replacement order will be paid with.
+  it('a REPLACEMENT return carries a credit: lowered with a reason, kept across REFUND ⇄ REPLACEMENT, never paid out in money', async () => {
+    await receiveCod();
+    const opened = await returns.adminCreateReturn(operatorId, orderId, {
+      items: [{ orderItemId: lineIds[1], quantity: 1 }],
+    });
+    const returnId = opened.id;
+    await returns.decideReturn(returnId, operatorId, { decision: ReturnDecision.REPLACEMENT });
+    await returns.resolveReturn(returnId, {
+      status: ReturnStatus.RECEIVED,
+      expectedUpdatedAt: await versionOf(returnId),
+    });
+
+    expect((await returnRow(returnId)).creditKop).toBe(47_222);
+    expect(await orderMoney()).toMatchObject({ returnCreditKop: 47_222, balanceKop: -47_222 });
+
+    await returns.reduceReturnCredit(returnId, operatorId, {
+      expectedUpdatedAt: await versionOf(returnId),
+      creditKop: 40_000,
+      reason: 'Без чохла з комплекту',
+    });
+    expect(await orderMoney()).toMatchObject({ returnCreditKop: 40_000, balanceKop: -40_000 });
+
+    // Money never leaves through a REPLACEMENT return.
+    const caught = await payOut(returnId, 1).catch((e: unknown) => e);
+    expect((caught as ConflictException).getResponse()).toMatchObject({
+      error: OrderErrorCode.MONEY_RETURN_NOT_REFUND,
+    });
+
+    // To a refund and back: the lowered credit and its reason survive.
+    await returns.decideReturn(returnId, operatorId, {
+      decision: ReturnDecision.REFUND,
+      reason: 'Заміни немає на складі',
+    });
+    await returns.decideReturn(returnId, operatorId, {
+      decision: ReturnDecision.REPLACEMENT,
+      reason: 'Заміна знайшлась',
+    });
+    expect(await returnRow(returnId)).toMatchObject({
+      creditKop: 40_000,
+      creditReason: 'Без чохла з комплекту',
+    });
+
+    // A repair owes nothing: the credit and the order's «Винні покупцю» go.
+    await returns.decideReturn(returnId, operatorId, {
+      decision: ReturnDecision.REPAIR,
+      reason: 'Відремонтуємо',
+    });
+    expect((await returnRow(returnId)).creditKop).toBeNull();
+    expect(await orderMoney()).toMatchObject({ returnCreditKop: 0, balanceKop: 0 });
+  });
 });
