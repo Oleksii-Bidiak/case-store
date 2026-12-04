@@ -17,7 +17,7 @@ const mockBanner = {
   placement: BannerPlacement.HERO_SLIDE,
   title: 'Summer Sale',
   subtitle: 'Up to -50%',
-  imageUrl: '/images/summer.jpg',
+  imageUrl: 'http://localhost:3001/uploads/content/summer.webp',
   imageBlurDataUrl: null,
   ctaLabel: 'Shop now',
   ctaHref: '/catalog',

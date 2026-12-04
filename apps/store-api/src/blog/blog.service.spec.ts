@@ -501,7 +501,7 @@ describe('BlogService', () => {
         metaTitle: 'iPhone 16 чи iPhone 15 у 2026',
         metaDescription: 'Інший текст — для видачі, не для картки.',
         keywords: ['iphone 16', 'порівняння'],
-        ogImage: 'https://cdn.example.com/og/iphone16.jpg',
+        ogImage: 'http://localhost:3001/uploads/content/iphone16-og.webp',
       });
 
       expect(repositoryMock.create).toHaveBeenCalledWith(
@@ -509,7 +509,7 @@ describe('BlogService', () => {
           metaTitle: 'iPhone 16 чи iPhone 15 у 2026',
           metaDescription: 'Інший текст — для видачі, не для картки.',
           keywords: ['iphone 16', 'порівняння'],
-          ogImage: 'https://cdn.example.com/og/iphone16.jpg',
+          ogImage: 'http://localhost:3001/uploads/content/iphone16-og.webp',
         }),
       );
     });

@@ -4,12 +4,12 @@ import {
   IsArray,
   IsOptional,
   IsString,
-  IsUrl,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
+import { IsOwnUploadUrl } from './own-upload-url.decorator';
 
 /** Most rows carry a handful of tags; twenty is already an editorial smell. */
 export const KEYWORDS_MAX_COUNT = 20;
@@ -105,10 +105,10 @@ export function IsKeywordsField(): PropertyDecorator {
  * an admin chose for one row, which outranks both the row's own automatic image
  * (product photo, blog cover) and the global `SeoSettings.defaultOgImage`.
  *
- * `require_tld: false` for the same reason the category image and the blog cover
- * carry it: `http://localhost:3001/uploads/…` is what store-api itself serves in
- * dev, and the default (`require_tld: true`) would 400 every save made against a
- * seeded database. `javascript:` and bare relative paths are still refused.
+ * Like every admin-writable image field it accepts only an image uploaded to this
+ * store — `${PUBLIC_BASE_URL}/uploads/…` (owner decision 2026-11-12, TASK-2477,
+ * see {@link IsOwnUploadUrl}). An external link, `javascript:`, a bare host and a
+ * relative path are all refused.
  *
  * Explicit `null` is accepted on BOTH create and update — it is how the admin
  * forms clear the field (blank input → null), and the same mapper then serves
@@ -118,9 +118,10 @@ export function IsOgImageField(): PropertyDecorator {
   return applyDecorators(
     ApiProperty({
       description:
-        'Open Graph / social-preview image URL for this row. Wins over the row’s own ' +
-        'image and over the global SeoSettings.defaultOgImage. Send null to clear.',
-      example: 'https://cdn.example.com/og/iphone-15-case.jpg',
+        'Open Graph / social-preview image URL for this row — an image uploaded to this ' +
+        'store. Wins over the row’s own image and over the global ' +
+        'SeoSettings.defaultOgImage. Send null to clear.',
+      example: 'http://localhost:3001/uploads/content/iphone-15-case-og.webp',
       required: false,
       nullable: true,
       type: String,
@@ -129,15 +130,9 @@ export function IsOgImageField(): PropertyDecorator {
     // Allow an explicit `null` (clear → fall back to the automatic chain); only
     // URL-validate a real value.
     ValidateIf((_, value) => value !== null),
-    // `require_protocol` is load-bearing: without it validator.js accepts a bare
-    // host (`cdn.example.com/og.jpg`), and `protocols` only constrains a scheme
-    // that is actually present. Next then resolves that value against
-    // `metadataBase`, so the tag ships as `https://<our-host>/cdn.example.com/og.jpg`
-    // — an og:image that 404s, from a field that validated.
-    IsUrl(
-      { require_tld: false, require_protocol: true, protocols: ['http', 'https'] },
-      { message: 'ogImage must be a valid URL' },
-    ),
+    // Absolute URL on our own origin: a bare host (`cdn.example.com/og.jpg`) would
+    // be resolved by Next against `metadataBase` and ship as an og:image that 404s.
+    IsOwnUploadUrl({ message: 'ogImage must be an image uploaded to this store' }),
     MaxLength(OG_IMAGE_MAX_LENGTH, {
       message: `ogImage must be at most ${OG_IMAGE_MAX_LENGTH} characters`,
     }),

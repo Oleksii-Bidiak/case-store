@@ -41,7 +41,7 @@ export class CategoryTreeNodeEntity {
 
   @ApiProperty({
     description: 'Category image URL',
-    example: 'https://example.com/images/phone-cases.jpg',
+    example: 'http://localhost:3001/uploads/content/phone-cases.webp',
     type: String,
     nullable: true,
     required: false,
@@ -87,7 +87,7 @@ export class CategoryTreeNodeEntity {
     description:
       'Open Graph image for this category — first tier of the storefront’s ' +
       '`buildOgImages` chain (TASK-437).',
-    example: 'https://cdn.example.com/og/cases.jpg',
+    example: 'http://localhost:3001/uploads/content/cases-og.webp',
     type: String,
     nullable: true,
     required: false,

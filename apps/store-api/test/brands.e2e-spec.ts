@@ -127,7 +127,7 @@ describe('Admin brand list (e2e)', () => {
         id: idA,
         name: 'Spigen',
         slug: 'spigen',
-        logo: 'https://cdn.example.com/spigen.svg',
+        logo: 'http://localhost:3001/uploads/content/spigen.webp',
         isActive: true,
         createdAt: at,
         updatedAt: at,
@@ -154,7 +154,7 @@ describe('Admin brand list (e2e)', () => {
     expect(response.body.data).toEqual([
       expect.objectContaining({
         id: idA,
-        logo: 'https://cdn.example.com/spigen.svg',
+        logo: 'http://localhost:3001/uploads/content/spigen.webp',
         productCount: 12,
       }),
       // 0 is an answer («nothing uses this brand»), not a missing field.

@@ -5,27 +5,13 @@ import {
   IsUUID,
   MaxLength,
   Matches,
-  IsUrl,
   IsNotEmpty,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { trimString } from '../../common/utils';
-import { IsKeywordsField, IsOgImageField } from '../../common/validators';
+import { IsKeywordsField, IsOgImageField, IsOwnUploadUrl } from '../../common/validators';
 import { IsCategoryIconField, type CategoryIconKey } from '../category-icons';
-
-/**
- * The image-link rule, shared with `IsOgImageField` and the admin's `isHttpUrl`
- * (TASK-1984, forms Rule 5): an absolute http(s) URL. `require_protocol` keeps a
- * bare host (`cdn.example.com/x.png`) out — the storefront would resolve it against
- * its own origin; `require_tld: false` lets `http://localhost:3001/uploads/…`, what
- * store-api itself serves in dev, through (TASK-364).
- */
-export const CATEGORY_IMAGE_URL_OPTIONS = {
-  require_tld: false,
-  require_protocol: true,
-  protocols: ['http', 'https'],
-};
 
 /**
  * DTO for creating a new category.
@@ -73,17 +59,12 @@ export class CreateCategoryDto {
   description?: string;
 
   @ApiProperty({
-    description: 'URL of the category image',
-    example: 'https://example.com/images/phone-cases.jpg',
+    description: 'URL of the category image — an image uploaded to this store (TASK-2477)',
+    example: 'http://localhost:3001/uploads/content/phone-cases.webp',
     required: false,
   })
   @IsOptional()
-  // `require_tld: false` so a host without a dot passes — `http://localhost:3001/uploads/…`
-  // is what store-api itself serves in dev, and the seeded tiles use exactly that origin.
-  // The default (`require_tld: true`) rejected it, which made saving ANY field of a
-  // seeded category fail with 400. Everything dangerous is still rejected: `javascript:`
-  // and bare relative paths do not validate either way (TASK-364).
-  @IsUrl(CATEGORY_IMAGE_URL_OPTIONS, { message: 'Image must be a valid URL' })
+  @IsOwnUploadUrl({ message: 'Image must be an image uploaded to this store' })
   image?: string;
 
   @ApiProperty({

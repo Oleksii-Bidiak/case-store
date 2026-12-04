@@ -1,16 +1,8 @@
-import {
-  IsString,
-  IsOptional,
-  IsBoolean,
-  IsNotEmpty,
-  MaxLength,
-  Matches,
-  IsUrl,
-} from 'class-validator';
+import { IsString, IsOptional, IsBoolean, IsNotEmpty, MaxLength, Matches } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { trimString } from '../../common/utils';
-import { BRAND_LOGO_URL_OPTIONS } from './create-brand.dto';
+import { IsOwnUploadUrl } from '../../common/validators';
 import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
@@ -47,13 +39,13 @@ export class UpdateBrandDto {
   slug?: string;
 
   @ApiProperty({
-    description: 'URL of the brand logo',
-    example: 'https://example.com/logos/spigen.svg',
+    description: 'URL of the brand logo — an image uploaded to this store (TASK-2477)',
+    example: 'http://localhost:3001/uploads/content/spigen-logo.webp',
     required: false,
     nullable: true,
   })
   @IsOptional()
-  @IsUrl(BRAND_LOGO_URL_OPTIONS, { message: 'Logo must be a valid URL' })
+  @IsOwnUploadUrl({ message: 'Logo must be an image uploaded to this store' })
   logo?: string;
 
   @ApiProperty({

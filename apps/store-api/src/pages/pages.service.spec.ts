@@ -273,13 +273,13 @@ describe('PageService', () => {
         title: 'Доставка і оплата',
         content: '<p>x</p>',
         keywords: ['доставка', 'нова пошта'],
-        ogImage: 'https://cdn.example.com/og/delivery.jpg',
+        ogImage: 'http://localhost:3001/uploads/content/delivery-og.webp',
       });
 
       expect(pageRepositoryMock.create).toHaveBeenCalledWith(
         expect.objectContaining({
           keywords: ['доставка', 'нова пошта'],
-          ogImage: 'https://cdn.example.com/og/delivery.jpg',
+          ogImage: 'http://localhost:3001/uploads/content/delivery-og.webp',
         }),
       );
     });

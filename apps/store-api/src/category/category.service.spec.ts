@@ -55,7 +55,7 @@ const mockCategory: Category = {
   name: 'Phone Cases',
   slug: 'phone-cases',
   description: 'Protective cases for all smartphone models',
-  image: 'https://example.com/images/phone-cases.jpg',
+  image: 'http://localhost:3001/uploads/content/phone-cases.webp',
   parentId: null,
   isActive: true,
   sortOrder: 0,

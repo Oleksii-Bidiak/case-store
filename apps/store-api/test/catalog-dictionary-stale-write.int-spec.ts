@@ -161,7 +161,7 @@ describe('catalog dictionary admin writes — a stale save never overwrites a ne
 
       await brands.update(brandId, { name: `From A ${tag}` }, version);
       const caught = await brands
-        .update(brandId, { logo: 'https://cdn.example.com/b.png' }, version)
+        .update(brandId, { logo: 'http://localhost:3001/uploads/content/b.webp' }, version)
         .catch((e: unknown) => e);
 
       expectStale(caught);

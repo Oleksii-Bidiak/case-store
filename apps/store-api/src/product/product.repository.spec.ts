@@ -1709,7 +1709,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
         price: 19.99,
         categoryId: 'cat-1',
         keywords: ['magsafe'],
-        ogImage: 'https://cdn.example.com/og/tagged-case.jpg',
+        ogImage: 'http://localhost:3001/uploads/content/tagged-case-og.webp',
       });
       await repository.create({
         name: 'Untagged Case',
@@ -1720,7 +1720,7 @@ describe('ProductRepository (soft-delete behaviour)', () => {
 
       const tagged = txMock.product.create.mock.calls[0][0];
       expect(tagged.data.keywords).toEqual(['magsafe']);
-      expect(tagged.data.ogImage).toBe('https://cdn.example.com/og/tagged-case.jpg');
+      expect(tagged.data.ogImage).toBe('http://localhost:3001/uploads/content/tagged-case-og.webp');
 
       const untagged = txMock.product.create.mock.calls[1][0];
       expect(untagged.data.keywords).toEqual([]);

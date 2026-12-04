@@ -5,7 +5,6 @@ import {
   IsUUID,
   MaxLength,
   Matches,
-  IsUrl,
   IsNotEmpty,
   ValidateIf,
 } from 'class-validator';
@@ -13,8 +12,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsExpectedUpdatedAt } from '../../common/concurrency';
 import { trimString } from '../../common/utils';
-import { CATEGORY_IMAGE_URL_OPTIONS } from './create-category.dto';
-import { IsKeywordsField, IsOgImageField } from '../../common/validators';
+import { IsKeywordsField, IsOgImageField, IsOwnUploadUrl } from '../../common/validators';
 import { IsCategoryIconField, type CategoryIconKey } from '../category-icons';
 
 /**
@@ -65,15 +63,12 @@ export class UpdateCategoryDto {
   description?: string;
 
   @ApiProperty({
-    description: 'URL of the category image',
-    example: 'https://example.com/images/phone-cases-updated.jpg',
+    description: 'URL of the category image — an image uploaded to this store (TASK-2477)',
+    example: 'http://localhost:3001/uploads/content/phone-cases.webp',
     required: false,
   })
   @IsOptional()
-  // See the note on CreateCategoryDto.image — `require_tld: false` admits the
-  // store-api uploads origin (`http://localhost:3001/…`) while still rejecting
-  // `javascript:` and relative paths (TASK-364).
-  @IsUrl(CATEGORY_IMAGE_URL_OPTIONS, { message: 'Image must be a valid URL' })
+  @IsOwnUploadUrl({ message: 'Image must be an image uploaded to this store' })
   image?: string;
 
   @ApiProperty({

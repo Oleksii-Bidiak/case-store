@@ -56,7 +56,7 @@ export class SeoSettingsEntity {
 
   @ApiProperty({
     description: 'Default Open Graph / social-preview image URL',
-    example: 'https://casestore.ua/og-default.jpg',
+    example: 'http://localhost:3001/uploads/content/og-default.webp',
     type: String,
     nullable: true,
     required: false,

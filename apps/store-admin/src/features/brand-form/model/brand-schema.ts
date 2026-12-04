@@ -77,8 +77,9 @@ export const brandSchema = z.object({
     .optional()
     .or(z.literal("")),
 
-  // TASK-1984 (Rule 5): the DTO's `@IsUrl(BRAND_LOGO_URL_OPTIONS)` — an
-  // absolute http(s) link, nothing else (zod's `.url()` took any scheme).
+  // TASK-1984 (Rule 5): an absolute http(s) link, nothing else (zod's `.url()`
+  // took any scheme). The API now narrows it to `@IsOwnUploadUrl` — our own
+  // `/uploads/` only (TASK-2477).
   logo: optionalHttpUrl(e.logoUrl),
 
   isActive: z.boolean().optional(),

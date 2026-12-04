@@ -163,7 +163,7 @@ export class PublicProductEntity {
     description:
       'Open Graph image chosen for this product. First tier of the storefront’s ' +
       '`buildOgImages` chain — ahead of the product’s own first photo (TASK-437).',
-    example: 'https://cdn.example.com/og/iphone-15-case.jpg',
+    example: 'http://localhost:3001/uploads/content/iphone-15-case-og.webp',
     type: String,
     nullable: true,
     required: false,

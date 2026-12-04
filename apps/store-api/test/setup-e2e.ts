@@ -59,3 +59,8 @@ process.env.REDIS_HOST = '';
 // Empty = "unconfigured" (and, like REDIS_HOST above, still "set", so dotenv will
 // not fill it in). Never put a real token here.
 process.env.TELEGRAM_BOT_TOKEN = '';
+
+// Image fields accept only `${PUBLIC_BASE_URL}/uploads/…` (TASK-2477), and the
+// fixtures are written against the default origin. Pinned so a developer's local
+// `.env` (a LAN IP, a tunnel) cannot turn every image payload into a 400.
+process.env.PUBLIC_BASE_URL = 'http://localhost:3001';

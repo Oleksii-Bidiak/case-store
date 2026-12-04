@@ -4,7 +4,6 @@ import {
   IsBoolean,
   IsInt,
   IsUUID,
-  IsUrl,
   MaxLength,
   Min,
   Matches,
@@ -13,21 +12,8 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { MAX_RICH_TEXT_CONTENT_LENGTH } from '../../common/sanitize';
-import { IsKeywordsField, IsOgImageField } from '../../common/validators';
+import { IsKeywordsField, IsOgImageField, IsOwnUploadUrl } from '../../common/validators';
 import { PublishFieldsDto } from '../../publishing';
-
-/**
- * The cover-link rule, shared with `IsOgImageField` and the admin's `isHttpUrl`
- * (TASK-1984, forms Rule 5): an absolute http(s) URL. `require_protocol` keeps a
- * bare host (`cdn.example.com/x.jpg`) out — the storefront would resolve it against
- * its own origin — and `protocols` keeps `ftp:` out; `require_tld: false` lets
- * `http://localhost:3001/uploads/…`, what store-api serves in dev, through.
- */
-export const BLOG_COVER_URL_OPTIONS = {
-  require_tld: false,
-  require_protocol: true,
-  protocols: ['http', 'https'],
-};
 
 /**
  * DTO for creating a blog post (admin-only). Slug is auto-generated from the
@@ -83,12 +69,12 @@ export class CreateBlogPostDto extends PublishFieldsDto {
   slug?: string;
 
   @ApiProperty({
-    description: 'Cover image URL',
-    example: 'https://cdn.example.com/blog/iphone16.jpg',
+    description: 'Cover image URL — an image uploaded to this store (TASK-2477)',
+    example: 'http://localhost:3001/uploads/content/iphone16.webp',
     required: false,
   })
   @IsOptional()
-  @IsUrl(BLOG_COVER_URL_OPTIONS, { message: 'coverImageUrl must be a valid URL' })
+  @IsOwnUploadUrl({ message: 'coverImageUrl must be an image uploaded to this store' })
   @MaxLength(2048, { message: 'Cover image URL must be at most 2048 characters' })
   coverImageUrl?: string;
 

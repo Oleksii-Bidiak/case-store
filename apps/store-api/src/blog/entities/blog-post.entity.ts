@@ -82,7 +82,7 @@ export class BlogPostEntity {
 
   @ApiProperty({
     description: 'Cover image URL',
-    example: 'https://cdn.example.com/blog/iphone16.jpg',
+    example: 'http://localhost:3001/uploads/content/iphone16.webp',
     type: String,
     nullable: true,
     required: false,
@@ -168,7 +168,7 @@ export class BlogPostEntity {
     description:
       'Open Graph image for this article — wins over `coverImageUrl` in the storefront’s ' +
       '`buildOgImages` chain (TASK-437).',
-    example: 'https://cdn.example.com/og/iphone16-vs-15.jpg',
+    example: 'http://localhost:3001/uploads/content/iphone16-vs-15-og.webp',
     type: String,
     nullable: true,
     required: false,
