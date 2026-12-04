@@ -61,14 +61,16 @@ import {
   orderPaymentInProgressError,
   orderPriceChangeForbiddenError,
   ParcelReturnRefusedError,
+  PayOnDeliveryRefusedError,
   staleOrderError,
   stockTakenByRaceError,
 } from './order.errors';
 import { parcelReturnRefusal, type ParcelReturnFacts } from './parcel-return';
+import { payOnDeliveryRefusal } from './pay-on-delivery';
 import { centsToString, sumLineCents, toCents } from '../addon-service';
 import { kyivDayRange } from '../common/time';
 import { PRE_SHIPMENT_STATUSES } from './order.constants';
-import { confirmsPaymentOfLiveOrder } from './shop-order-ping';
+import { confirmsPaymentOfLiveOrder, shopPingOnPaymentConfirmed } from './shop-order-ping';
 import { returnStock, takeStock } from './stock-counter';
 // TASK-771: a revive that cannot re-claim its promo slot fails with the same
 // stable codes the checkout uses, so the admin sees the reason it already knows.
@@ -1538,6 +1540,101 @@ export class OrderRepository {
   }
 
   /**
+   * «Оплачу при отриманні» (TASK-2083): switch an unpaid card order to cash on
+   * delivery, in one transaction under the order-row lock.
+   *
+   * {@link payOnDeliveryRefusal} decides on facts re-read under the lock — the
+   * reservation worker's cancel and a LiqPay outcome take the same lock, so
+   * whichever comes second sees what the first wrote. The write itself is
+   * conditional on the hold still being live, as a second arbiter.
+   *
+   * What moves: the method (ON_DELIVERY) and the deadline (lifted — a
+   * cash-on-delivery hold is indefinite, so the worker never picks it up again);
+   * PENDING attempts become EXPIRED (a refused one stays FAILED, as the bank's
+   * answer); a current → current STATUS row carries `PAY_ON_DELIVERY_CHOSEN`; the
+   * ledger re-derives the payment status (a refused card no longer reads FAILED
+   * on a cash-on-delivery order). `onSwitched` runs last, on the switched row,
+   * so the shop's ping commits with the switch or not at all.
+   *
+   * @throws PayOnDeliveryRefusedError — nothing written.
+   */
+  async switchToPayOnDelivery(
+    orderId: string,
+    changedBy: string | null,
+    now: Date,
+    onSwitched: (tx: Prisma.TransactionClient, order: OrderWithItems) => Promise<void>,
+  ): Promise<OrderWithItems> {
+    return (await this.prisma.$transaction(async (tx) => {
+      // `lockOrder` answers a missing row with an HTTP 404; the domain refusal is
+      // raised first so the service owns the mapping.
+      const exists = await tx.order.findFirst({
+        where: { id: orderId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!exists) {
+        throw new PayOnDeliveryRefusedError('ORDER_NOT_FOUND');
+      }
+      await this.money.lockOrder(tx, orderId);
+
+      const facts = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: {
+          paymentMethod: true,
+          paymentStatus: true,
+          paidKop: true,
+          status: true,
+          restockedAt: true,
+          reservationExpiresAt: true,
+          deliveryMethod: true,
+        },
+      });
+      const refusal = payOnDeliveryRefusal(facts, now);
+      if (refusal) {
+        throw new PayOnDeliveryRefusedError(refusal);
+      }
+
+      const { count } = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          paymentMethod: { in: [...TIMED_RESERVATION_METHODS] },
+          restockedAt: null,
+          reservationExpiresAt: { gt: now },
+        },
+        data: { paymentMethod: PaymentMethod.ON_DELIVERY, reservationExpiresAt: null },
+      });
+      if (count === 0) {
+        throw new PayOnDeliveryRefusedError('DEADLINE_PASSED');
+      }
+
+      // Same set as `PaymentRepository.markExpiredByOrderId`.
+      await tx.payment.updateMany({
+        where: { orderId, status: PaymentAttemptStatus.PENDING },
+        data: { status: PaymentAttemptStatus.EXPIRED },
+      });
+
+      await tx.orderStatusHistory.create({
+        data: {
+          orderId,
+          changeType: OrderHistoryChangeType.STATUS,
+          fromStatus: facts.status,
+          toStatus: facts.status,
+          changedBy,
+          note: OrderHistoryNote.PAY_ON_DELIVERY_CHOSEN,
+        },
+      });
+
+      await this.money.recompute(tx, orderId, changedBy);
+
+      const switched = (await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        include: ORDERS_INCLUDE,
+      })) as OrderWithItems;
+      await onSwitched(tx, switched);
+      return switched;
+    })) as OrderWithItems;
+  }
+
+  /**
    * The facts {@link parcelReturnRefusal} judges (TASK-2575), or null for a missing /
    * deleted order. The cancel that counts is the latest STATUS row INTO CANCELLED —
    * `fromStatus` not CANCELLED, so the CANCELLED → CANCELLED rows (this action's own,
@@ -1674,7 +1771,8 @@ export class OrderRepository {
    *
    * The arbiter is the one {@link cancelAndRestock} uses — `restockedAt IS NULL`
    * — joined by the reconcile worker's own selection (deadline passed, still
-   * unpaid, pre-shipment, not deleted). It runs as the FIRST write, so it takes
+   * unpaid — PENDING, or FAILED after a refused card (TASK-2081) — pre-shipment,
+   * not deleted). It runs as the FIRST write, so it takes
    * the row lock: a payment committing first leaves nothing to match (it is PAID
    * and its deadline is lifted), and a second release matches nothing either. The
    * loser credits no stock and reports `false`.
@@ -1693,7 +1791,7 @@ export class OrderRepository {
           id: orderId,
           restockedAt: null,
           reservationExpiresAt: { not: null, lte: deadline },
-          paymentStatus: PaymentStatus.PENDING,
+          paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] },
           status: { in: [...PRE_SHIPMENT_STATUSES] },
           deletedAt: null,
         },
@@ -2353,7 +2451,16 @@ export class OrderRepository {
         include: ORDERS_INCLUDE,
       })) as OrderWithItems;
 
-      if (onPaid && confirmsPaymentOfLiveOrder(plan)) await onPaid(tx, order);
+      // The method is read under the lock: the service chose the hook from an
+      // unlocked row, and a switch to pay-on-delivery committed since has
+      // already announced the order (TASK-2083).
+      if (
+        onPaid &&
+        confirmsPaymentOfLiveOrder(plan) &&
+        shopPingOnPaymentConfirmed(locked.paymentMethod)
+      ) {
+        await onPaid(tx, order);
+      }
 
       return order;
     })) as OrderWithItems;

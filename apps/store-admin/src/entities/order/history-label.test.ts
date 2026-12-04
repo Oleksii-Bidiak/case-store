@@ -247,3 +247,23 @@ describe("parcel returned to stock", () => {
     expect(historyChangeLabel(cancelled)).toContain("→");
   });
 });
+
+// TASK-2083: «Оплачу при отриманні» — a current → current STATUS row.
+describe("customer chose to pay on delivery", () => {
+  const chosen = makeEntry({
+    fromStatus: OrderEntityStatus.PENDING,
+    toStatus: OrderEntityStatus.PENDING,
+    note: OrderStatusHistoryEntityNote.PAY_ON_DELIVERY_CHOSEN,
+  });
+
+  it("reads as the note alone, never «Нове → Нове»", () => {
+    expect(historyChangeLabel(chosen)).toBe(
+      dict.orderStatus.payOnDeliveryChosenHistoryNote,
+    );
+    expect(historyChangeLabel(chosen)).not.toContain("→");
+  });
+
+  it("does not repeat the note under the label", () => {
+    expect(historyNoteLabel(chosen)).toBeNull();
+  });
+});

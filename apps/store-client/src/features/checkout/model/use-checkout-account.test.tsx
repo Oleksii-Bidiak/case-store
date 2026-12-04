@@ -143,8 +143,11 @@ describe("useCheckout — the account created with the order (TASK-2010)", () =>
 
     await user.click(screen.getByRole("button", { name: "submit" }));
 
+    // TASK-2082: the failed handoff travels to the page as its reason.
     await waitFor(() =>
-      expect(mockPush).toHaveBeenCalledWith("/orders/order-8/confirmation"),
+      expect(mockPush).toHaveBeenCalledWith(
+        "/orders/order-8/confirmation?payment=handoff-failed",
+      ),
     );
     expect(paidOrder).toBe("order-8");
     // Stored before the handoff, which is behind JwtAuthGuard.

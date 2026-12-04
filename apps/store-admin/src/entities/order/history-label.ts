@@ -111,6 +111,15 @@ export function historyChangeLabel(
     return dict.orderStatus.parcelReturnedHistoryNote;
   }
 
+  // TASK-2083: written current → current — the payment method moved, not the
+  // status — so, like the parcel row, it reads as its note alone.
+  if (
+    entry.changeType === OrderStatusHistoryEntityChangeType.STATUS &&
+    entry.note === OrderStatusHistoryEntityNote.PAY_ON_DELIVERY_CHOSEN
+  ) {
+    return dict.orderStatus.payOnDeliveryChosenHistoryNote;
+  }
+
   if (entry.changeType === OrderStatusHistoryEntityChangeType.PAYMENT_STATUS) {
     return `Оплата: ${paymentStatusLabel(
       entry.fromPaymentStatus ?? "",

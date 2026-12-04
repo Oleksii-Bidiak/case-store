@@ -9,17 +9,35 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { makeOrder, makeReturn } from "@/shared/test/msw-handlers";
 import { dict } from "@/shared/config";
+import { formatMoney } from "@/shared/lib";
 import { statusBadgeStyle } from "@/entities/order";
 import { OrderConfirmationView } from "./order-confirmation-view";
 
 // next/navigation is unavailable under jsdom — mock the router.
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
+// The query string the page is opened with — `?payment=handoff-failed` when
+// checkout could not reach the bank (TASK-2082), nothing otherwise.
+let mockSearch = "";
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mockReplace, push: mockPush }),
-  useSearchParams: () => ({ get: () => null }),
+  useSearchParams: () => new URLSearchParams(mockSearch),
   usePathname: () => "/orders/order-1/confirmation",
 }));
+
+afterEach(() => {
+  mockSearch = "";
+});
+
+/** An unpaid card order whose deadline is 23 minutes away (TASK-2082). */
+const unpaidOnline = (overrides: Parameters<typeof makeOrder>[0] = {}) =>
+  makeOrder({
+    paymentMethod: "ONLINE",
+    reservationExpiresAt: new Date(Date.now() + 23 * 60_000).toISOString(),
+    ...overrides,
+  });
+
+const payLabel = dict.orderHistory.pay(formatMoney("998.00"));
 
 const authed = {
   auth: { isAuthenticated: true, accessToken: "token" },
@@ -425,7 +443,7 @@ describe("OrderConfirmationView", () => {
       withRecentAttempt();
       server.use(
         http.get("*/api/orders/:id", () =>
-          HttpResponse.json(makeOrder({ paymentStatus: "PENDING" })),
+          HttpResponse.json(unpaidOnline({ paymentStatus: "PENDING" })),
         ),
       );
 
@@ -467,6 +485,47 @@ describe("OrderConfirmationView", () => {
       ).not.toBeInTheDocument();
     });
 
+    // TASK-2082 (B-13): one panel everywhere — the confirmation page no longer
+    // keeps an unpaid card order's countdown to itself.
+    it("counts down an unpaid card order and makes «Оплатити» the one primary", async () => {
+      server.use(
+        http.get("*/api/orders/:id", () => HttpResponse.json(unpaidOnline())),
+      );
+
+      renderWithProviders(<OrderConfirmationView orderId="order-1" />, authed);
+
+      expect(
+        await screen.findByRole("heading", {
+          name: dict.orderHistory.awaitingPayment(23),
+        }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: payLabel })).toHaveAttribute(
+        "data-variant",
+        "default",
+      );
+      expect(
+        screen.getByRole("link", { name: dict.common.continueShopping }),
+      ).toHaveAttribute("data-variant", "outline");
+    });
+
+    it("names a failed handoff from checkout (?payment=handoff-failed)", async () => {
+      mockSearch = "payment=handoff-failed";
+      server.use(
+        http.get("*/api/orders/:id", () => HttpResponse.json(unpaidOnline())),
+      );
+
+      renderWithProviders(<OrderConfirmationView orderId="order-1" />, authed);
+
+      expect(
+        await screen.findByRole("heading", {
+          name: dict.order.payment.handoffFailedTitle,
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: payLabel }),
+      ).toBeInTheDocument();
+    });
+
     it("reports payment only once the server itself reports PAID", async () => {
       withRecentAttempt();
       server.use(
@@ -498,7 +557,7 @@ describe("OrderConfirmationView", () => {
 
       server.use(
         http.get("*/api/orders/:id", () =>
-          HttpResponse.json(makeOrder({ paymentStatus: "FAILED" })),
+          HttpResponse.json(unpaidOnline({ paymentStatus: "FAILED" })),
         ),
         http.post("*/api/payments/orders/:orderId/checkout", () => {
           const paymentId = `payment-${paymentIds.length + 2}`;
@@ -520,9 +579,7 @@ describe("OrderConfirmationView", () => {
       const user = userEvent.setup();
       renderWithProviders(<OrderConfirmationView orderId="order-1" />, authed);
 
-      await user.click(
-        await screen.findByRole("button", { name: dict.order.payment.retry }),
-      );
+      await user.click(await screen.findByRole("button", { name: payLabel }));
 
       await waitFor(() => expect(paymentIds).toEqual(["payment-2"]));
       await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
@@ -533,7 +590,7 @@ describe("OrderConfirmationView", () => {
     it("explains a retry that could not start, claiming nothing about the money", async () => {
       server.use(
         http.get("*/api/orders/:id", () =>
-          HttpResponse.json(makeOrder({ paymentStatus: "FAILED" })),
+          HttpResponse.json(unpaidOnline({ paymentStatus: "FAILED" })),
         ),
         http.post("*/api/payments/orders/:orderId/checkout", () =>
           HttpResponse.json({ message: "unavailable" }, { status: 503 }),
@@ -543,9 +600,7 @@ describe("OrderConfirmationView", () => {
       const user = userEvent.setup();
       renderWithProviders(<OrderConfirmationView orderId="order-1" />, authed);
 
-      await user.click(
-        await screen.findByRole("button", { name: dict.order.payment.retry }),
-      );
+      await user.click(await screen.findByRole("button", { name: payLabel }));
 
       expect(
         await screen.findByText(dict.order.payment.retryUnavailable),
@@ -559,10 +614,10 @@ describe("OrderConfirmationView", () => {
       const continueLink = () =>
         screen.getByRole("link", { name: dict.common.continueShopping });
 
-      it("leaves the retry as the only primary on a failed payment", async () => {
+      it("leaves «Оплатити» as the only primary on a failed payment", async () => {
         server.use(
           http.get("*/api/orders/:id", () =>
-            HttpResponse.json(makeOrder({ paymentStatus: "FAILED" })),
+            HttpResponse.json(unpaidOnline({ paymentStatus: "FAILED" })),
           ),
         );
 
@@ -571,9 +626,7 @@ describe("OrderConfirmationView", () => {
           authed,
         );
 
-        const retry = await screen.findByRole("button", {
-          name: dict.order.payment.retry,
-        });
+        const retry = await screen.findByRole("button", { name: payLabel });
         expect(retry).toHaveAttribute("data-variant", "default");
         expect(continueLink()).toHaveAttribute("data-variant", "outline");
       });
@@ -610,14 +663,15 @@ describe("OrderConfirmationView", () => {
         await screen.findByRole("heading", { name: dict.order.thankYou });
 
         expect(
-          screen.queryByRole("button", { name: dict.order.payment.retry }),
+          screen.queryByRole("button", { name: payLabel }),
         ).not.toBeInTheDocument();
         expect(continueLink()).toHaveAttribute("data-variant", "default");
       });
     });
 
-    it("says plainly when the callback never arrived", async () => {
-      // An attempt older than the wait window: no more spinner, no pretending.
+    it("offers «Оплатити» again when the callback never arrived", async () => {
+      // An attempt older than the wait window (the shopper came back from the
+      // bank without paying): no more spinner, the unpaid panel is back.
       sessionStorage.setItem(
         "checkout:payment-attempt:order-1",
         JSON.stringify({
@@ -627,17 +681,18 @@ describe("OrderConfirmationView", () => {
       );
       server.use(
         http.get("*/api/orders/:id", () =>
-          HttpResponse.json(makeOrder({ paymentStatus: "PENDING" })),
+          HttpResponse.json(unpaidOnline({ paymentStatus: "PENDING" })),
         ),
       );
 
       renderWithProviders(<OrderConfirmationView orderId="order-1" />, authed);
 
       expect(
-        await screen.findByRole("heading", {
-          name: dict.order.payment.slowTitle,
-        }),
+        await screen.findByRole("button", { name: payLabel }),
       ).toBeInTheDocument();
+      expect(
+        screen.queryByText(dict.order.payment.pendingTitle),
+      ).not.toBeInTheDocument();
       expect(
         screen.queryByText(dict.order.payment.paidTitle),
       ).not.toBeInTheDocument();

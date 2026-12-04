@@ -296,6 +296,7 @@ describe('PaymentReconcileWorker', () => {
         id: 'order-1',
         status: OrderStatus.PENDING,
         reservationExpiresAt: new Date('2026-07-28T11:30:00.000Z'),
+        updatedAt: new Date('2026-07-28T11:00:00.000Z'),
       },
     ];
 
@@ -309,6 +310,20 @@ describe('PaymentReconcileWorker', () => {
         OrderStatus.CANCELLED,
         // `changedBy: null` — a cron tick has no acting user.
         null,
+        expect.anything(),
+      );
+    });
+
+    it('cancels only the version it read — a switch to pay on delivery in between wins (TASK-2083)', async () => {
+      repositoryMock.findExpiredReservations.mockResolvedValue(expired);
+
+      await buildWorker().tick();
+
+      expect(orderServiceMock.updateStatus).toHaveBeenCalledWith(
+        'order-1',
+        OrderStatus.CANCELLED,
+        null,
+        { expectedUpdatedAt: new Date('2026-07-28T11:00:00.000Z') },
       );
     });
 
@@ -360,7 +375,7 @@ describe('PaymentReconcileWorker', () => {
     it('carries on with the batch when one cancellation fails', async () => {
       repositoryMock.findExpiredReservations.mockResolvedValue([
         ...expired,
-        { id: 'order-2', status: OrderStatus.PENDING, reservationExpiresAt: NOW },
+        { id: 'order-2', status: OrderStatus.PENDING, reservationExpiresAt: NOW, updatedAt: NOW },
       ]);
       orderServiceMock.updateStatus.mockRejectedValueOnce(new Error('conflict'));
 
@@ -415,6 +430,7 @@ describe('PaymentReconcileWorker', () => {
           'order-1',
           OrderStatus.CANCELLED,
           null,
+          expect.anything(),
         );
         expect(orderServiceMock.releaseExpiredReservation).not.toHaveBeenCalled();
       });
@@ -469,7 +485,7 @@ describe('PaymentReconcileWorker', () => {
       it('release: carries on with the batch when one release fails', async () => {
         repositoryMock.findExpiredReservations.mockResolvedValue([
           ...expired,
-          { id: 'order-2', status: OrderStatus.PENDING, reservationExpiresAt: NOW },
+          { id: 'order-2', status: OrderStatus.PENDING, reservationExpiresAt: NOW, updatedAt: NOW },
         ]);
         orderServiceMock.releaseExpiredReservation
           .mockRejectedValueOnce(new Error('db blip'))

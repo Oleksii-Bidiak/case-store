@@ -297,6 +297,10 @@ enum OrderHistoryNote {
   /// cancelled after shipment came back and its units were credited to stock — on a
   /// CANCELLED → CANCELLED row. Written once per order (`restockedAt` arbitrates).
   PARCEL_RETURNED_TO_STOCK
+  /// «Оплачу при отриманні» (TASK-2083): the customer switched an unpaid ONLINE /
+  /// INSTALLMENTS order to cash on delivery before its reservation deadline — on a
+  /// current → current STATUS row.
+  PAY_ON_DELIVERY_CHOSEN
 }
 
 /// Data type of a structured product characteristic (TASK-191, plan 112).

@@ -60,6 +60,10 @@ export type {
 export {
   reservationMinutesLeft,
   awaitingPaymentMinutes,
+  // TASK-2082: instalments and a refused card count too; the poll past the deadline.
+  isUnpaidOnlineOrder,
+  paymentLapsePoll,
+  PAYMENT_LAPSE_POLL_MS,
 } from "./lib/payment-countdown";
 export { useNow, NOW_TICK_MS } from "./lib/use-now";
 export { novaPoshtaTrackingUrl } from "./lib/tracking";
@@ -108,4 +112,8 @@ export {
   // TASK-2010 (д): one click on a guest's order page — an account on the
   // order's address, with this order already in it.
   useCreateGuestOrderAccount,
+  // TASK-2083: «Оплачу при отриманні» — an unpaid card order switched to cash
+  // on delivery before its deadline, by the account and by the guest link.
+  useSwitchOrderToPayOnDelivery,
+  useSwitchGuestOrderToPayOnDelivery,
 } from "@/shared/api/generated/orders/orders";

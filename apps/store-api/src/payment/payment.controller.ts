@@ -21,8 +21,8 @@ import { OrderService } from '../order';
 import { PaymentCheckoutEntity } from './entities';
 import { PaymentService } from './payment.service';
 
-/** Response envelope for a created checkout handoff. */
-class PaymentCheckoutResponse {
+/** Response envelope for a created checkout handoff (shared with the guest door, TASK-2033). */
+export class PaymentCheckoutResponse {
   @ApiProperty({ type: PaymentCheckoutEntity })
   data!: PaymentCheckoutEntity;
 }

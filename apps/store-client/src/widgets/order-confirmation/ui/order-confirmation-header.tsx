@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import {
   OrderStatusBadge,
   type OrderEntityStatus,
@@ -18,6 +19,11 @@ interface OrderConfirmationHeaderProps {
   deliveryMethod?: string | null;
   /** The h1; «Дякуємо за ваше замовлення!» unless a host says otherwise. */
   heading?: string;
+  /**
+   * Where focus lands when a block under the header goes away under it — the
+   * payment panel after «Оплачу при отриманні» (TASK-2083).
+   */
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 /**
@@ -34,12 +40,20 @@ export function OrderConfirmationHeader({
   createdAt,
   deliveryMethod,
   heading = dict.order.thankYou,
+  headingRef,
 }: OrderConfirmationHeaderProps) {
   const orderNumber = orderId.slice(0, 8).toUpperCase();
 
   return (
     <header className="flex flex-col gap-3">
-      <h1 className={`${H1_CLASS} text-foreground`}>{heading}</h1>
+      {/* Focusable from script only (`tabIndex={-1}`), never by Tab. */}
+      <h1
+        ref={headingRef}
+        tabIndex={-1}
+        className={`${H1_CLASS} text-foreground outline-none`}
+      >
+        {heading}
+      </h1>
 
       <dl className="flex flex-col gap-1 text-sm">
         <div className="flex gap-2">

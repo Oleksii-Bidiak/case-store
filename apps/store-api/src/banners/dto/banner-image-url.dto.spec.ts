@@ -24,24 +24,27 @@ afterAll(() => {
   if (ORIGINAL_BASE !== undefined) process.env.PUBLIC_BASE_URL = ORIGINAL_BASE;
 });
 
-describe.each([CreateBannerDto, UpdateBannerDto])('%p imageUrl — TASK-2477', (dto) => {
-  it('accepts our own upload, also when padded (the DTO trims it)', async () => {
-    expect(await imageErrors(dto, OWN)).toEqual([]);
-    expect(await imageErrors(dto, `  ${OWN} `)).toEqual([]);
-    expect(plainToInstance(dto, { imageUrl: `  ${OWN} ` })).toMatchObject({ imageUrl: OWN });
-  });
+describe.each<ClassConstructor<object>>([CreateBannerDto, UpdateBannerDto])(
+  '%p imageUrl — TASK-2477',
+  (dto) => {
+    it('accepts our own upload, also when padded (the DTO trims it)', async () => {
+      expect(await imageErrors(dto, OWN)).toEqual([]);
+      expect(await imageErrors(dto, `  ${OWN} `)).toEqual([]);
+      expect(plainToInstance(dto, { imageUrl: `  ${OWN} ` })).toMatchObject({ imageUrl: OWN });
+    });
 
-  it('clears with null', async () => {
-    expect(await imageErrors(dto, null)).toEqual([]);
-  });
+    it('clears with null', async () => {
+      expect(await imageErrors(dto, null)).toEqual([]);
+    });
 
-  it.each([
-    'https://cdn.example.com/summer.webp',
-    'https://cdn.example.com/uploads/summer.webp',
-    'http://localhost:3001/api/summer.webp',
-    '/uploads/content/summer.webp',
-    '',
-  ])('refuses %p', async (imageUrl) => {
-    expect(await imageErrors(dto, imageUrl)).toContain('isOwnUploadUrl');
-  });
-});
+    it.each([
+      'https://cdn.example.com/summer.webp',
+      'https://cdn.example.com/uploads/summer.webp',
+      'http://localhost:3001/api/summer.webp',
+      '/uploads/content/summer.webp',
+      '',
+    ])('refuses %p', async (imageUrl) => {
+      expect(await imageErrors(dto, imageUrl)).toContain('isOwnUploadUrl');
+    });
+  },
+);

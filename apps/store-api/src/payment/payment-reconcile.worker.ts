@@ -70,8 +70,9 @@ export type ReservationExpiryMode = 'cancel' | 'release';
  *     actually succeeded gets applied (clearing the order's reservation
  *     deadline) before step 2 could consider cancelling it. That ordering is the
  *     protection against "order cancelled although the customer paid".
- *  2. **Expire** reservations whose deadline has passed with no payment:
- *     the attempts become EXPIRED and the order is cancelled through
+ *  2. **Expire** reservations whose deadline has passed with no payment
+ *     (PENDING, or FAILED after a refused card — TASK-2081): the open attempts
+ *     become EXPIRED (a refused one stays FAILED) and the order is cancelled through
  *     `OrderService`, which returns the reserved stock. Cash-on-delivery orders
  *     never have a deadline and so are never touched. With
  *     ORDER_RESERVATION_EXPIRY=release (TASK-627) only the stock goes back —
@@ -312,10 +313,14 @@ export class PaymentReconcileWorker implements OnModuleInit, OnModuleDestroy {
         // attempts EXPIRED is idempotent, so if the cancel below fails the next
         // tick finds the same order (still unpaid and pre-shipment) and retries.
         await this.paymentRepository.markExpiredByOrderId(order.id);
+        // TASK-2083: only the version read above. A customer's switch to pay on
+        // delivery that committed since then wins; this cancel answers stale and
+        // the next tick no longer selects the order.
         const cancelledOrder = await this.orderService.updateStatus(
           order.id,
           OrderStatus.CANCELLED,
           null,
+          { expectedUpdatedAt: order.updatedAt },
         );
         // TASK-352 (b): one «оплату не отримано» letter — reached only when the
         // cancel above resolved; a cancel that threw skips it with the rest.

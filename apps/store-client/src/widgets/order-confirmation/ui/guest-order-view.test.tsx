@@ -186,6 +186,115 @@ describe("GuestOrderView", () => {
     expect(within(panel).queryAllByRole("button")).toHaveLength(0);
   });
 
+  // TASK-2082 / TASK-2033 / TASK-2083: the guest gets the same «unpaid» panel
+  // as the account, through the token doors.
+  describe("an unpaid card order", () => {
+    const unpaid = (overrides: Parameters<typeof makeOrder>[0] = {}) =>
+      makeOrder({
+        userId: null,
+        paymentMethod: "ONLINE",
+        paymentStatus: "FAILED",
+        reservationExpiresAt: new Date(Date.now() + 23 * 60_000).toISOString(),
+        ...overrides,
+      });
+    const payLabel = dict.orderHistory.pay(formatMoney("998.00"));
+
+    beforeEach(() => sessionStorage.clear());
+
+    it("pays through the guest checkout door, by the link token", async () => {
+      const submit = jest
+        .spyOn(HTMLFormElement.prototype, "submit")
+        .mockImplementation(() => {});
+      let token: string | null = null;
+      server.use(
+        http.get("*/api/orders/guest/:token", () =>
+          HttpResponse.json(unpaid()),
+        ),
+        http.post("*/api/payments/guest/:token/checkout", ({ params }) => {
+          token = String(params.token);
+          return HttpResponse.json(
+            {
+              data: {
+                paymentId: "payment-2",
+                url: "https://provider.example/checkout",
+                method: "POST",
+                fields: { data: "D", signature: "S" },
+              },
+            },
+            { status: 201 },
+          );
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<GuestOrderView token="token-1" />);
+
+      expect(
+        await screen.findByRole("heading", {
+          name: dict.order.payment.failedTitle,
+        }),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: payLabel }));
+
+      await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+      expect(token).toBe("token-1");
+      // The page's one primary is the panel's; «Продовжити покупки» steps down.
+      expect(
+        screen.getByRole("link", { name: dict.common.continueShopping }),
+      ).not.toHaveClass("bg-primary");
+      submit.mockRestore();
+    });
+
+    it("switches to cash on delivery by the token and drops the panel", async () => {
+      let switched = false;
+      server.use(
+        http.get("*/api/orders/guest/:token", () =>
+          HttpResponse.json(
+            switched
+              ? unpaid({
+                  paymentMethod: "ON_DELIVERY",
+                  reservationExpiresAt: null,
+                })
+              : unpaid(),
+          ),
+        ),
+        http.post("*/api/orders/guest/:token/pay-on-delivery", ({ params }) => {
+          switched = params.token === "token-1";
+          return HttpResponse.json(
+            unpaid({
+              paymentMethod: "ON_DELIVERY",
+              reservationExpiresAt: null,
+            }),
+          );
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(
+        <>
+          <GuestOrderView token="token-1" />
+          <Toaster />
+        </>,
+      );
+
+      await user.click(
+        await screen.findByRole("button", {
+          name: dict.order.payment.payOnDelivery,
+        }),
+      );
+
+      await waitFor(() =>
+        expect(screen.queryByTestId("order-payment-panel")).toBeNull(),
+      );
+      expect(switched).toBe(true);
+      expect(
+        await screen.findByText(dict.order.payment.payOnDeliveryDone),
+      ).toBeInTheDocument();
+      // Focus is not lost with the button: it lands on the page heading.
+      expect(
+        screen.getByRole("heading", { level: 1, name: dict.order.thankYou }),
+      ).toHaveFocus();
+    });
+  });
+
   it("gives one indistinguishable message for a bad or expired link", async () => {
     // The API answers 404 for both cases on purpose, so a guesser learns nothing
     // from the response. This view must not undo that by explaining which it was.

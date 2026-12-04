@@ -20,7 +20,11 @@ import {
 import { OrderRepository } from './order.repository';
 import { OrderLookupRepository } from './order-lookup.repository';
 import { OrderService } from './order.service';
-import { OrderLinesRefusedException, ParcelReturnRefusedError } from './order.errors';
+import {
+  OrderLinesRefusedException,
+  ParcelReturnRefusedError,
+  PayOnDeliveryRefusedError,
+} from './order.errors';
 import { confirmsPaymentOfLiveOrder } from './shop-order-ping';
 import { OrderEntity, PublicOrderEntity, type PublicOrderRow } from './entities';
 import { CartService, type CartWithItems } from '../cart';
@@ -232,6 +236,8 @@ const orderRepositoryMock = {
   // TASK-2575: «Посилку повернуто на склад» and the admin detail's canReturnParcel.
   returnParcelToStock: jest.fn(),
   readParcelReturnFacts: jest.fn().mockResolvedValue(null),
+  // TASK-2083: «Оплачу при отриманні».
+  switchToPayOnDelivery: jest.fn(),
 };
 
 // TASK-827: checkout reads the cart through CartService, the one method it uses.
@@ -6127,6 +6133,183 @@ describe('OrderService', () => {
       orderRepositoryMock.returnParcelToStock.mockRejectedValue(boom);
 
       await expect(service.returnParcelToStock('order-uuid-1', 'admin-1')).rejects.toBe(boom);
+    });
+  });
+
+  // ─── «Оплачу при отриманні» (TASK-2083) ─────────────────────────────────────
+
+  describe('switchToPayOnDelivery / switchGuestToPayOnDelivery', () => {
+    const RAW_TOKEN = 'e'.repeat(64);
+    const onlineOrder = (overrides: Partial<OrderWithItems> = {}) =>
+      makeOrder({
+        paymentMethod: PaymentMethod.ONLINE,
+        paymentStatus: PaymentStatus.FAILED,
+        reservationExpiresAt: new Date(Date.now() + 60_000),
+        ...overrides,
+      });
+    const switchedOrder = (overrides: Partial<OrderWithItems> = {}) =>
+      onlineOrder({
+        paymentMethod: PaymentMethod.ON_DELIVERY,
+        paymentStatus: PaymentStatus.PENDING,
+        reservationExpiresAt: null,
+        ...overrides,
+      });
+
+    /** Mirror the real repository: run the in-transaction hook, then resolve. */
+    const resolveSwitchWithHook = (switched: OrderWithItems) =>
+      orderRepositoryMock.switchToPayOnDelivery.mockImplementation(
+        async (
+          _orderId: string,
+          _changedBy: string | null,
+          _now: Date,
+          onSwitched: (tx: unknown, order: OrderWithItems) => Promise<void>,
+        ) => {
+          await onSwitched(txMock, switched);
+          return switched;
+        },
+      );
+
+    it('switches the owner’s order as the owner and pings the shop once, as cash on delivery', async () => {
+      orderRepositoryMock.findById.mockResolvedValue(onlineOrder());
+      userRepositoryMock.findById.mockResolvedValue({ firstName: 'Олена', lastName: 'Шевченко' });
+      shopNotifierMock.enqueueNewOrder.mockResolvedValue(1);
+      resolveSwitchWithHook(switchedOrder());
+
+      const result = await service.switchToPayOnDelivery(USER_ID, 'order-uuid-1');
+
+      expect(orderRepositoryMock.switchToPayOnDelivery).toHaveBeenCalledWith(
+        'order-uuid-1',
+        USER_ID,
+        expect.any(Date),
+        expect.any(Function),
+      );
+      expect(shopNotifierMock.enqueueNewOrder).toHaveBeenCalledTimes(1);
+      const [payload, tx] = shopNotifierMock.enqueueNewOrder.mock.calls[0];
+      expect(payload).toMatchObject({
+        orderId: 'order-uuid-1',
+        paymentMethod: PaymentMethod.ON_DELIVERY,
+        customerName: 'Олена Шевченко',
+      });
+      expect(tx).toBe(txMock);
+      expect(result).toBeInstanceOf(OrderEntity);
+      expect(result.paymentMethod).toBe(PaymentMethod.ON_DELIVERY);
+      expect(result.reservationExpiresAt).toBeNull();
+      expect(pinoLoggerMock.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'order.payment_method.switched_to_on_delivery',
+          orderId: 'order-uuid-1',
+        }),
+        expect.any(String),
+      );
+    });
+
+    it('answers 404 for a missing order and switches nothing', async () => {
+      orderRepositoryMock.findById.mockResolvedValue(null);
+
+      await expect(service.switchToPayOnDelivery(USER_ID, 'missing')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(orderRepositoryMock.switchToPayOnDelivery).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for somebody else’s order and switches nothing', async () => {
+      orderRepositoryMock.findById.mockResolvedValue(onlineOrder({ userId: OTHER_USER_ID }));
+
+      await expect(service.switchToPayOnDelivery(USER_ID, 'order-uuid-1')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(orderRepositoryMock.switchToPayOnDelivery).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['NOT_ONLINE', 'PAY_ON_DELIVERY_NOT_ONLINE'],
+      ['ALREADY_PAID', 'PAY_ON_DELIVERY_ALREADY_PAID'],
+      ['DEADLINE_PASSED', 'PAY_ON_DELIVERY_DEADLINE_PASSED'],
+    ] as const)(
+      'maps %s to a 409 with the stable code %s, and pings nobody',
+      async (reason, code) => {
+        orderRepositoryMock.findById.mockResolvedValue(onlineOrder());
+        orderRepositoryMock.switchToPayOnDelivery.mockRejectedValue(
+          new PayOnDeliveryRefusedError(reason),
+        );
+
+        const error = await service
+          .switchToPayOnDelivery(USER_ID, 'order-uuid-1')
+          .catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({ error: code });
+        expect(shopNotifierMock.enqueueNewOrder).not.toHaveBeenCalled();
+      },
+    );
+
+    it('maps a delivery the matrix refuses to the existing 400 DELIVERY_PAYMENT_NOT_ALLOWED', async () => {
+      orderRepositoryMock.findById.mockResolvedValue(onlineOrder());
+      orderRepositoryMock.switchToPayOnDelivery.mockRejectedValue(
+        new PayOnDeliveryRefusedError('DELIVERY_NOT_ALLOWED'),
+      );
+
+      const error = await service
+        .switchToPayOnDelivery(USER_ID, 'order-uuid-1')
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect((error as BadRequestException).getResponse()).toMatchObject({
+        error: 'DELIVERY_PAYMENT_NOT_ALLOWED',
+      });
+    });
+
+    it('maps an order that vanished under the lock to 404', async () => {
+      orderRepositoryMock.findById.mockResolvedValue(onlineOrder());
+      orderRepositoryMock.switchToPayOnDelivery.mockRejectedValue(
+        new PayOnDeliveryRefusedError('ORDER_NOT_FOUND'),
+      );
+
+      await expect(service.switchToPayOnDelivery(USER_ID, 'order-uuid-1')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('lets an unexpected failure through untouched', async () => {
+      const boom = new Error('connection reset');
+      orderRepositoryMock.findById.mockResolvedValue(onlineOrder());
+      orderRepositoryMock.switchToPayOnDelivery.mockRejectedValue(boom);
+
+      await expect(service.switchToPayOnDelivery(USER_ID, 'order-uuid-1')).rejects.toBe(boom);
+    });
+
+    it('a guest switches by token, as nobody (changedBy null), pinged under the guest name', async () => {
+      orderRepositoryMock.findByAccessTokenHash.mockResolvedValue(
+        onlineOrder({ id: 'guest-order-1', userId: null, createdAt: new Date() }),
+      );
+      shopNotifierMock.enqueueNewOrder.mockResolvedValue(1);
+      resolveSwitchWithHook(
+        switchedOrder({ id: 'guest-order-1', userId: null, guestName: 'Гість Гостьович' }),
+      );
+
+      const result = await service.switchGuestToPayOnDelivery(RAW_TOKEN);
+
+      expect(orderRepositoryMock.switchToPayOnDelivery).toHaveBeenCalledWith(
+        'guest-order-1',
+        null,
+        expect.any(Date),
+        expect.any(Function),
+      );
+      expect(shopNotifierMock.enqueueNewOrder).toHaveBeenCalledTimes(1);
+      expect(shopNotifierMock.enqueueNewOrder.mock.calls[0][0]).toMatchObject({
+        paymentMethod: PaymentMethod.ON_DELIVERY,
+        customerName: 'Гість Гостьович',
+      });
+      expect(result.paymentMethod).toBe(PaymentMethod.ON_DELIVERY);
+    });
+
+    it('answers a bad guest token with the guest read’s 404 and switches nothing', async () => {
+      orderRepositoryMock.findByAccessTokenHash.mockResolvedValue(null);
+
+      await expect(service.switchGuestToPayOnDelivery(RAW_TOKEN)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(orderRepositoryMock.switchToPayOnDelivery).not.toHaveBeenCalled();
     });
   });
 

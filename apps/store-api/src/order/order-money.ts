@@ -84,6 +84,13 @@ export interface PaymentStatusInput {
   /** The latest LiqPay attempt failed — only consulted while nothing is paid. */
   lastAttemptFailed: boolean;
   /**
+   * The order's payment method. A failed attempt makes the order FAILED only for
+   * a card method (ONLINE / INSTALLMENTS, TASK-2083): an order paid another way —
+   * cash on delivery after «Оплачу при отриманні», or one the customer tried to
+   * pay online on the side — is still simply unpaid.
+   */
+  paymentMethod: PaymentMethod;
+  /**
    * The order's current label when the R2 backfill could not find the amount
    * behind it (`LEGACY_MONEY_UNKNOWN` history note). A refund label is kept
    * while the ledger shows no money out — relabelling it PAID would erase the
@@ -91,6 +98,9 @@ export interface PaymentStatusInput {
    */
   legacyRefundLabel?: PaymentStatus | null;
 }
+
+/** The methods whose payment is a LiqPay attempt — a refused one makes the order FAILED. */
+const CARD_METHODS: readonly PaymentMethod[] = [PaymentMethod.ONLINE, PaymentMethod.INSTALLMENTS];
 
 const REFUND_LABELS: readonly PaymentStatus[] = [
   PaymentStatus.PARTIALLY_REFUNDED,
@@ -102,13 +112,16 @@ const REFUND_LABELS: readonly PaymentStatus[] = [
  * own value so no reader of PENDING ever charges the full amount a second time.
  */
 export function derivePaymentStatus(input: PaymentStatusInput): PaymentStatus {
-  const { totalKop, paidKop, refundedKop, lastAttemptFailed, legacyRefundLabel } = input;
+  const { totalKop, paidKop, refundedKop, lastAttemptFailed, paymentMethod, legacyRefundLabel } =
+    input;
   assertKopecks(totalKop, paidKop, refundedKop);
   if (refundedKop <= 0 && legacyRefundLabel && REFUND_LABELS.includes(legacyRefundLabel)) {
     return legacyRefundLabel;
   }
   if (paidKop <= 0) {
-    return lastAttemptFailed ? PaymentStatus.FAILED : PaymentStatus.PENDING;
+    return lastAttemptFailed && CARD_METHODS.includes(paymentMethod)
+      ? PaymentStatus.FAILED
+      : PaymentStatus.PENDING;
   }
   if (refundedKop <= 0) {
     return paidKop < totalKop ? PaymentStatus.PARTIALLY_PAID : PaymentStatus.PAID;

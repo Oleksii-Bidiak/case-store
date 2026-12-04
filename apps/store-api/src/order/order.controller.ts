@@ -5,6 +5,7 @@ import {
   Post,
   Patch,
   Param,
+  ParseUUIDPipe,
   Query,
   Body,
   HttpCode,
@@ -436,6 +437,58 @@ export class OrderController {
   }
 
   /**
+   * POST /api/orders/guest/:token/pay-on-delivery
+   *
+   * «Оплачу при отриманні» from a guest's emailed link (TASK-2083): an unpaid
+   * card order, before its reservation deadline, becomes cash on delivery. The
+   * token proves the order exactly as `GET /orders/guest/:token` does — and is
+   * rate-limited and fail-closed for the same reason: the path segment is the
+   * credential.
+   */
+  @Post('guest/:token/pay-on-delivery')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @FailClosedThrottle()
+  @ApiOperation({
+    summary: 'Switch an unpaid card order to pay on delivery (guest link)',
+    operationId: 'switchGuestOrderToPayOnDelivery',
+  })
+  @ApiParam({ name: 'token', description: 'Opaque access token from the confirmation email' })
+  @ApiResponse({
+    status: 200,
+    description: 'The order, now paid on delivery',
+    schema: {
+      allOf: [
+        { $ref: getSchemaPath(OrderResponseEnvelope) },
+        { properties: { data: { $ref: getSchemaPath(OrderEntity) } } },
+      ],
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description: '`DELIVERY_PAYMENT_NOT_ALLOWED` — the delivery method admits no cash on delivery',
+  })
+  @ApiResponse({
+    status: 404,
+    description:
+      'No order for this token, or the link has expired (deliberately indistinguishable)',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`PAY_ON_DELIVERY_NOT_ONLINE` — not a card order; `PAY_ON_DELIVERY_ALREADY_PAID` — money ' +
+      'already arrived; `PAY_ON_DELIVERY_DEADLINE_PASSED` — the reservation is gone or the ' +
+      'order is closed',
+  })
+  @ApiResponse({ status: 429, description: 'Too many requests — rate limit exceeded' })
+  async switchGuestOrderToPayOnDelivery(
+    @Param('token') token: string,
+  ): Promise<{ data: OrderEntity }> {
+    const order = await this.orderService.switchGuestToPayOnDelivery(token);
+    return { data: order };
+  }
+
+  /**
    * POST /api/orders/lookup
    *
    * The public "check my order" form: order number + phone (TASK-483).
@@ -587,6 +640,54 @@ export class OrderController {
     @Param('orderId') orderId: string,
   ): Promise<{ data: OrderEntity }> {
     const order = await this.orderService.cancelOrder(userId, orderId);
+    return { data: order };
+  }
+
+  /**
+   * POST /api/orders/:orderId/pay-on-delivery
+   *
+   * «Оплачу при отриманні» (TASK-2083): the owner of an unpaid card order
+   * switches it to cash on delivery before its reservation deadline — after a
+   * refused or unfinished payment. The shop is told about it as a new
+   * cash-on-delivery order.
+   */
+  @Post(':orderId/pay-on-delivery')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({
+    summary: 'Switch an unpaid card order to pay on delivery',
+    operationId: 'switchOrderToPayOnDelivery',
+  })
+  @ApiParam({ name: 'orderId', description: 'Order UUID' })
+  @ApiResponse({
+    status: 200,
+    description: 'The order, now paid on delivery',
+    schema: {
+      allOf: [
+        { $ref: getSchemaPath(OrderResponseEnvelope) },
+        { properties: { data: { $ref: getSchemaPath(OrderEntity) } } },
+      ],
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'The id is not a UUID, or `DELIVERY_PAYMENT_NOT_ALLOWED` — the delivery method admits ' +
+      'no cash on delivery',
+  })
+  @ApiResponse({ status: 404, description: 'Order not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      '`PAY_ON_DELIVERY_NOT_ONLINE` — not a card order; `PAY_ON_DELIVERY_ALREADY_PAID` — money ' +
+      'already arrived; `PAY_ON_DELIVERY_DEADLINE_PASSED` — the reservation is gone or the ' +
+      'order is closed',
+  })
+  async switchOrderToPayOnDelivery(
+    @CurrentUser('id') userId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ): Promise<{ data: OrderEntity }> {
+    const order = await this.orderService.switchToPayOnDelivery(userId, orderId);
     return { data: order };
   }
 }

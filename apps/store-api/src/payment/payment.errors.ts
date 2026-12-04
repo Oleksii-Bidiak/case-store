@@ -19,6 +19,8 @@ export const PaymentErrorCode = {
   CHECKOUT_BANK_TRANSFER: 'PAYMENT_CHECKOUT_BANK_TRANSFER',
   /** TASK-2340: money already came in; an online attempt would charge the whole total again. */
   CHECKOUT_PARTLY_PAID: 'PAYMENT_CHECKOUT_PARTLY_PAID',
+  /** TASK-2081: the reservation deadline has passed — no new attempt, no past `expired_date`. */
+  CHECKOUT_RESERVATION_EXPIRED: 'PAYMENT_CHECKOUT_RESERVATION_EXPIRED',
   /**
    * R2 pre-merge review: the refund request got no readable answer (timeout,
    * non-2xx, unparsable body). LiqPay may or may not have sent the money, so the
@@ -51,6 +53,18 @@ export function checkoutPartlyPaidError(): ConflictException {
     error: PaymentErrorCode.CHECKOUT_PARTLY_PAID,
     message:
       'За це замовлення вже внесено оплату — решту приймає магазин, онлайн-оплата недоступна',
+  });
+}
+
+/**
+ * 409 for an online attempt after the reservation deadline (TASK-2081): the
+ * order is due to be cancelled (or its hold released), and LiqPay would be
+ * handed an `expired_date` in the past.
+ */
+export function checkoutReservationExpiredError(): ConflictException {
+  return new ConflictException({
+    error: PaymentErrorCode.CHECKOUT_RESERVATION_EXPIRED,
+    message: 'Час на оплату цього замовлення минув',
   });
 }
 

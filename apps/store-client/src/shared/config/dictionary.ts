@@ -2006,6 +2006,22 @@ export const dict = {
       // the button `orderHistory.pay(total)` — one wording on both screens.
       awaitingBody: (time: string) =>
         `Ми тримаємо товари за вами до ${time}. Якщо оплата не надійде, резерв знімемо, а замовлення скасуємо.`,
+      // TASK-2082: one «unpaid order» panel on every order page. The title is
+      // the reason — the handoff to the bank broke (checkout sends
+      // `?payment=handoff-failed`), the card was refused (`failedTitle`), or
+      // just «Очікує оплати · N хв».
+      handoffFailedTitle: "Не вдалося перейти до оплати",
+      // The coded refusals of the checkout and the switch below once the
+      // deadline is gone: the server cancels (or releases) it within a minute,
+      // so the sentence does not claim the cancel has already happened.
+      deadlinePassed: "Час на оплату минув",
+      // TASK-2083: switch an unpaid card order to cash on delivery before the
+      // deadline. The line under it is `checkout.delivery.onDeliveryNote`.
+      payOnDelivery: "Оплачу при отриманні",
+      payOnDeliveryPending: "Змінюємо спосіб оплати…",
+      payOnDeliveryDone: "Готово: оплатите при отриманні.",
+      payOnDeliveryFailed:
+        "Не вдалося змінити спосіб оплати. Спробуйте ще раз.",
     },
 
     // ── Totals rows (TASK-217) ──────────────────────────────────────────────

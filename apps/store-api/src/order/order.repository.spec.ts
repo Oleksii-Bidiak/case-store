@@ -1634,6 +1634,7 @@ describe('OrderRepository', () => {
         id: 'order-1',
         status: OrderStatus.PENDING,
         paymentStatus: PaymentStatus.PENDING,
+        paymentMethod: PaymentMethod.ONLINE,
       });
       moneyMock.findProviderEntry.mockResolvedValue(null);
       moneyMock.insertEntry.mockResolvedValue({ id: 'entry-1' });
@@ -2098,6 +2099,21 @@ describe('OrderRepository', () => {
         expect(onPaid).not.toHaveBeenCalled();
       });
 
+      it('is not called when the locked row is cash on delivery — the switch announced it (TASK-2083)', async () => {
+        seedTx();
+        moneyMock.lockOrder.mockResolvedValue({
+          id: 'order-1',
+          status: OrderStatus.PENDING,
+          paymentStatus: PaymentStatus.PENDING,
+          paymentMethod: PaymentMethod.ON_DELIVERY,
+        });
+        const onPaid = jest.fn();
+
+        await repository.applyPaymentOutcome(successPlan, onPaid);
+
+        expect(onPaid).not.toHaveBeenCalled();
+      });
+
       it('is not called when the order moved underneath the plan (the write throws first)', async () => {
         const tx = seedTx();
         tx.order.updateMany.mockResolvedValue({ count: 0 });
@@ -2264,7 +2280,8 @@ describe('OrderRepository', () => {
           id: 'order-1',
           restockedAt: null,
           reservationExpiresAt: { not: null, lte: NOW },
-          paymentStatus: PaymentStatus.PENDING,
+          // TASK-2081: a refused card (FAILED) is as unpaid as PENDING.
+          paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] },
           status: { in: [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PROCESSING] },
           deletedAt: null,
         },

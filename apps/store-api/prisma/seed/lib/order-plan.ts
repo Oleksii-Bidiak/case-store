@@ -388,7 +388,13 @@ export function planOrder(
   };
   const rederive = (actor: SeedActor, when: Date) => {
     const { paidKop, refundedKop } = totals();
-    const next = derivePaymentStatus({ totalKop, paidKop, refundedKop, lastAttemptFailed });
+    const next = derivePaymentStatus({
+      totalKop,
+      paidKop,
+      refundedKop,
+      lastAttemptFailed,
+      paymentMethod: spec.paymentMethod,
+    });
     if (next !== paymentStatus) {
       history.push({
         changeType: 'PAYMENT_STATUS',

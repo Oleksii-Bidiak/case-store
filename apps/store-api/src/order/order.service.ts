@@ -69,6 +69,8 @@ import {
   cartEmptyError,
   ParcelReturnRefusedError,
   parcelReturnHttpError,
+  PayOnDeliveryRefusedError,
+  payOnDeliveryHttpError,
   OrderLinesRefusedException,
   type RefusedOrderLine,
 } from './order.errors';
@@ -1407,6 +1409,75 @@ export class OrderService {
     } catch (error) {
       if (error instanceof ParcelReturnRefusedError) {
         throw parcelReturnHttpError(error);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * «Оплачу при отриманні» (TASK-2083) from the customer's account: switch their
+   * unpaid card order to cash on delivery before its reservation deadline.
+   *
+   * @throws NotFoundException when the order does not exist or is not owned.
+   * @throws ConflictException `PAY_ON_DELIVERY_*` when the switch is refused.
+   */
+  async switchToPayOnDelivery(userId: string, orderId: string): Promise<OrderEntity> {
+    const order = await this.orderRepository.findById(orderId);
+
+    if (!order || order.userId !== userId) {
+      throw new NotFoundException('Order not found');
+    }
+
+    return this.applyPayOnDelivery(order, userId);
+  }
+
+  /**
+   * The same switch from a guest's emailed link (TASK-2083): the token proves the
+   * order, exactly as {@link getGuestOrder} does — every token failure is that
+   * route's 404. Nobody is signed in, so the history row has no author.
+   */
+  async switchGuestToPayOnDelivery(rawToken: string): Promise<OrderEntity> {
+    const order = await this.findOrderByGuestToken(rawToken);
+    return this.applyPayOnDelivery(order, null);
+  }
+
+  /**
+   * The repository decides under the order-row lock and switches; the shop is
+   * pinged inside that transaction, from the switched row — so the ping says
+   * ON_DELIVERY, exactly as for an order placed that way
+   * ({@link shopPingAtCreation}). A card order is announced only when paid
+   * ({@link shopPingOnPaymentConfirmed}), so this is its first and only ping: a
+   * late LiqPay success on the now cash-on-delivery order does not announce it
+   * again.
+   */
+  private async applyPayOnDelivery(
+    order: OrderWithItems,
+    changedBy: string | null,
+  ): Promise<OrderEntity> {
+    // Read before the transaction, as on the payment path (shopPingOnPaid).
+    const customerName = await this.accountDisplayName(order.userId);
+    try {
+      const switched = await this.orderRepository.switchToPayOnDelivery(
+        order.id,
+        changedBy,
+        new Date(),
+        async (tx, row) => {
+          await this.enqueueShopNewOrder(row, tx, customerName);
+        },
+      );
+      this.logger.info(
+        {
+          event: 'order.payment_method.switched_to_on_delivery',
+          orderId: order.id,
+          from: order.paymentMethod,
+          changedBy,
+        },
+        'Customer switched an unpaid card order to pay on delivery',
+      );
+      return OrderEntity.fromPrisma(switched);
+    } catch (error) {
+      if (error instanceof PayOnDeliveryRefusedError) {
+        throw payOnDeliveryHttpError(error);
       }
       throw error;
     }

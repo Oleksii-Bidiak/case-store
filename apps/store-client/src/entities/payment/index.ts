@@ -16,4 +16,6 @@ export type {
 export {
   usePaymentControllerCreateCheckout,
   paymentControllerCreateCheckout,
+  // TASK-2033: the same handoff by a guest order's link token.
+  usePaymentControllerCreateGuestCheckout,
 } from "@/shared/api/generated/payments/payments";

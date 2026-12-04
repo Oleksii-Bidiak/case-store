@@ -28,6 +28,7 @@ import { PAYMENT_CLOCK, type Clock } from './payment.clock';
 import {
   checkoutBankTransferError,
   checkoutPartlyPaidError,
+  checkoutReservationExpiredError,
   RefundOutcomeUnknownException,
 } from './payment.errors';
 import { PAYMENT_PROVIDER, type PaymentProvider } from './payment.port';
@@ -86,11 +87,20 @@ export class PaymentService implements ProviderRefundPort {
    * id. That is the retry mechanism, not a bug.
    *
    * @throws ServiceUnavailableException when the provider has no credentials.
-   * @throws ConflictException when the order is already paid or no longer payable.
+   * @throws ConflictException when the order is already paid or no longer payable,
+   *   or (`PAYMENT_CHECKOUT_RESERVATION_EXPIRED`) its reservation deadline has passed.
    * @throws BadRequestException (`DELIVERY_PAYMENT_NOT_ALLOWED`) when the order's
    *   delivery method admits no online payment (OTHER — shipping not quoted yet).
+   *
+   * `resultPath` is the storefront path LiqPay sends the buyer back to; the
+   * default is the account confirmation page. The guest door passes the guest
+   * order page, because the confirmation page sends a visitor with no session to
+   * /login (TASK-2033).
    */
-  async createCheckout(order: OrderEntity): Promise<PaymentCheckoutEntity> {
+  async createCheckout(
+    order: OrderEntity,
+    options: { resultPath?: string } = {},
+  ): Promise<PaymentCheckoutEntity> {
     if (!this.provider.isConfigured()) {
       throw new ServiceUnavailableException('Online payment is not available');
     }
@@ -120,6 +130,19 @@ export class PaymentService implements ProviderRefundPort {
       throw deliveryPaymentNotAllowedError(order.deliveryMethod);
     }
 
+    // TASK-2081: a retry after a refused card is allowed only before the
+    // deadline. After it the order is the TTL worker's to cancel (or release),
+    // and LiqPay must never get an `expired_date` in the past. Checked before
+    // the attempt row is written, so nothing is opened. Under
+    // ORDER_RESERVATION_EXPIRY=release the deadline is lifted by the release,
+    // so such an order stays payable (TASK-627).
+    if (
+      order.reservationExpiresAt &&
+      new Date(order.reservationExpiresAt).getTime() <= this.clock.now().getTime()
+    ) {
+      throw checkoutReservationExpiredError();
+    }
+
     const payment = await this.paymentRepository.create({
       orderId: order.id,
       provider: this.provider.key,
@@ -133,7 +156,7 @@ export class PaymentService implements ProviderRefundPort {
       amount: payment.amount.toString(),
       currency: payment.currency,
       description: `Замовлення №${order.id.slice(0, 8)}`,
-      resultUrl: `${this.storefrontOrigin()}/orders/${order.id}/confirmation`,
+      resultUrl: `${this.storefrontOrigin()}${options.resultPath ?? `/orders/${order.id}/confirmation`}`,
       callbackUrl: `${this.apiOrigin()}/api/payments/${this.provider.key}/callback`,
       // TASK-352 (a): the page stops taking money when the reservation lapses,
       // so a page opened at 14:25 cannot charge at 14:35 for an order the TTL

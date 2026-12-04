@@ -8,6 +8,7 @@ import {
   OrderHistoryChangeType,
   OrderHistoryNote,
   OrderStatus,
+  PaymentMethod,
   PaymentStatus,
   UserRole,
 } from '@prisma/client';
@@ -257,8 +258,12 @@ describe('OrderMoneyRepository (integration)', () => {
       expect(await totalsOf(orderId)).toMatchObject({ balanceKop: -100_000 });
     });
 
-    it('a failed last attempt reads FAILED while nothing is paid', async () => {
+    it('a failed last attempt reads FAILED on a card order while nothing is paid', async () => {
       const orderId = await createOrder(1000);
+      await prisma.order.update({
+        where: { id: orderId },
+        data: { paymentMethod: PaymentMethod.ONLINE },
+      });
       await prisma.payment.create({
         data: { orderId, provider: 'liqpay', amount: 1000, status: 'FAILED' },
       });
@@ -266,6 +271,20 @@ describe('OrderMoneyRepository (integration)', () => {
       await repository.transaction(orderId, (tx) => repository.recompute(tx, orderId, null));
 
       expect((await totalsOf(orderId)).paymentStatus).toBe(PaymentStatus.FAILED);
+      await prisma.payment.deleteMany({ where: { orderId } });
+    });
+
+    // TASK-2083 (decision 3): after «Оплачу при отриманні», or an online try on a
+    // cash-on-delivery order, a refused card does not label the order FAILED.
+    it('a failed last attempt leaves a cash-on-delivery order PENDING', async () => {
+      const orderId = await createOrder(1000);
+      await prisma.payment.create({
+        data: { orderId, provider: 'liqpay', amount: 1000, status: 'FAILED' },
+      });
+
+      await repository.transaction(orderId, (tx) => repository.recompute(tx, orderId, null));
+
+      expect((await totalsOf(orderId)).paymentStatus).toBe(PaymentStatus.PENDING);
       await prisma.payment.deleteMany({ where: { orderId } });
     });
   });

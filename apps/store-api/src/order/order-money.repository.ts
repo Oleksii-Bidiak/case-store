@@ -348,7 +348,7 @@ export class OrderMoneyRepository {
   ): Promise<MoneyTotals> {
     const order = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
-      select: { total: true, status: true, paymentStatus: true },
+      select: { total: true, status: true, paymentStatus: true, paymentMethod: true },
     });
     const rows = await tx.orderMoneyEntry.findMany({
       where: { orderId },
@@ -393,6 +393,7 @@ export class OrderMoneyRepository {
       paidKop,
       refundedKop,
       lastAttemptFailed: lastAttempt?.status === PaymentAttemptStatus.FAILED,
+      paymentMethod: order.paymentMethod,
       legacyRefundLabel: legacyUnknown ? order.paymentStatus : null,
     });
     const balanceKop = deriveBalance({

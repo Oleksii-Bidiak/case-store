@@ -1,14 +1,16 @@
 "use client";
 
+import { useRef } from "react";
 import Link from "next/link";
 import { useAuth } from "@/entities/session";
 import {
   OrderStatusBadge,
   OrderTotalsBreakdown,
-  awaitingPaymentMinutes,
+  isUnpaidOnlineOrder,
   orderDeliveryDetails,
   orderNpAtBranch,
   orderTimelineIndex,
+  paymentLapsePoll,
   useGetOrder,
   useNow,
   type OrderEntity,
@@ -24,7 +26,7 @@ import {
 } from "@/features/checkout";
 import { ReturnRequestButton } from "@/features/return-request";
 import { dict, H1_CLASS, STICKY_ASIDE_TOP } from "@/shared/config";
-import { formatDate, formatMoney, formatTime } from "@/shared/lib";
+import { formatDate } from "@/shared/lib";
 import { Button } from "@/shared/ui";
 import {
   DETAIL_CARD_CLASS,
@@ -73,22 +75,20 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
   const { data, isLoading, isError, error, refetch } = useGetOrder(orderId, {
     query: {
       enabled: isAuthenticated,
-      refetchInterval: watch.refetchInterval,
+      // The callback wait, then — past the payment deadline — the server's
+      // cancel, which lands within a minute (TASK-2082).
+      refetchInterval: (query) =>
+        watch.refetchInterval(query) ||
+        paymentLapsePoll(query.state.data?.data, Date.now()),
     },
   });
 
   useForgetSettledPaymentAttempt(orderId, data?.data?.paymentStatus);
 
   const order = data?.data;
-  // The countdown clock runs only while the order can still be paid online —
-  // the same test as `awaitingPaymentMinutes`, so an instalment order (no
-  // countdown to show) does not tick for nothing.
-  const now = useNow(
-    !!order &&
-      order.paymentMethod === "ONLINE" &&
-      order.paymentStatus === "PENDING" &&
-      order.status === "PENDING",
-  );
+  // The countdown clock runs only while the order waits for a card or
+  // instalment payment — the same test as `awaitingPaymentMinutes`.
+  const now = useNow(!!order && isUnpaidOnlineOrder(order));
 
   if (!isAuthenticated || isLoading) {
     return <OrderDetailSkeleton />;
@@ -152,6 +152,8 @@ function OrderDetailContent({
 }) {
   const ref = order.id.slice(0, 8).toUpperCase();
   const placedOn = formatDate(order.createdAt);
+  // Where focus goes when the payment panel leaves under it (TASK-2083).
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const open = orderTimelineIndex(order.status) !== null;
   // `notes` is generated loosely; narrow to a display string.
   const notes = typeof order.notes === "string" && order.notes.trim();
@@ -181,7 +183,12 @@ function OrderDetailContent({
       <OrderDetailBackLink />
 
       <header className="flex flex-col gap-2.5">
-        <h1 className={`${H1_CLASS} text-foreground`}>
+        {/* Focusable from script only (`tabIndex={-1}`), never by Tab. */}
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className={`${H1_CLASS} text-foreground outline-none`}
+        >
           {dict.account.dashboard.orderHeading(ref)}
         </h1>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -215,23 +222,11 @@ function OrderDetailContent({
 
       {showPanel && (
         <OrderPaymentPanel
-          orderId={order.id}
-          paymentStatus={order.paymentStatus}
-          orderStatus={order.status}
+          order={order}
+          now={now}
           hasRecentAttempt={watch.hasRecentAttempt}
           isAwaitingCallback={watch.isAwaitingCallback}
-          partial={{
-            paidKop: order.paidKop,
-            total: order.total,
-            balanceKop: order.balanceKop,
-          }}
-          awaiting={{
-            minutes: awaitingPaymentMinutes(order, now),
-            until: order.reservationExpiresAt
-              ? formatTime(order.reservationExpiresAt)
-              : "",
-            total: formatMoney(order.total),
-          }}
+          onSwitched={() => headingRef.current?.focus()}
         />
       )}
 

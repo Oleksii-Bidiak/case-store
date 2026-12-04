@@ -51,19 +51,54 @@ describe('order-money', () => {
       ['part paid, some back', 40_000, 10_000, false, PaymentStatus.PARTIALLY_REFUNDED],
     ])('%s → %s', (_label, paidKop, refundedKop, lastAttemptFailed, expected) => {
       expect(
-        derivePaymentStatus({ totalKop: TOTAL, paidKop, refundedKop, lastAttemptFailed }),
+        derivePaymentStatus({
+          totalKop: TOTAL,
+          paidKop,
+          refundedKop,
+          lastAttemptFailed,
+          paymentMethod: PaymentMethod.ONLINE,
+        }),
       ).toBe(expected);
     });
 
     it('a zero-total order with nothing paid stays PENDING, not PAID', () => {
       expect(
-        derivePaymentStatus({ totalKop: 0, paidKop: 0, refundedKop: 0, lastAttemptFailed: false }),
+        derivePaymentStatus({
+          totalKop: 0,
+          paidKop: 0,
+          refundedKop: 0,
+          lastAttemptFailed: false,
+          paymentMethod: PaymentMethod.ONLINE,
+        }),
       ).toBe(PaymentStatus.PENDING);
     });
   });
 
+  describe('derivePaymentStatus — a failed attempt counts only on a card order (TASK-2083)', () => {
+    const unpaid = { totalKop: 100_000, paidKop: 0, refundedKop: 0, lastAttemptFailed: true };
+
+    it.each([PaymentMethod.ONLINE, PaymentMethod.INSTALLMENTS])(
+      'a %s order whose last attempt failed is FAILED',
+      (paymentMethod) => {
+        expect(derivePaymentStatus({ ...unpaid, paymentMethod })).toBe(PaymentStatus.FAILED);
+      },
+    );
+
+    it.each([PaymentMethod.ON_DELIVERY, PaymentMethod.BANK_TRANSFER])(
+      'a %s order whose last attempt failed is still PENDING — it is paid another way',
+      (paymentMethod) => {
+        expect(derivePaymentStatus({ ...unpaid, paymentMethod })).toBe(PaymentStatus.PENDING);
+      },
+    );
+  });
+
   describe('derivePaymentStatus — a legacy refund label with no amount (TASK-2047 A2)', () => {
-    const base = { totalKop: 100_000, paidKop: 100_000, lastAttemptFailed: false };
+    const base = {
+      totalKop: 100_000,
+      paidKop: 100_000,
+      lastAttemptFailed: false,
+      paymentMethod: PaymentMethod.ONLINE,
+    };
 
     it.each([PaymentStatus.PARTIALLY_REFUNDED, PaymentStatus.REFUNDED])(
       'keeps %s while no money has gone out on the ledger',

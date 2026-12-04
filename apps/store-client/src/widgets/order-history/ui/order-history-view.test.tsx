@@ -394,6 +394,41 @@ describe("OrderHistoryView — the card (TASK-217)", () => {
     ).toHaveLength(1);
   });
 
+  // TASK-2082: an instalment order and a refused card count down too, and
+  // «Оплатити» opens the attempt for THAT order.
+  it.each([
+    ["an instalment order", { paymentMethod: "INSTALLMENTS" }],
+    ["a refused card", { paymentMethod: "ONLINE", paymentStatus: "FAILED" }],
+  ] as const)("offers «Оплатити» on %s", async (_label, override) => {
+    const user = userEvent.setup();
+    let paid: string | null = null;
+    server.use(
+      http.post("*/api/payments/orders/:orderId/checkout", ({ params }) => {
+        paid = String(params.orderId);
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    serveOrders([
+      order({
+        id: "inst",
+        status: "PENDING",
+        paymentStatus: "PENDING",
+        reservationExpiresAt: new Date(Date.now() + 600_000).toISOString(),
+        ...override,
+      }),
+    ]);
+
+    renderHistory();
+
+    expect(
+      within(await screen.findByRole("article")).getByText(
+        dict.orderHistory.awaitingPayment(10),
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Оплатити/ }));
+    await waitFor(() => expect(paid).toBe("inst"));
+  });
+
   it("starts a new payment attempt from «Оплатити» and reports a failure", async () => {
     const user = userEvent.setup();
     let calls = 0;
