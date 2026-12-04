@@ -397,7 +397,9 @@ export const dict = {
 
     // Trust bar — four reassurance items (icon + title + subtitle) under the
     // «Акції» block (Д3-2 Homepage §5). «Відправка», not «Доставка»: the shop
-    // sends the same day, the carrier takes its own time.
+    // sends the same day, the carrier takes its own time. Only the first three
+    // are static; the fourth follows the enabled payment methods
+    // (`trustPayment`, TASK-2699).
     trustAria: "Чому ми",
     trust: [
       {
@@ -411,10 +413,6 @@ export const dict = {
       {
         title: "Повернення 14 днів",
         subtitle: "Легкий обмін і повернення",
-      },
-      {
-        title: "Оплата частинами",
-        subtitle: "Від 3 платежів без переплат",
       },
     ],
 
@@ -459,12 +457,32 @@ export const dict = {
       error: "Не вдалося завантажити переглянуті товари. Спробуйте пізніше.",
     },
 
+    // TASK-2698 — subscribing issues no promo code, so the block promises news,
+    // not a discount (owner decision 2026-12-04).
     newsletter: {
-      heading: "−10% на перше замовлення",
+      heading: "Новинки й розпродажі першими",
       subtitle:
-        "Підпишіться на розсилку та отримуйте добірки новинок і персональні промокоди.",
+        "Підпишіться на розсилку — добірки новинок і анонси розпродажів.",
       // The social buttons come from «Контакти магазину» (TASK-741); the old
       // `href: "#"` list here was dead and is gone (TASK-873).
+    },
+
+    // TASK-2699 — the fourth «Чому ми» item, picked by the payment methods the
+    // deployment actually offers: instalments → card online → on delivery.
+    // Never «без переплат»: the bank sets the instalment terms, not the shop.
+    trustPayment: {
+      installments: {
+        title: "Оплата частинами",
+        subtitle: "Розстрочка від банку",
+      },
+      online: {
+        title: "Безпечна оплата",
+        subtitle: "Картка онлайн або при отриманні",
+      },
+      onDelivery: {
+        title: "Оплата при отриманні",
+        subtitle: "На відділенні Нової Пошти",
+      },
     },
   },
 
@@ -946,17 +964,11 @@ export const dict = {
       "Не вдалося завантажити більше товарів. Спробуйте ще раз.",
     dealsShownOfTotal: (shown: number, total: number) =>
       `Показано ${shown} з ${total}`,
+    // The form itself is `newsletterForm`; this block owns only its text.
+    // TASK-2698 — no promo code is issued on subscribing, so none is promised.
     newsletter: {
       heading: "Першими дізнавайтесь про знижки",
-      subtitle:
-        "Підпишіться — і ми надішлемо промокод −5% на перше замовлення та анонси розпродажів.",
-      placeholder: "Ваш email",
-      emailAria: "Email для підписки",
-      submit: "Підписатися",
-      submitted: "Готово ✓",
-      success: "Дякуємо за підписку!",
-      stubNote:
-        "Форма демонстраційна — підписка поки не надсилається на сервер.",
+      subtitle: "Підпишіться — і першими дізнаєтесь про розпродажі та новинки.",
     },
     // TASK-870 — the deals listing with nothing on sale and no filter to drop.
     dealsEmptyHeading: "Зараз немає товарів зі знижкою",
@@ -2911,9 +2923,11 @@ export const dict = {
     placeholder: "Ваш email",
     submit: "Підписатися",
     pending: "Підписуємо…",
-    /** Success message — reinforces the −10% first-order incentive. */
-    success:
-      "Дякуємо за підписку! Промокод −10% на перше замовлення вже у вас.",
+    /**
+     * Success message. Thanks only: subscribing issues no promo code
+     * (TASK-2698), so the message must not promise one.
+     */
+    success: "Дякуємо за підписку!",
     /** Inline validation message for an empty/invalid email (mirrors zod). */
     invalidEmail: "Вкажіть коректний email",
     /** Generic failure. */

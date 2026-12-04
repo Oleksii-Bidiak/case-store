@@ -152,6 +152,34 @@ export function homeBlocksZoneState(
     : { status: "ready", summary };
 }
 
+/**
+ * One singleton homepage block — its publish switch, read off the block list
+ * (TASK-2698: «Підписка на розсилку», whose switch also rules the /promo form).
+ * Shown while published; otherwise hidden, with the start date when it is
+ * scheduled.
+ */
+export function homeBlockTypeZoneState(
+  blocks: readonly HomeBlockEntity[],
+  type: HomeBlockEntity["type"],
+): ZoneState {
+  const own = blocks.filter((block) => block.type === type);
+  if (own.some((block) => block.status === "PUBLISHED")) {
+    return { status: "ready", summary: c.blockShown };
+  }
+  const starting = own
+    .filter((block) => block.status === "SCHEDULED")
+    .map((block) => block.scheduledAt)
+    .filter((at): at is string => Number.isFinite(time(at)))
+    .sort((a, b) => time(a) - time(b))[0];
+  return starting
+    ? {
+        status: "ready",
+        summary: c.blockHidden,
+        badge: { text: c.startsBadge(dayMonth(starting)), tone: "muted" },
+      }
+    : { status: "ready", summary: c.blockHidden };
+}
+
 /** Contacts: which of the form's fields are filled — nothing promised beyond it. */
 export function contactsZoneState(
   settings: SiteContactSettingsEntity,
