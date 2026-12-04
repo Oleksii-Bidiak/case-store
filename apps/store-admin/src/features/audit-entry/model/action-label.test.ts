@@ -25,6 +25,13 @@ describe("auditActionLabel (TASK-430)", () => {
     );
   });
 
+  // TASK-2050: POST /admin/orders/:orderId/parcel-refused.
+  it("names the refused parcel", () => {
+    expect(auditActionLabel("order.refuseParcel")).toBe(
+      "Замовлення — відмова / не забрав",
+    );
+  });
+
   it("returns null for an entity it does not know", () => {
     // The caller then renders the raw key — the behaviour the column had before
     // labels existed. A new module must degrade, never disappear.

@@ -22,6 +22,9 @@ export {
   useAdminOrderControllerGetCopyDraft,
   // TASK-2575: «Посилку повернуто на склад» on a cancelled shipped order.
   useAdminOrderControllerReturnParcelToStock,
+  // TASK-2050: «Відмова / не забрав» on a shipped order, and its two reasons.
+  useAdminOrderControllerRefuseParcel,
+  OrderRefusalReason,
   getAdminOrderControllerGetCopyDraftQueryKey,
   getAdminOrderControllerFindAllQueryKey,
   getAdminOrderControllerFindByIdQueryKey,
@@ -96,6 +99,8 @@ export type {
   OrderCopyDraftEntity,
   OrderCopyDraftDroppedEntity,
   AdminOrderCopyDraftResponse,
+  // TASK-2050: the body of «Відмова / не забрав».
+  RefuseParcelDto,
 } from "@/shared/api";
 
 export {
@@ -132,6 +137,11 @@ export { orderCardHref, orderListHref } from "./lib/order-list-href";
 // TASK-1972: the colleague's version, fetched after an edit was refused as stale.
 export { fetchFreshOrder } from "./lib/fetch-fresh-order";
 export { OrderNumber, type OrderNumberProps } from "./ui/order-number";
+// TASK-2050: the refusal reasons, worded once for the dialog and the card.
+export {
+  ORDER_REFUSAL_REASONS,
+  orderRefusalReasonLabel,
+} from "./lib/refusal-reason";
 
 // TASK-648: the delivery method and its snapshot, read one way for the registry
 // row and the order card.

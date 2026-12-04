@@ -173,6 +173,10 @@ export function historyNoteLabel(
     // repeated underneath it.
     case OrderStatusHistoryEntityNote.PARCEL_RETURNED_TO_STOCK:
       return null;
+    // TASK-2050: «Відмова / не забрав» — the row is a real SHIPPED → CANCELLED
+    // move, so the transition stays and this says it was not an ordinary cancel.
+    case OrderStatusHistoryEntityNote.PARCEL_REFUSED:
+      return dict.orderStatus.parcelRefusedHistoryNote;
     default:
       return null;
   }

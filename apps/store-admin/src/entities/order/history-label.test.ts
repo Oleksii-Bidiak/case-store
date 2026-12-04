@@ -248,6 +248,40 @@ describe("parcel returned to stock", () => {
   });
 });
 
+// TASK-2050: «Відмова / не забрав» — SHIPPED → CANCELLED with its own note.
+describe("parcel refused", () => {
+  const refused = makeEntry({
+    fromStatus: OrderEntityStatus.SHIPPED,
+    toStatus: OrderEntityStatus.CANCELLED,
+    note: OrderStatusHistoryEntityNote.PARCEL_REFUSED,
+  });
+
+  it("keeps the real transition as the row's label", () => {
+    expect(historyChangeLabel(refused)).toBe("Статус: Відправлено → Скасовано");
+    expect(isParcelReturnedRow(refused)).toBe(false);
+  });
+
+  it("says under it that this was a refusal, not an ordinary cancel", () => {
+    expect(historyNoteLabel(refused)).toBe(
+      dict.orderStatus.parcelRefusedHistoryNote,
+    );
+    expect(dict.orderStatus.parcelRefusedHistoryNote).toBe(
+      "Відмова / не забрав — посилка їде назад",
+    );
+  });
+
+  it("leaves an ordinary cancellation of a shipped order without a note", () => {
+    expect(
+      historyNoteLabel(
+        makeEntry({
+          fromStatus: OrderEntityStatus.SHIPPED,
+          toStatus: OrderEntityStatus.CANCELLED,
+        }),
+      ),
+    ).toBeNull();
+  });
+});
+
 // TASK-2083: «Оплачу при отриманні» — a current → current STATUS row.
 describe("customer chose to pay on delivery", () => {
   const chosen = makeEntry({

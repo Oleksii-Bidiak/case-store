@@ -1360,3 +1360,162 @@ describe("OrderDetailView — «Посилку повернуто на скла�
     ).not.toBeInTheDocument();
   });
 });
+
+describe("OrderDetailView — «Відмова / не забрав» (TASK-2050)", () => {
+  function serveOrder(status: string, extra: Record<string, unknown> = {}) {
+    server.use(
+      http.get("*/api/admin/orders/:orderId", () =>
+        HttpResponse.json({
+          data: { ...makeOrder(null, { status }), ...extra },
+        }),
+      ),
+    );
+  }
+
+  const WRITE = { auth: { permissions: ["orders:read", "orders:write"] } };
+  const refusalButton = () =>
+    screen.queryByRole("button", { name: dict.orders.parcelRefusalAction });
+
+  it("sits with the card's actions on a shipped order", async () => {
+    serveOrder("SHIPPED");
+    renderWithProviders(
+      <OrderDetailView orderId="order-uuid-12345678" />,
+      WRITE,
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: dict.orders.parcelRefusalAction,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it.each(["PENDING", "CONFIRMED", "PROCESSING", "DELIVERED", "CANCELLED"])(
+    "is absent on a %s order",
+    async (status) => {
+      serveOrder(status);
+      renderWithProviders(
+        <OrderDetailView orderId="order-uuid-12345678" />,
+        WRITE,
+      );
+
+      await screen.findByRole("link", { name: dict.orders.copyAction });
+      expect(refusalButton()).not.toBeInTheDocument();
+    },
+  );
+
+  it("is absent without orders:write", async () => {
+    serveOrder("SHIPPED");
+    renderWithProviders(<OrderDetailView orderId="order-uuid-12345678" />, {
+      auth: { permissions: ["orders:read"] },
+    });
+
+    await screen.findByText(dict.orders.itemsHeading);
+    expect(refusalButton()).not.toBeInTheDocument();
+  });
+
+  it("says «Скасовано · відмова» and «Посилка їде назад» while the parcel travels back", async () => {
+    serveOrder("CANCELLED", {
+      refusalReason: "NOT_PICKED_UP",
+      refusalNote: null,
+      parcelReturning: true,
+      canReturnParcel: true,
+    });
+    renderWithProviders(
+      <OrderDetailView orderId="order-uuid-12345678" />,
+      WRITE,
+    );
+
+    expect(
+      await screen.findByText(dict.orderStatus.cancelledRefusal),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(dict.orders.parcelReturningChip),
+    ).toBeInTheDocument();
+    // The way the stock comes back is the existing action, untouched.
+    expect(
+      await screen.findByRole("button", {
+        name: dict.orders.parcelReturnAction,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([false, undefined])(
+    "drops the chip when parcelReturning is %s — the stock is back",
+    async (parcelReturning) => {
+      serveOrder("CANCELLED", {
+        refusalReason: "NOT_PICKED_UP",
+        parcelReturning,
+        restockedAt: "2026-06-01T14:30:00.000Z",
+      });
+      renderWithProviders(<OrderDetailView orderId="order-uuid-12345678" />);
+
+      expect(
+        await screen.findByText(dict.orderStatus.cancelledRefusal),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(dict.orders.parcelReturningChip),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows the reason and the operator's note", async () => {
+    serveOrder("CANCELLED", {
+      refusalReason: "REFUSED_AT_PICKUP",
+      refusalNote: "доставка туди й назад — 180 ₴",
+      parcelReturning: true,
+    });
+    renderWithProviders(<OrderDetailView orderId="order-uuid-12345678" />);
+
+    const facts = await screen.findByRole("group", {
+      name: dict.orders.parcelRefusalFactsAria,
+    });
+    expect(
+      within(facts).getByText(dict.orders.parcelRefusalReasonTerm),
+    ).toBeInTheDocument();
+    expect(
+      within(facts).getByText(
+        dict.orders.parcelRefusalReasonLabels.REFUSED_AT_PICKUP,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(facts).getByText(dict.orders.parcelRefusalNoteTerm),
+    ).toBeInTheDocument();
+    expect(
+      within(facts).getByText("доставка туди й назад — 180 ₴"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the reason alone when there is no note", async () => {
+    serveOrder("CANCELLED", {
+      refusalReason: "NOT_PICKED_UP",
+      refusalNote: null,
+    });
+    renderWithProviders(<OrderDetailView orderId="order-uuid-12345678" />);
+
+    const facts = await screen.findByRole("group", {
+      name: dict.orders.parcelRefusalFactsAria,
+    });
+    expect(
+      within(facts).getByText(
+        dict.orders.parcelRefusalReasonLabels.NOT_PICKED_UP,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(facts).queryByText(dict.orders.parcelRefusalNoteTerm),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows no refusal facts on an ordinary cancelled order", async () => {
+    serveOrder("CANCELLED");
+    renderWithProviders(<OrderDetailView orderId="order-uuid-12345678" />);
+
+    await screen.findByText(dict.orders.itemsHeading);
+    expect(
+      screen.queryByRole("group", { name: dict.orders.parcelRefusalFactsAria }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(dict.orders.parcelReturningChip),
+    ).not.toBeInTheDocument();
+  });
+});

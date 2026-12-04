@@ -137,6 +137,58 @@ describe("orderHeadlineStatusLabel (TASK-1970)", () => {
   });
 });
 
+// TASK-2050: «Відмова / не забрав» — the order is CANCELLED with a reason.
+describe("orderHeadlineStatusLabel — a refused parcel (TASK-2050)", () => {
+  const base = { paidKop: 0, refundedKop: 0, refundedAfterCancel: false };
+
+  it.each([["REFUSED_AT_PICKUP"], ["NOT_PICKED_UP"]] as const)(
+    "says «Скасовано · відмова» on a cancelled order refused as %s",
+    (refusalReason) => {
+      expect(
+        orderHeadlineStatusLabel({
+          ...base,
+          status: "CANCELLED",
+          refusalReason,
+        }),
+      ).toBe("Скасовано · відмова");
+    },
+  );
+
+  it.each([[null], [undefined]])(
+    "keeps the plain «Скасовано» when refusalReason is %p",
+    (refusalReason) => {
+      expect(
+        orderHeadlineStatusLabel({
+          ...base,
+          status: "CANCELLED",
+          refusalReason,
+        }),
+      ).toBe("Скасовано");
+    },
+  );
+
+  it("lets the money that went back win over the refusal", () => {
+    expect(
+      orderHeadlineStatusLabel({
+        status: "CANCELLED",
+        paidKop: 120000,
+        refundedKop: 120000,
+        refundedAfterCancel: true,
+        refusalReason: "NOT_PICKED_UP",
+      }),
+    ).toBe("Скасовано · кошти повернено");
+    expect(
+      orderHeadlineStatusLabel({
+        status: "CANCELLED",
+        paidKop: 120000,
+        refundedKop: 50000,
+        refundedAfterCancel: true,
+        refusalReason: "NOT_PICKED_UP",
+      }),
+    ).toBe("Скасовано · повернуто частково");
+  });
+});
+
 describe("a cancelled original whose money went to its copy (TASK-2048)", () => {
   it("reads «Оплату перенесено в копію», not «Кошти повернено»", () => {
     expect(
