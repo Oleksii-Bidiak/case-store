@@ -9,6 +9,7 @@ import {
   PaymentMethod,
   OrderHistoryChangeType,
   OrderHistoryNote,
+  OrderRefusalReason,
   Prisma,
 } from '@prisma/client';
 import request from 'supertest';
@@ -2652,6 +2653,198 @@ describe('OrderController (e2e)', () => {
         .expect(200);
 
       expect(response.body.data.canReturnParcel).toBe(true);
+    });
+  });
+
+  // ─── POST /api/admin/orders/:orderId/parcel-refused (TASK-2050) ────────────────
+
+  describe('POST /api/admin/orders/:orderId/parcel-refused', () => {
+    const url = '/api/admin/orders/order-e2e-1/parcel-refused';
+    const manager = { id: 'manager-refusal-1', role: 'MANAGER' as const };
+    const body = {
+      reason: OrderRefusalReason.NOT_PICKED_UP,
+      note: '  Не відповідає на дзвінки  ',
+      expectedUpdatedAt: ORDER_VERSION,
+    };
+
+    const seedShipped = () => {
+      orderRepositoryMock.findById.mockResolvedValue(
+        makeOrder({ status: OrderStatus.SHIPPED, paymentStatus: PaymentStatus.PAID }),
+      );
+      orderRepositoryMock.updateStatus.mockResolvedValue(
+        makeOrder({
+          status: OrderStatus.CANCELLED,
+          paymentStatus: PaymentStatus.PAID,
+          refusalReason: OrderRefusalReason.NOT_PICKED_UP,
+          refusalNote: 'Не відповідає на дзвінки',
+        }),
+      );
+    };
+
+    afterEach(() => {
+      permissionRepositoryMock.setGrants('MANAGER', []);
+    });
+
+    it('returns 401 without a token', async () => {
+      await request(app.getHttpServer()).post(url).send(body).expect(401);
+    });
+
+    it('returns 403 for a staff member without orders:write, and writes nothing', async () => {
+      permissionRepositoryMock.setGrants('MANAGER', ['orders:read']);
+      const token = generateAccessToken(manager.id, manager.role);
+      seedShipped();
+
+      await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body)
+        .expect(403);
+
+      expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('returns 200 with the refused order for a staff member with orders:write', async () => {
+      permissionRepositoryMock.setGrants('MANAGER', ['orders:read', 'orders:write']);
+      const token = generateAccessToken(manager.id, manager.role);
+      seedShipped();
+
+      const response = await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body)
+        .expect(200);
+
+      expect(response.body.data.status).toBe(OrderStatus.CANCELLED);
+      expect(response.body.data.refusalReason).toBe(OrderRefusalReason.NOT_PICKED_UP);
+      expect(response.body.data.refusalNote).toBe('Не відповідає на дзвінки');
+      expect(response.body.data.parcelReturning).toBe(true);
+      // The existing status write, as the acting operator, with the trimmed note.
+      expect(orderRepositoryMock.updateStatus).toHaveBeenCalledWith(
+        'order-e2e-1',
+        OrderStatus.SHIPPED,
+        OrderStatus.CANCELLED,
+        PaymentStatus.PAID,
+        manager.id,
+        {
+          evictProductStockCaches: false,
+          expectedUpdatedAt: new Date(ORDER_VERSION),
+          note: OrderHistoryNote.PARCEL_REFUSED,
+          refusal: {
+            reason: OrderRefusalReason.NOT_PICKED_UP,
+            note: 'Не відповідає на дзвінки',
+          },
+        },
+      );
+      expect(orderRepositoryMock.cancelAndRestock).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 without a reason', async () => {
+      const token = generateAccessToken(admin.id, admin.role);
+      seedShipped();
+
+      await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ expectedUpdatedAt: ORDER_VERSION })
+        .expect(400);
+
+      expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 for a reason outside the enum', async () => {
+      const token = generateAccessToken(admin.id, admin.role);
+      seedShipped();
+
+      await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ ...body, reason: 'LOST_BY_CARRIER' })
+        .expect(400);
+
+      expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 without expectedUpdatedAt', async () => {
+      const token = generateAccessToken(admin.id, admin.role);
+      seedShipped();
+
+      await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ reason: OrderRefusalReason.REFUSED_AT_PICKUP })
+        .expect(400);
+
+      expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 ORDER_NOT_SHIPPED for an order that is not SHIPPED', async () => {
+      const token = generateAccessToken(admin.id, admin.role);
+      orderRepositoryMock.findById.mockResolvedValue(makeOrder({ status: OrderStatus.DELIVERED }));
+
+      const response = await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body)
+        .expect(409);
+
+      expect(response.body.error).toBe('ORDER_NOT_SHIPPED');
+      expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 ORDER_STALE when the order changed since it was loaded', async () => {
+      const token = generateAccessToken(admin.id, admin.role);
+      orderRepositoryMock.findById.mockResolvedValue(
+        makeOrder({ status: OrderStatus.SHIPPED, updatedAt: new Date('2026-01-02T00:00:00.000Z') }),
+      );
+
+      const response = await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body)
+        .expect(409);
+
+      expect(response.body.error).toBe('ORDER_STALE');
+      expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('never shows the refusal to the customer who owns the order', async () => {
+      const token = generateAccessToken(userA.id, userA.role);
+      orderRepositoryMock.findById.mockResolvedValue(
+        makeOrder({
+          status: OrderStatus.CANCELLED,
+          refusalReason: OrderRefusalReason.REFUSED_AT_PICKUP,
+          refusalNote: 'Buyer was rude on the phone',
+        }),
+      );
+
+      const response = await request(app.getHttpServer())
+        .get('/api/orders/order-e2e-1')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(response.body.data.refusalNote).toBeUndefined();
+      expect(response.body.data.refusalReason).toBeUndefined();
+      expect(response.body.data.parcelReturning).toBeUndefined();
+      expect(JSON.stringify(response.body)).not.toContain('Buyer was rude');
+    });
+
+    it('never shows the refusal note on a guest’s order link', async () => {
+      orderRepositoryMock.findByAccessTokenHash.mockResolvedValue(
+        makeOrder({
+          userId: null,
+          createdAt: new Date(),
+          status: OrderStatus.CANCELLED,
+          refusalReason: OrderRefusalReason.NOT_PICKED_UP,
+          refusalNote: 'Buyer was rude on the phone',
+        }),
+      );
+
+      const response = await request(app.getHttpServer())
+        .get(`/api/orders/guest/${'a'.repeat(64)}`)
+        .expect(200);
+
+      expect(response.body.data.refusalNote).toBeUndefined();
+      expect(JSON.stringify(response.body)).not.toContain('Buyer was rude');
     });
   });
 

@@ -9,6 +9,7 @@ import {
 import { DeliveryMethod } from '@prisma/client';
 import type { OrderStatus } from '@prisma/client';
 import type { PayoutRefusal, ReceiptRefusal } from './order-money';
+import type { ParcelRefusalDenial } from './parcel-refusal';
 import type { ParcelReturnRefusal } from './parcel-return';
 import type { PayOnDeliveryRefusal } from './pay-on-delivery';
 
@@ -118,6 +119,11 @@ export const OrderErrorCode = {
    * the same units, so the parcel return is refused — the return is the way.
    */
   HAS_RETURN: 'ORDER_HAS_RETURN',
+  /**
+   * «Відмова / не забрав» (TASK-2050) on an order that is not SHIPPED: no parcel is
+   * waiting for the buyer, so there is nothing to refuse.
+   */
+  NOT_SHIPPED: 'ORDER_NOT_SHIPPED',
   /**
    * A delivery edit that would change the total of an order the shop already
    * took money for, by an operator without `payments:correct` (TASK-2375): it
@@ -331,6 +337,23 @@ export function parcelReturnHttpError(
     return new NotFoundException('Order not found');
   }
   return new ConflictException(PARCEL_RETURN_CONFLICTS[error.reason]);
+}
+
+// ─── «Відмова / не забрав» (TASK-2050) ──────────────────────────────────────
+
+const PARCEL_REFUSAL_CONFLICTS: Record<
+  ParcelRefusalDenial,
+  { error: OrderErrorCode; message: string }
+> = {
+  NOT_SHIPPED: {
+    error: OrderErrorCode.NOT_SHIPPED,
+    message: 'Only a shipped order can be marked as refused or not picked up',
+  },
+};
+
+/** 409 that names why «Відмова / не забрав» was refused (`parcelRefusalDenial`). */
+export function parcelRefusalDeniedError(denial: ParcelRefusalDenial): ConflictException {
+  return new ConflictException(PARCEL_REFUSAL_CONFLICTS[denial]);
 }
 
 // ─── «Оплачу при отриманні» (TASK-2083) ─────────────────────────────────────

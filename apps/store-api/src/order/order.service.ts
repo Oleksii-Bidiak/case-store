@@ -11,6 +11,7 @@ import { createHash, randomBytes } from 'crypto';
 import {
   DeliveryMethod,
   OrderHistoryNote,
+  OrderRefusalReason,
   OrderStatus,
   PaymentStatus,
   PaymentAttemptStatus,
@@ -68,12 +69,14 @@ import {
   copyOriginalNotCancellableError,
   cartEmptyError,
   ParcelReturnRefusedError,
+  parcelRefusalDeniedError,
   parcelReturnHttpError,
   PayOnDeliveryRefusedError,
   payOnDeliveryHttpError,
   OrderLinesRefusedException,
   type RefusedOrderLine,
 } from './order.errors';
+import { parcelRefusalDenial } from './parcel-refusal';
 import { parcelReturnRefusal } from './parcel-return';
 import {
   AddonApplicabilityResolver,
@@ -274,6 +277,15 @@ function countUnits(order: { items: ReadonlyArray<{ quantity: number }> }): numb
  */
 function shouldAutoRestock(currentStatus: OrderStatus, targetStatus: OrderStatus): boolean {
   return targetStatus === OrderStatus.CANCELLED && PRE_SHIPMENT_STATUSES.has(currentStatus);
+}
+
+/**
+ * Whether a plain status move changes which side of shipment the order is on
+ * (TASK-254) — the one case where its lines' derived reserved/physical figures
+ * change and the product caches must be evicted.
+ */
+function crossesPreShipmentBoundary(from: OrderStatus, to: OrderStatus): boolean {
+  return PRE_SHIPMENT_STATUSES.has(from) !== PRE_SHIPMENT_STATUSES.has(to);
 }
 
 /**
@@ -1415,6 +1427,68 @@ export class OrderService {
   }
 
   /**
+   * Admin — «Відмова / не забрав» (TASK-2050): the buyer refused a shipped parcel or
+   * never came for it. The order is cancelled through the SAME status write the
+   * generic SHIPPED → CANCELLED move uses, with the reason stored beside it and the
+   * history row marked PARCEL_REFUSED.
+   *
+   * Nothing is restocked: the parcel is still with the carrier, and its units come
+   * back with {@link returnParcelToStock} once it is in the shop. No money is moved
+   * either — nothing is due on a CANCELLED order, so the status write's own
+   * recompute turns whatever was paid into a balance the shop owes the buyer.
+   *
+   * @throws NotFoundException when the order does not exist.
+   * @throws ConflictException `ORDER_STALE` when `expectedUpdatedAt` no longer
+   *   matches the stored row, and `ORDER_NOT_SHIPPED` when the order is not SHIPPED.
+   */
+  async refuseParcel(
+    orderId: string,
+    changedBy: string,
+    input: { reason: OrderRefusalReason; note?: string | null; expectedUpdatedAt: Date },
+  ): Promise<OrderEntity> {
+    const existing = await this.orderRepository.findById(orderId);
+
+    if (!existing) {
+      throw new NotFoundException('Order not found');
+    }
+
+    // Staleness first, as in updateStatus: «not shipped» computed against a status
+    // the operator never saw would explain nothing.
+    this.assertFresh(existing, input.expectedUpdatedAt);
+
+    const denial = parcelRefusalDenial({ status: existing.status });
+    if (denial) {
+      this.logger.warn(
+        { event: 'order.parcel_refusal_rejected', orderId, status: existing.status, changedBy },
+        'Rejected a parcel refusal on an order that is not shipped',
+      );
+      throw parcelRefusalDeniedError(denial);
+    }
+
+    const order = await this.orderRepository.updateStatus(
+      orderId,
+      existing.status,
+      OrderStatus.CANCELLED,
+      existing.paymentStatus,
+      changedBy,
+      {
+        evictProductStockCaches: crossesPreShipmentBoundary(existing.status, OrderStatus.CANCELLED),
+        expectedUpdatedAt: input.expectedUpdatedAt,
+        note: OrderHistoryNote.PARCEL_REFUSED,
+        refusal: { reason: input.reason, note: input.note ?? null },
+      },
+    );
+
+    this.logger.info(
+      { event: 'order.parcel_refused', orderId, reason: input.reason, changedBy },
+      'Shipped parcel refused or not picked up; order cancelled without restock',
+    );
+
+    // The admin card: the refusal fields are operator-only.
+    return OrderEntity.fromPrisma(order, { includeInternal: true });
+  }
+
+  /**
    * «Оплачу при отриманні» (TASK-2083) from the customer's account: switch their
    * unpaid card order to cash on delivery before its reservation deadline.
    *
@@ -1678,8 +1752,6 @@ export class OrderService {
     // evicted, exactly as the restock/revive paths already do. A transition that
     // stays on the same side (PENDING→CONFIRMED, SHIPPED→DELIVERED) leaves
     // reserved membership unchanged and needs no eviction.
-    const crossesPreShipmentBoundary =
-      PRE_SHIPMENT_STATUSES.has(existing.status) !== PRE_SHIPMENT_STATUSES.has(status);
     const shippedUnpaid = status === OrderStatus.SHIPPED && isUnconfirmedOnlinePayment(existing);
     const order = await this.orderRepository.updateStatus(
       orderId,
@@ -1688,7 +1760,7 @@ export class OrderService {
       existing.paymentStatus,
       changedBy,
       {
-        evictProductStockCaches: crossesPreShipmentBoundary,
+        evictProductStockCaches: crossesPreShipmentBoundary(existing.status, status),
         expectedUpdatedAt: options.expectedUpdatedAt,
         ...(shippedUnpaid ? { note: OrderHistoryNote.SHIPPED_UNPAID } : {}),
       },

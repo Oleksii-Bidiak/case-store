@@ -7,6 +7,7 @@ import {
   PaymentAttemptStatus,
   OrderHistoryChangeType,
   OrderHistoryNote,
+  OrderRefusalReason,
   Prisma,
 } from '@prisma/client';
 import { PENDING_STALE_HOURS } from '../dashboard/dashboard.types';
@@ -1144,11 +1145,37 @@ describe('OrderRepository', () => {
           status: OrderStatus.PENDING,
           paymentStatus: PaymentStatus.PAID,
           restockedAt: null,
+          // TASK-2050: an order that leaves CANCELLED is no longer a refused parcel.
+          refusalReason: null,
+          refusalNote: null,
         },
       });
       // R2 A4: the balance moves with the status, in the same transaction.
       expect(moneyMock.lockOrder).toHaveBeenCalledWith(tx, 'order-1');
       expect(moneyMock.recompute).toHaveBeenCalledWith(tx, 'order-1', null);
+    });
+
+    // TASK-2050: a LIVE order whose hold was released (TASK-627) never had a refusal.
+    it('leaves the refusal columns alone when the revived order was not CANCELLED', async () => {
+      const tx = makeTx();
+      tx.order.findUniqueOrThrow.mockResolvedValue({
+        id: 'order-1',
+        status: OrderStatus.PENDING,
+        items: [],
+      });
+      tx.order.updateMany.mockResolvedValue({ count: 1 });
+      prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
+
+      await repository.reviveAndReserve('order-1', OrderStatus.CONFIRMED, PaymentStatus.PAID, null);
+
+      expect(tx.order.update).toHaveBeenCalledWith({
+        where: { id: 'order-1' },
+        data: {
+          status: OrderStatus.CONFIRMED,
+          paymentStatus: PaymentStatus.PAID,
+          restockedAt: null,
+        },
+      });
     });
 
     // ── TASK-251: history row uses the pre-revive status (CANCELLED) as fromStatus ──
@@ -1428,6 +1455,90 @@ describe('OrderRepository', () => {
       );
 
       expect(tx.orderStatusHistory.create.mock.calls[0][0].data).not.toHaveProperty('note');
+    });
+
+    // ── TASK-2050: «Відмова / не забрав» rides the same status write ────────────
+
+    it('writes the refusal into the same guarded status write', async () => {
+      const tx = seedTx();
+      const expectedUpdatedAt = new Date('2026-07-28T10:15:30.000Z');
+
+      await repository.updateStatus(
+        'order-1',
+        OrderStatus.SHIPPED,
+        OrderStatus.CANCELLED,
+        PaymentStatus.PAID,
+        'admin-uuid-1',
+        {
+          expectedUpdatedAt,
+          note: OrderHistoryNote.PARCEL_REFUSED,
+          refusal: { reason: OrderRefusalReason.NOT_PICKED_UP, note: 'Storage period ran out' },
+        },
+      );
+
+      expect(tx.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'order-1', updatedAt: expectedUpdatedAt },
+        data: {
+          status: OrderStatus.CANCELLED,
+          paymentStatus: PaymentStatus.PAID,
+          refusalReason: OrderRefusalReason.NOT_PICKED_UP,
+          refusalNote: 'Storage period ran out',
+        },
+      });
+      expect(tx.orderStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          fromStatus: OrderStatus.SHIPPED,
+          toStatus: OrderStatus.CANCELLED,
+          note: OrderHistoryNote.PARCEL_REFUSED,
+        }),
+      });
+    });
+
+    it('writes the refusal on the unguarded write too', async () => {
+      const tx = seedTx();
+
+      await repository.updateStatus(
+        'order-1',
+        OrderStatus.SHIPPED,
+        OrderStatus.CANCELLED,
+        PaymentStatus.PENDING,
+        'admin-uuid-1',
+        { refusal: { reason: OrderRefusalReason.REFUSED_AT_PICKUP, note: null } },
+      );
+
+      expect(tx.order.update).toHaveBeenCalledWith({
+        where: { id: 'order-1' },
+        data: {
+          status: OrderStatus.CANCELLED,
+          paymentStatus: PaymentStatus.PENDING,
+          refusalReason: OrderRefusalReason.REFUSED_AT_PICKUP,
+          refusalNote: null,
+        },
+      });
+    });
+
+    it('clears the refusal when the order leaves CANCELLED', async () => {
+      const tx = seedTx();
+      const expectedUpdatedAt = new Date('2026-07-28T10:15:30.000Z');
+
+      await repository.updateStatus(
+        'order-1',
+        OrderStatus.CANCELLED,
+        OrderStatus.PROCESSING,
+        PaymentStatus.PAID,
+        'admin-uuid-1',
+        { expectedUpdatedAt },
+      );
+
+      expect(tx.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'order-1', updatedAt: expectedUpdatedAt },
+        data: {
+          status: OrderStatus.PROCESSING,
+          paymentStatus: PaymentStatus.PAID,
+          refusalReason: null,
+          refusalNote: null,
+        },
+      });
     });
 
     // ── TASK-332: optimistic locking on updatedAt (edge case E-11) ──────────────

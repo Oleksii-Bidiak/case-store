@@ -1,5 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { DeliveryMethod, OrderStatus, PaymentStatus, PaymentMethod } from '@prisma/client';
+import {
+  DeliveryMethod,
+  OrderRefusalReason,
+  OrderStatus,
+  PaymentStatus,
+  PaymentMethod,
+} from '@prisma/client';
 import { OrderItemEntity } from './order-item.entity';
 import { OrderShippingAddressEntity } from './order-shipping-address.entity';
 import { centsToString, toTwoDecimals } from '../../addon-service';
@@ -492,6 +498,38 @@ export class OrderEntity {
   })
   canReturnParcel?: boolean;
 
+  @ApiProperty({
+    description:
+      'TASK-2050 «Відмова / не забрав»: why the shipped parcel never reached the buyer, or ' +
+      'null when the order is not a refused parcel. Cleared when the order leaves CANCELLED. ' +
+      'Admin responses only — absent elsewhere.',
+    enum: OrderRefusalReason,
+    enumName: 'OrderRefusalReason',
+    required: false,
+    nullable: true,
+  })
+  refusalReason?: OrderRefusalReason | null;
+
+  @ApiProperty({
+    description:
+      "TASK-2050: the operator's remark on the refusal, or null. Operator-only, like " +
+      '`internalNotes` — present ONLY on admin responses.',
+    type: String,
+    required: false,
+    nullable: true,
+  })
+  refusalNote?: string | null;
+
+  @ApiProperty({
+    description:
+      'TASK-2050: the refused parcel is on its way back — the order is CANCELLED with a ' +
+      '`refusalReason` and its units are not returned to stock yet (`restockedAt` is null). ' +
+      'Admin responses only — absent elsewhere.',
+    type: Boolean,
+    required: false,
+  })
+  parcelReturning?: boolean;
+
   /**
    * Create an OrderEntity from a repository order. Converts all Decimal money
    * fields to strings and maps each line into an {@link OrderItemEntity}.
@@ -500,7 +538,9 @@ export class OrderEntity {
    * feed customer responses select the whole order row — `internalNotes` is
    * sitting right there in the object. Making the caller ask for it means the
    * failure mode of a forgotten flag is "the admin misses a field", not "the
-   * buyer reads the fraud note about themselves" (TASK-336).
+   * buyer reads the fraud note about themselves" (TASK-336). The parcel refusal
+   * (TASK-2050) rides the same switch: `refusalNote` is an operator's remark too,
+   * and the storefront has no use for the reason or the «parcel returning» mark.
    */
   static fromPrisma(
     order: OrderWithItems,
@@ -620,6 +660,13 @@ export class OrderEntity {
     // TASK-336: opt-in, never automatic — see the docblock above.
     if (options.includeInternal) {
       entity.internalNotes = order.internalNotes ?? null;
+      // TASK-2050: same opt-in — the remark is the operator's.
+      entity.refusalReason = order.refusalReason ?? null;
+      entity.refusalNote = order.refusalNote ?? null;
+      entity.parcelReturning =
+        order.status === OrderStatus.CANCELLED &&
+        entity.refusalReason !== null &&
+        order.restockedAt == null;
     }
     entity.createdAt = order.createdAt;
     entity.updatedAt = order.updatedAt;

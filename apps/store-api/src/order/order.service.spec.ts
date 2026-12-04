@@ -12,6 +12,7 @@ import {
   DeliveryMethod,
   OrderHistoryChangeType,
   OrderHistoryNote,
+  OrderRefusalReason,
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
@@ -6133,6 +6134,214 @@ describe('OrderService', () => {
       orderRepositoryMock.returnParcelToStock.mockRejectedValue(boom);
 
       await expect(service.returnParcelToStock('order-uuid-1', 'admin-1')).rejects.toBe(boom);
+    });
+  });
+
+  // ─── refuseParcel (admin, TASK-2050) ────────────────────────────────────────
+
+  describe('refuseParcel', () => {
+    const loadedAt = new Date('2026-07-28T10:15:30.000Z');
+    const input = {
+      reason: OrderRefusalReason.NOT_PICKED_UP,
+      note: 'Storage period ran out',
+      expectedUpdatedAt: loadedAt,
+    };
+
+    const seed = (current: Partial<OrderWithItems>) => {
+      orderRepositoryMock.findById.mockResolvedValue(
+        makeOrder({ updatedAt: loadedAt, ...current }),
+      );
+      orderRepositoryMock.updateStatus.mockImplementation(
+        (
+          _id: string,
+          _from: OrderStatus,
+          status: OrderStatus,
+          paymentStatus: PaymentStatus,
+          _by: string | null,
+          options: { refusal?: { reason: OrderRefusalReason; note: string | null } },
+        ) =>
+          Promise.resolve(
+            makeOrder({
+              status,
+              paymentStatus,
+              refusalReason: options.refusal?.reason ?? null,
+              refusalNote: options.refusal?.note ?? null,
+            }),
+          ),
+      );
+    };
+
+    it('cancels the shipped order through the plain status write, with the note and the refusal', async () => {
+      seed({ status: OrderStatus.SHIPPED, paymentStatus: PaymentStatus.PAID });
+
+      await service.refuseParcel('order-uuid-1', ADMIN_ID, input);
+
+      expect(orderRepositoryMock.updateStatus).toHaveBeenCalledTimes(1);
+      expect(orderRepositoryMock.updateStatus).toHaveBeenCalledWith(
+        'order-uuid-1',
+        OrderStatus.SHIPPED,
+        OrderStatus.CANCELLED,
+        // The payment label is forwarded untouched — the ledger re-derives it.
+        PaymentStatus.PAID,
+        ADMIN_ID,
+        {
+          // SHIPPED → CANCELLED stays past the pre-shipment boundary: no reserve moved.
+          evictProductStockCaches: false,
+          expectedUpdatedAt: loadedAt,
+          note: OrderHistoryNote.PARCEL_REFUSED,
+          refusal: { reason: OrderRefusalReason.NOT_PICKED_UP, note: 'Storage period ran out' },
+        },
+      );
+    });
+
+    it('never restocks — the parcel is still with the carrier', async () => {
+      seed({ status: OrderStatus.SHIPPED });
+
+      await service.refuseParcel('order-uuid-1', ADMIN_ID, input);
+
+      expect(orderRepositoryMock.cancelAndRestock).not.toHaveBeenCalled();
+      expect(orderRepositoryMock.returnParcelToStock).not.toHaveBeenCalled();
+      expect(orderRepositoryMock.reviveAndReserve).not.toHaveBeenCalled();
+    });
+
+    it('stores a null note when the operator gave none', async () => {
+      seed({ status: OrderStatus.SHIPPED });
+
+      await service.refuseParcel('order-uuid-1', ADMIN_ID, {
+        reason: OrderRefusalReason.REFUSED_AT_PICKUP,
+        expectedUpdatedAt: loadedAt,
+      });
+
+      expect(orderRepositoryMock.updateStatus).toHaveBeenCalledWith(
+        'order-uuid-1',
+        OrderStatus.SHIPPED,
+        OrderStatus.CANCELLED,
+        PaymentStatus.PENDING,
+        ADMIN_ID,
+        expect.objectContaining({
+          refusal: { reason: OrderRefusalReason.REFUSED_AT_PICKUP, note: null },
+        }),
+      );
+    });
+
+    it('answers with the admin view of the order: the refusal and «parcel on its way back»', async () => {
+      seed({ status: OrderStatus.SHIPPED });
+
+      const result = await service.refuseParcel('order-uuid-1', ADMIN_ID, input);
+
+      expect(result).toBeInstanceOf(OrderEntity);
+      expect(result.status).toBe(OrderStatus.CANCELLED);
+      expect(result.refusalReason).toBe(OrderRefusalReason.NOT_PICKED_UP);
+      expect(result.refusalNote).toBe('Storage period ran out');
+      expect(result.parcelReturning).toBe(true);
+    });
+
+    it('answers 404 for a missing order', async () => {
+      orderRepositoryMock.findById.mockResolvedValue(null);
+
+      await expect(service.refuseParcel('missing', ADMIN_ID, input)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      OrderStatus.PENDING,
+      OrderStatus.CONFIRMED,
+      OrderStatus.PROCESSING,
+      OrderStatus.DELIVERED,
+      OrderStatus.CANCELLED,
+      OrderStatus.REFUNDED,
+    ])(
+      'answers 409 ORDER_NOT_SHIPPED for an order that is %s, and writes nothing',
+      async (status) => {
+        seed({ status });
+
+        const error = await service
+          .refuseParcel('order-uuid-1', ADMIN_ID, input)
+          .catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({
+          error: 'ORDER_NOT_SHIPPED',
+        });
+        expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+        expect(orderRepositoryMock.cancelAndRestock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects with ORDER_STALE when the order moved on underneath the operator', async () => {
+      seed({ status: OrderStatus.SHIPPED, updatedAt: new Date('2026-07-28T10:20:00.000Z') });
+
+      await expect(service.refuseParcel('order-uuid-1', ADMIN_ID, input)).rejects.toMatchObject({
+        response: { error: 'ORDER_STALE' },
+      });
+
+      expect(orderRepositoryMock.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('checks staleness BEFORE the status, so a stale screen is told to reload', async () => {
+      // Another operator already marked it delivered: the screen is stale AND the
+      // status no longer fits — the answer is «reload», not «not shipped».
+      seed({ status: OrderStatus.DELIVERED, updatedAt: new Date('2026-07-28T10:20:00.000Z') });
+
+      await expect(service.refuseParcel('order-uuid-1', ADMIN_ID, input)).rejects.toMatchObject({
+        response: { error: 'ORDER_STALE' },
+      });
+    });
+  });
+
+  describe('the parcel refusal is admin-only (TASK-2050)', () => {
+    const refused = () =>
+      makeOrder({
+        userId: USER_ID,
+        status: OrderStatus.CANCELLED,
+        refusalReason: OrderRefusalReason.REFUSED_AT_PICKUP,
+        refusalNote: 'Buyer was rude on the phone',
+      });
+
+    it('keeps the refusal out of the customer’s own order', async () => {
+      orderRepositoryMock.findById.mockResolvedValue(refused());
+
+      const result = await service.getOrder(USER_ID, 'order-uuid-1');
+
+      expect(result.refusalNote).toBeUndefined();
+      expect(result.refusalReason).toBeUndefined();
+      expect(result.parcelReturning).toBeUndefined();
+    });
+
+    it('shows it on the admin card, with «parcel on its way back»', async () => {
+      orderRepositoryMock.findByIdForAdmin.mockResolvedValue(refused());
+
+      const result = await service.adminGetOrder('order-uuid-1');
+
+      expect(result.refusalReason).toBe(OrderRefusalReason.REFUSED_AT_PICKUP);
+      expect(result.refusalNote).toBe('Buyer was rude on the phone');
+      expect(result.parcelReturning).toBe(true);
+    });
+
+    it('drops «parcel on its way back» once the parcel is returned to stock', async () => {
+      orderRepositoryMock.findByIdForAdmin.mockResolvedValue({
+        ...refused(),
+        restockedAt: new Date(),
+      });
+
+      const result = await service.adminGetOrder('order-uuid-1');
+
+      expect(result.refusalReason).toBe(OrderRefusalReason.REFUSED_AT_PICKUP);
+      expect(result.parcelReturning).toBe(false);
+    });
+
+    it('reports no refusal on an ordinary admin order', async () => {
+      orderRepositoryMock.findByIdForAdmin.mockResolvedValue(
+        makeOrder({ status: OrderStatus.CANCELLED }),
+      );
+
+      const result = await service.adminGetOrder('order-uuid-1');
+
+      expect(result.refusalReason).toBeNull();
+      expect(result.refusalNote).toBeNull();
+      expect(result.parcelReturning).toBe(false);
     });
   });
 
