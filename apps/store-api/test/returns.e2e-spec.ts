@@ -549,7 +549,8 @@ describe('Admin returns queue (e2e)', () => {
       expect(prismaServiceMock.return.updateMany).toHaveBeenCalledWith({
         where: {
           id: returnId,
-          decision: ReturnDecision.REFUND,
+          // TASK-2049: a REPLACEMENT return carries a credit too.
+          decision: { in: [ReturnDecision.REFUND, ReturnDecision.REPLACEMENT] },
           creditKop: { not: null },
           updatedAt: now,
         },
@@ -882,7 +883,13 @@ describe('Admin returns queue (e2e)', () => {
         decidedById: testAdmin.id,
       });
       expect(prismaServiceMock.return.updateMany).toHaveBeenCalledWith({
-        where: { id: returnId, status: ReturnStatus.REQUESTED, decision: null },
+        where: {
+          id: returnId,
+          status: ReturnStatus.REQUESTED,
+          decision: null,
+          // TASK-2049: no decision lands on a return that has its replacement.
+          replacementOrderId: null,
+        },
         data: expect.objectContaining({
           status: ReturnStatus.REJECTED,
           decision: ReturnDecision.REJECT,
@@ -1330,6 +1337,230 @@ describe('Admin returns queue (e2e)', () => {
           },
         ],
       });
+    });
+
+    // TASK-2049: the replacement order is the shop's bookkeeping — the operator
+    // gets the link, the customer's projection does not carry it.
+    describe('the replacement order link (TASK-2049)', () => {
+      const replacementOrderId = 'ab12cd34-e29b-41d4-a716-4466554400aa';
+      const replacedRow = () =>
+        makeReturnRow({
+          ...fullRow(),
+          decision: ReturnDecision.REPLACEMENT,
+          replacementOrderId,
+        });
+
+      it('admin: the id and the human order number', async () => {
+        prismaServiceMock.return.findUnique.mockResolvedValue(replacedRow());
+
+        const res = await request(app.getHttpServer())
+          .get(`${url}/550e8400-e29b-41d4-a716-446655440000`)
+          .set('Authorization', `Bearer ${generateAccessToken(testAdmin.id, 'ADMIN')}`)
+          .expect(200);
+
+        expect(res.body.data).toMatchObject({
+          replacementOrderId,
+          replacementOrderNumber: 'AB12CD34',
+        });
+      });
+
+      it('admin: both null while there is no replacement', async () => {
+        prismaServiceMock.return.findUnique.mockResolvedValue(fullRow());
+
+        const res = await request(app.getHttpServer())
+          .get(`${url}/550e8400-e29b-41d4-a716-446655440000`)
+          .set('Authorization', `Bearer ${generateAccessToken(testAdmin.id, 'ADMIN')}`)
+          .expect(200);
+
+        expect(res.body.data).toMatchObject({
+          replacementOrderId: null,
+          replacementOrderNumber: null,
+        });
+      });
+
+      it('customer: neither field', async () => {
+        prismaServiceMock.return.findMany.mockResolvedValue([replacedRow()]);
+
+        const res = await request(app.getHttpServer())
+          .get('/api/returns')
+          .set('Authorization', `Bearer ${generateAccessToken(testCustomer.id, 'CUSTOMER')}`)
+          .expect(200);
+
+        expect(res.body.data[0]).not.toHaveProperty('replacementOrderId');
+        expect(res.body.data[0]).not.toHaveProperty('replacementOrderNumber');
+        expect(JSON.stringify(res.body)).not.toContain(replacementOrderId);
+      });
+    });
+  });
+
+  // ─── «Заміна із заліком»: the prefill of the replacement order (TASK-2049) ──
+
+  describe('GET /api/admin/returns/:returnId/replacement-draft (TASK-2049)', () => {
+    const returnId = '550e8400-e29b-41d4-a716-446655440000';
+    const orderId = '550e8400-e29b-41d4-a716-4466554400ff';
+    const productId = '550e8400-e29b-41d4-a716-446655440111';
+    const draftUrl = `${url}/${returnId}/replacement-draft`;
+    const adminToken = () => `Bearer ${generateAccessToken(testAdmin.id, 'ADMIN')}`;
+
+    const product = (stock = 4) => ({
+      id: productId,
+      name: 'Чохол iPhone 15',
+      sku: 'CASE-15',
+      price: new Prisma.Decimal('549.00'),
+      stock,
+      isActive: true,
+      deletedAt: null,
+      category: { isActive: true, ancestorsActive: true },
+    });
+
+    /** The return as `findReplacementSource` reads it: its lines, priced today. */
+    const returnRead = (over: Record<string, unknown> = {}) => ({
+      id: returnId,
+      orderId,
+      status: ReturnStatus.RECEIVED,
+      decision: ReturnDecision.REPLACEMENT,
+      replacementOrderId: null,
+      creditKop: 49_900,
+      items: [{ quantity: 1, orderItem: { productId, product: product() } }],
+      ...over,
+    });
+
+    /** The original: a delivered guest order, paid in full, two lines. */
+    const orderRead = (over: Record<string, unknown> = {}) => ({
+      id: orderId,
+      status: 'DELIVERED',
+      restockedAt: null,
+      userId: null,
+      user: null,
+      guestEmail: 'olena@example.com',
+      guestPhone: '+380501234567',
+      guestName: 'Олена Коваль',
+      paymentMethod: 'ON_DELIVERY',
+      deliveryMethod: 'NOVA_POSHTA',
+      pickupPointId: null,
+      shippingAddress: {
+        firstName: 'Олена',
+        lastName: 'Коваль',
+        phone: '+380501234567',
+        city: 'Київ',
+        address1: 'Відділення №12',
+        npCityRef: 'city-ref-1',
+        npWarehouseRef: 'wh-ref-1',
+      },
+      shippingCost: new Prisma.Decimal('0'),
+      notes: null,
+      paidKop: 149_900,
+      refundedKop: 0,
+      items: [],
+      ...over,
+    });
+
+    beforeEach(() => {
+      prismaServiceMock.return.findUnique.mockResolvedValue(returnRead());
+      prismaServiceMock.order.findFirst.mockResolvedValue(orderRead());
+    });
+
+    it('401 without a token', async () => {
+      await request(app.getHttpServer()).get(draftUrl).expect(401);
+    });
+
+    it('answers the copy-draft shape: the original’s customer and delivery, the RETURNED line at today’s price, the offset', async () => {
+      const res = await request(app.getHttpServer())
+        .get(draftUrl)
+        .set('Authorization', adminToken())
+        .expect(200);
+
+      expect(res.body.data).toMatchObject({
+        sourceOrderId: orderId,
+        sourceStatus: 'DELIVERED',
+        replacementOfReturnId: returnId,
+        offsetKop: 49_900,
+        canCancelOriginal: false,
+        heldKop: 0,
+        userId: null,
+        contact: { name: 'Олена Коваль', phone: '+380501234567', email: 'olena@example.com' },
+        paymentMethod: 'ON_DELIVERY',
+        deliveryMethod: 'NOVA_POSHTA',
+        shippingAddress: { city: 'Київ', npCityRef: 'city-ref-1', npWarehouseRef: 'wh-ref-1' },
+        items: [
+          {
+            productId,
+            productName: 'Чохол iPhone 15',
+            price: '549',
+            quantity: 1,
+            stock: 4,
+          },
+        ],
+        dropped: [],
+      });
+    });
+
+    it('the offset is net of what was already paid out on the return', async () => {
+      moneyRepositoryMock.returnPaidOutKop.mockResolvedValue(9_900);
+
+      const res = await request(app.getHttpServer())
+        .get(draftUrl)
+        .set('Authorization', adminToken())
+        .expect(200);
+
+      expect(res.body.data.offsetKop).toBe(40_000);
+    });
+
+    it('404 RETURN_NOT_FOUND for an unknown return', async () => {
+      prismaServiceMock.return.findUnique.mockResolvedValue(null);
+
+      const res = await request(app.getHttpServer())
+        .get(draftUrl)
+        .set('Authorization', adminToken())
+        .expect(404);
+
+      expect(res.body.error).toBe('RETURN_NOT_FOUND');
+    });
+
+    it('409 RETURN_NOT_REPLACEABLE for a return decided as a refund', async () => {
+      prismaServiceMock.return.findUnique.mockResolvedValue(
+        returnRead({ decision: ReturnDecision.REFUND }),
+      );
+
+      const res = await request(app.getHttpServer())
+        .get(draftUrl)
+        .set('Authorization', adminToken())
+        .expect(409);
+
+      expect(res.body.error).toBe('RETURN_NOT_REPLACEABLE');
+    });
+
+    it('409 RETURN_REPLACEMENT_EXISTS once the replacement was created', async () => {
+      prismaServiceMock.return.findUnique.mockResolvedValue(
+        returnRead({ replacementOrderId: 'ab12cd34-e29b-41d4-a716-4466554400aa' }),
+      );
+
+      const res = await request(app.getHttpServer())
+        .get(draftUrl)
+        .set('Authorization', adminToken())
+        .expect(409);
+
+      expect(res.body.error).toBe('RETURN_REPLACEMENT_EXISTS');
+    });
+
+    // The draft exists only to create an order — the same key as the copy draft.
+    it('needs orders:write: a manager who may only read returns is refused', async () => {
+      const managerToken = `Bearer ${generateAccessToken(testManager.id, 'MANAGER')}`;
+      permissionRepositoryMock.setGrants(UserRole.MANAGER, ['returns:read', 'returns:write']);
+      try {
+        await request(app.getHttpServer())
+          .get(draftUrl)
+          .set('Authorization', managerToken)
+          .expect(403);
+
+        permissionRepositoryMock.setGrants(UserRole.MANAGER, ['returns:read', 'orders:write']);
+        await request(app.getHttpServer())
+          .get(draftUrl)
+          .set('Authorization', managerToken)
+          .expect(200);
+      } finally {
+        permissionRepositoryMock.setGrants(UserRole.MANAGER, []);
+      }
     });
   });
 

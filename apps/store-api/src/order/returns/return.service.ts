@@ -42,6 +42,7 @@ import {
   decisionUnchangedError,
   invalidReturnTransitionError,
   refundIsDerivedError,
+  replacementExistsError,
   returnQuantityExceededOnReopenError,
   useDecisionEndpointError,
   orderNotReturnableError,
@@ -505,8 +506,8 @@ export class ReturnService {
    *
    * @throws NotFoundException RETURN_NOT_FOUND
    * @throws BadRequestException RETURN_DECISION_REASON_REQUIRED
-   * @throws ConflictException RETURN_DECISION_LOCKED, RETURN_REFUND_RECORDED,
-   *   RETURN_DECISION_UNCHANGED, RETURN_TRANSITION_INVALID, RETURN_QUANTITY_EXCEEDED
+   * @throws ConflictException RETURN_DECISION_LOCKED, RETURN_REPLACEMENT_EXISTS
+   *   (TASK-2049), RETURN_REFUND_RECORDED, RETURN_DECISION_UNCHANGED, RETURN_TRANSITION_INVALID, RETURN_QUANTITY_EXCEEDED
    */
   async decideReturn(
     returnId: string,
@@ -521,6 +522,10 @@ export class ReturnService {
 
     if (existing.status === ReturnStatus.REFUNDED) {
       throw decisionLockedError();
+    }
+    // TASK-2049: the replacement order was paid with this return's credit.
+    if ((existing.replacementOrderId ?? null) !== null) {
+      throw replacementExistsError();
     }
 
     const reason = dto.reason ?? null;

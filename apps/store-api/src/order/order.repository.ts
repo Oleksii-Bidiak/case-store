@@ -30,6 +30,7 @@ import {
   returnNotReplaceableError,
 } from './returns/return.errors';
 import { isReturnReplaceable } from './returns/return-state-machine';
+import { computeReturnCredit } from './return-credit.query';
 import { normalizeUaPhone, phoneDigits } from '../common/validators';
 import {
   CacheService,
@@ -50,6 +51,7 @@ import type {
   PaymentApplyPlan,
   ManualOrderParams,
   OrderCopySource,
+  ReplacementSource,
   ProviderRefundRequest,
   ProviderRefundRequestInput,
   ShippingAddressData,
@@ -130,6 +132,22 @@ const ORDERS_INCLUDE = {
     },
   },
 } satisfies Prisma.OrderInclude;
+
+/**
+ * A line's product as the catalogue has it NOW — what `planCopyLines` decides
+ * from. Shared by the copy source (TASK-2048) and the replacement source
+ * (TASK-2049) so the two drafts judge a product by the same facts.
+ */
+const COPY_SOURCE_PRODUCT_SELECT = {
+  id: true,
+  name: true,
+  sku: true,
+  price: true,
+  stock: true,
+  isActive: true,
+  deletedAt: true,
+  category: { select: { isActive: true, ancestorsActive: true } },
+} satisfies Prisma.ProductSelect;
 
 /**
  * Admin-only include: the lean order include plus the owning user's account
@@ -997,7 +1015,7 @@ export class OrderRepository {
 
       let creditKop = ret.creditKop;
       if (creditKop === null) {
-        creditKop = await this.money.computeReturnCredit(tx, orderId, returnId);
+        creditKop = await computeReturnCredit(tx, orderId, returnId);
         await tx.return.update({ where: { id: returnId }, data: { creditKop } });
       }
 
@@ -2247,22 +2265,65 @@ export class OrderRepository {
           select: {
             productId: true,
             quantity: true,
-            product: {
-              select: {
-                id: true,
-                name: true,
-                sku: true,
-                price: true,
-                stock: true,
-                isActive: true,
-                deletedAt: true,
-                category: { select: { isActive: true, ancestorsActive: true } },
-              },
+            product: { select: COPY_SOURCE_PRODUCT_SELECT },
+          },
+        },
+      },
+    });
+  }
+
+  /**
+   * What «Заміна із заліком» starts from (TASK-2049): the return with its lines
+   * priced as the catalogue has them NOW, its credit and payouts, and the
+   * original order as {@link findCopySource} reads it. Null for an unknown
+   * return or one whose order was deleted.
+   *
+   * A read for the draft and for the service's fast refusals — nothing here is
+   * authoritative: {@link createManualReplacement} re-reads it all under the lock.
+   */
+  async findReplacementSource(returnId: string): Promise<ReplacementSource | null> {
+    const ret = await this.prisma.return.findUnique({
+      where: { id: returnId },
+      select: {
+        id: true,
+        orderId: true,
+        status: true,
+        decision: true,
+        replacementOrderId: true,
+        creditKop: true,
+        items: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: {
+            quantity: true,
+            orderItem: {
+              select: { productId: true, product: { select: COPY_SOURCE_PRODUCT_SELECT } },
             },
           },
         },
       },
     });
+    if (!ret) {
+      return null;
+    }
+    const order = await this.findCopySource(ret.orderId);
+    if (!order) {
+      return null;
+    }
+    return {
+      returnId: ret.id,
+      status: ret.status,
+      decision: ret.decision,
+      replacementOrderId: ret.replacementOrderId,
+      // A REPLACEMENT decided before the credit existed: what it WOULD carry.
+      creditKop: ret.creditKop ?? (await computeReturnCredit(this.prisma, ret.orderId, ret.id)),
+      paidOutKop: await this.money.returnPaidOutKop(this.prisma, ret.id),
+      lines: ret.items.map((item) => ({
+        productId: item.orderItem.productId,
+        quantity: item.quantity,
+        product: item.orderItem.product,
+      })),
+      order,
+    };
   }
 
   /**

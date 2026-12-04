@@ -7,12 +7,14 @@ import {
   refundRecordedError,
   repairNotInProgressError,
   repairStepAlreadyRecordedError,
+  replacementExistsError,
   returnAlreadyRestockedError,
   returnNotFoundError,
 } from './return.errors';
 import { CREDIT_DECISIONS } from './return-state-machine';
 import { guardedUpdate, StaleWriteException } from '../../common/concurrency';
 import { OrderMoneyRepository } from '../order-money.repository';
+import { computeReturnCredit } from '../return-credit.query';
 import { returnStock } from '../stock-counter';
 import {
   CacheService,
@@ -572,7 +574,13 @@ export class ReturnRepository {
             : {};
 
       const { count } = await tx.return.updateMany({
-        where: { id: current.id, status: current.status, decision: current.decision },
+        where: {
+          id: current.id,
+          status: current.status,
+          decision: current.decision,
+          // TASK-2049: a replacement order freezes the decision.
+          replacementOrderId: null,
+        },
         data: {
           status: change.status,
           decision: change.decision,
@@ -587,7 +595,15 @@ export class ReturnRepository {
         },
       });
       if (count === 0) {
-        throw invalidReturnTransitionError(current.status, change.status);
+        // Which guard refused: a replacement created since the service's read
+        // (TASK-2049), or a status / decision another operator moved.
+        const now = await tx.return.findUnique({
+          where: { id: current.id },
+          select: { replacementOrderId: true },
+        });
+        throw now?.replacementOrderId
+          ? replacementExistsError()
+          : invalidReturnTransitionError(current.status, change.status);
       }
 
       await tx.returnDecisionEvent.create({
@@ -681,9 +697,9 @@ export class ReturnRepository {
     orderId: string,
     returnId: string,
   ): Promise<number> {
-    // The query lives with the ledger so the replacement transaction
-    // (`OrderRepository.createManualReplacement`, TASK-2049) reads the same number.
-    return this.money.computeReturnCredit(tx, orderId, returnId);
+    // Shared with the replacement transaction
+    // (`OrderRepository.createManualReplacement`, TASK-2049): one query, one number.
+    return computeReturnCredit(tx, orderId, returnId);
   }
 
   /**

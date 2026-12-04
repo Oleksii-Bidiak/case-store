@@ -1562,6 +1562,30 @@ describe('ReturnService (TASK-340)', () => {
         });
       });
 
+      // TASK-2049: the replacement order was paid with this return's credit —
+      // the decision behind it can no longer move.
+      it.each([ReturnDecision.REFUND, ReturnDecision.REPAIR, ReturnDecision.REPLACEMENT])(
+        '409 RETURN_REPLACEMENT_EXISTS for %s once the replacement order exists, writing nothing',
+        async (decision) => {
+          returnRepositoryMock.findById.mockResolvedValue(
+            makeReturn({
+              status: ReturnStatus.RECEIVED,
+              decision: ReturnDecision.REPLACEMENT,
+              creditKop: 40_000,
+              replacementOrderId: 'replacement-order-uuid-1',
+            } as Partial<ReturnWithItems>),
+          );
+
+          const result = await refusal(
+            service.decideReturn(RETURN_ID, OPERATOR_ID, { decision, reason: 'Передумали' }),
+          );
+
+          expect(result.status).toBe(409);
+          expect(result.body.error).toBe('RETURN_REPLACEMENT_EXISTS');
+          expect(returnRepositoryMock.decide).not.toHaveBeenCalled();
+        },
+      );
+
       it('surfaces the repository refusal as 409 RETURN_REFUND_RECORDED', async () => {
         returnRepositoryMock.findById.mockResolvedValue(
           makeReturn({ status: ReturnStatus.RECEIVED, decision: ReturnDecision.REFUND }),

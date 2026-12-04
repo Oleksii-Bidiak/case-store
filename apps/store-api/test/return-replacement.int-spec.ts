@@ -409,6 +409,52 @@ describe('OrderRepository.createManualReplacement (integration, TASK-2049)', () 
     expect(await replacementOrders()).toHaveLength(1);
   });
 
+  it('freezes the decision once the replacement exists — 409, the credit and the link stay', async () => {
+    await payOriginal();
+    const returnId = await openReplacementReturn();
+    const { order: replacement } = await replace(returnId, product.same, '500.00');
+
+    for (const decision of [ReturnDecision.REFUND, ReturnDecision.REPAIR]) {
+      const caught = await returns
+        .decideReturn(returnId, operatorId, { decision, reason: 'Передумали' })
+        .catch((e: unknown) => e);
+      expect(caught).toBeInstanceOf(ConflictException);
+      expect(refusalCode(caught)).toBe('RETURN_REPLACEMENT_EXISTS');
+    }
+
+    expect(await returnRow(returnId)).toMatchObject({
+      decision: ReturnDecision.REPLACEMENT,
+      creditKop: 50_000,
+      replacementOrderId: replacement.id,
+    });
+    expect((await orderRow(originalId)).balanceKop).toBe(0);
+  });
+
+  it('reads the draft source: the returned line priced today, the credit and what was paid out', async () => {
+    await payOriginal();
+    const returnId = await openReplacementReturn();
+
+    const source = await orders.findReplacementSource(returnId);
+
+    expect(source).toMatchObject({
+      returnId,
+      status: ReturnStatus.RECEIVED,
+      decision: ReturnDecision.REPLACEMENT,
+      replacementOrderId: null,
+      creditKop: 50_000,
+      paidOutKop: 0,
+      order: { id: originalId, userId: customerId, paidKop: 150_000, refundedKop: 0 },
+    });
+    expect(source!.lines).toEqual([
+      expect.objectContaining({
+        productId: product.same,
+        quantity: 1,
+        product: expect.objectContaining({ id: product.same, stock: 5 }),
+      }),
+    ]);
+    expect(await orders.findReplacementSource(randomUUID())).toBeNull();
+  });
+
   it('rolls everything back when the replacement line is not on the shelf', async () => {
     await payOriginal();
     const returnId = await openReplacementReturn();

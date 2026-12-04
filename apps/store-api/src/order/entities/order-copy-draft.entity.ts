@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { DeliveryMethod, OrderStatus, PaymentMethod } from '@prisma/client';
 
 /**
@@ -169,4 +169,21 @@ export class OrderCopyDraftEntity {
     example: 0,
   })
   heldKop!: number;
+
+  @ApiPropertyOptional({
+    description:
+      'TASK-2049, only on GET /admin/returns/:returnId/replacement-draft: the return this ' +
+      'order would replace the goods of — send it back as `replacementOfReturnId`.',
+    format: 'uuid',
+  })
+  replacementOfReturnId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'TASK-2049, only on the replacement draft: what would move to the new order as «Залік» ' +
+      'right now, in kopecks — the return’s credit less its payouts, capped by what the ' +
+      'original holds. To pay = max(0, total − offsetKop); a total below it is refused.',
+    example: 54900,
+  })
+  offsetKop?: number;
 }

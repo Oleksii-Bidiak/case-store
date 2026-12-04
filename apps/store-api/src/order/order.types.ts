@@ -8,6 +8,8 @@ import {
   OrderHistoryChangeType,
   OrderHistoryNote,
   OrderRefusalReason,
+  ReturnDecision,
+  ReturnStatus,
 } from '@prisma/client';
 import type { CartWithItems } from '../cart';
 import type { IssuedSession } from '../auth';
@@ -773,4 +775,24 @@ export interface OrderCopySource {
   paidKop: number;
   refundedKop: number;
   items: CopySourceLine[];
+}
+
+/**
+ * What a replacement order starts from (TASK-2049, «Заміна із заліком»): the
+ * return, its money, its lines priced as the catalogue has them NOW, and the
+ * original order (`OrderRepository.findReplacementSource`).
+ */
+export interface ReplacementSource {
+  returnId: string;
+  status: ReturnStatus;
+  decision: ReturnDecision | null;
+  /** Set once the replacement exists — a second one is refused. */
+  replacementOrderId: string | null;
+  /** The return's credit; computed (not stored) when the row has none yet. */
+  creditKop: number;
+  /** Σ of the return's payouts, net of reversals. */
+  paidOutKop: number;
+  /** The RETURNED lines — not every line of the order. */
+  lines: CopySourceLine[];
+  order: OrderCopySource;
 }

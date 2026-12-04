@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { centsToString } from '../../../addon-service';
 import { ledgerTotals } from '../../order-money';
+import { orderNumber } from '../../../mail';
 import type {
   ReturnActorRow,
   ReturnDecisionEventRow,
@@ -306,6 +307,29 @@ export class ReturnEntity {
   })
   creditReason?: string | null;
 
+  @ApiProperty({
+    description:
+      'Admin only. The order created to replace these goods («Заміна із заліком», ' +
+      'TASK-2049), paid with this return’s credit; null while there is none. While set, the ' +
+      'decision cannot change (409 RETURN_REPLACEMENT_EXISTS).',
+    required: false,
+    type: String,
+    format: 'uuid',
+    nullable: true,
+  })
+  replacementOrderId?: string | null;
+
+  @ApiProperty({
+    description:
+      'Admin only. The human number of the replacement order — the same 8 characters every ' +
+      'letter and list shows; null while there is none.',
+    required: false,
+    type: String,
+    nullable: true,
+    example: 'AB12CD34',
+  })
+  replacementOrderNumber?: string | null;
+
   /**
    * Who opened the request (TASK-469).
    *
@@ -488,6 +512,10 @@ export class ReturnEntity {
       entity.creditKop = row.creditKop ?? null;
       entity.paidOutKop = paidOutKop;
       entity.creditReason = row.creditReason ?? null;
+      entity.replacementOrderId = row.replacementOrderId ?? null;
+      entity.replacementOrderNumber = row.replacementOrderId
+        ? orderNumber(row.replacementOrderId)
+        : null;
     }
     if (row.repairEvents) {
       entity.repairSteps = row.repairEvents.map((event) =>

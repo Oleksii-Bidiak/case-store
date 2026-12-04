@@ -117,6 +117,7 @@ import type {
   PlacedOrder,
   ShippingAddressData,
   OrderCopySource,
+  ReplacementSource,
 } from './order.types';
 import {
   copyBindsOriginalCustomer,
@@ -124,7 +125,16 @@ import {
   planCopyLines,
   releasedQuantities,
   releasesStockOnCopy,
+  type CopyDraftLine,
+  type CopyDroppedLine,
 } from './order-copy';
+import { replacementOffsetKop } from './order-money';
+import { isReturnReplaceable } from './returns/return-state-machine';
+import {
+  replacementExistsError,
+  returnNotFoundError,
+  returnNotReplaceableError,
+} from './returns/return.errors';
 import { OrderCopyDraftEntity } from './entities/order-copy-draft.entity';
 import type { PaymentApplyResult, PaymentEventInput } from '../payment';
 // eslint-disable-next-line local/no-deep-module-import -- cycle: payment barrel > payment.module > order barrel > this file
@@ -2098,7 +2108,23 @@ export class OrderService {
     ) {
       throw copyCustomerChangedError();
     }
+    // TASK-2049 «Заміна із заліком»: the return first, for the same reason. The
+    // replacement is paid with the return's credit, so it answers to the
+    // customer of the original — whoever else it is made out to never paid it.
+    const replacementSource = dto.replacementOfReturnId
+      ? await this.loadReplacementSource(dto.replacementOfReturnId)
+      : null;
+    if (
+      replacementSource &&
+      !isSameCopyCustomer(replacementSource.order, {
+        userId: dto.userId ?? null,
+        contact: dto.contact ?? null,
+      })
+    ) {
+      throw copyCustomerChangedError();
+    }
     // What the original's cancel puts back on the shelf before the copy reserves.
+    // A replacement releases nothing: the returned unit is restocked by hand.
     const released =
       copySource && releasesStockOnCopy(copySource, cancelOriginal)
         ? releasedQuantities(copySource.items)
@@ -2223,9 +2249,33 @@ export class OrderService {
           },
         )
       : null;
-    const order = copied
-      ? copied.order
-      : await this.orderRepository.createManual(params, adminUserId);
+    // TASK-2049: the replacement order, its «Залік» pair and the link on the
+    // return are one transaction — see `createManualReplacement`.
+    const replacement = replacementSource
+      ? await this.orderRepository.createManualReplacement(
+          params,
+          { returnId: replacementSource.returnId, orderId: replacementSource.order.id },
+          adminUserId,
+        )
+      : null;
+    const order =
+      replacement?.order ??
+      copied?.order ??
+      (await this.orderRepository.createManual(params, adminUserId));
+
+    if (replacement && replacementSource) {
+      this.logger.info(
+        {
+          event: 'order.replacement_created',
+          orderId: order.id,
+          sourceOrderId: replacementSource.order.id,
+          returnId: replacementSource.returnId,
+          offsetKop: replacement.offsetKop,
+          adminUserId,
+        },
+        'Operator created a replacement order for a return',
+      );
+    }
 
     if (copied && copySource) {
       this.logger.info(
@@ -2303,12 +2353,83 @@ export class OrderService {
       ? releasedQuantities(source.items)
       : new Map<string, number>();
     const { lines, dropped } = planCopyLines(source.items, { released });
+    return this.buildCopyDraft(source, {
+      lines,
+      dropped,
+      canCancelOriginal,
+      heldKop: Math.max(0, source.paidKop - source.refundedKop),
+    });
+  }
+
+  /**
+   * «Заміна із заліком» (TASK-2049): the prefill of
+   * `/orders/new?replacementOf=<returnId>` — the customer and delivery of the
+   * original, the RETURNED lines at today's price, and what would move over as
+   * «Залік» right now. Nothing is released (the returned unit reaches the shelf
+   * only when the operator restocks it) and the original is never cancelled.
+   *
+   * @throws NotFoundException RETURN_NOT_FOUND
+   * @throws ConflictException RETURN_REPLACEMENT_EXISTS, RETURN_NOT_REPLACEABLE
+   */
+  async adminGetReplacementDraft(returnId: string): Promise<OrderCopyDraftEntity> {
+    const source = await this.loadReplacementSource(returnId);
+    const { lines, dropped } = planCopyLines(source.lines, { released: new Map() });
+
+    const draft = this.buildCopyDraft(source.order, {
+      lines,
+      dropped,
+      canCancelOriginal: false,
+      heldKop: 0,
+    });
+    draft.replacementOfReturnId = source.returnId;
+    draft.offsetKop = replacementOffsetKop({
+      creditKop: source.creditKop,
+      paidOutKop: source.paidOutKop,
+      paidKop: source.order.paidKop,
+      refundedKop: source.order.refundedKop,
+    });
+    return draft;
+  }
+
+  /**
+   * The return a replacement order is made for: 404 unknown, 409 once it has
+   * its replacement or when it is not an approved / received REPLACEMENT. Fast
+   * answers only — the repository repeats every check under the order lock.
+   */
+  private async loadReplacementSource(returnId: string): Promise<ReplacementSource> {
+    const source = await this.orderRepository.findReplacementSource(returnId);
+    if (!source) {
+      throw returnNotFoundError();
+    }
+    if (source.replacementOrderId !== null) {
+      throw replacementExistsError();
+    }
+    if (!isReturnReplaceable(source)) {
+      throw returnNotReplaceableError();
+    }
+    return source;
+  }
+
+  /**
+   * The customer, delivery and lines a new order's form starts from — shared by
+   * «Створити копію» and «Заміна із заліком», which differ only in the lines
+   * and the money they bring.
+   */
+  private buildCopyDraft(
+    source: OrderCopySource,
+    parts: {
+      lines: CopyDraftLine[];
+      dropped: CopyDroppedLine[];
+      canCancelOriginal: boolean;
+      heldKop: number;
+    },
+  ): OrderCopyDraftEntity {
     const address = (source.shippingAddress as Partial<ShippingAddressData> | null) ?? null;
 
     const draft = new OrderCopyDraftEntity();
     draft.sourceOrderId = source.id;
     draft.sourceStatus = source.status;
-    draft.canCancelOriginal = canCancelOriginal;
+    draft.canCancelOriginal = parts.canCancelOriginal;
     draft.userId = source.userId;
     draft.customer = source.user
       ? {
@@ -2348,9 +2469,9 @@ export class OrderService {
         ? source.shippingCost.toString()
         : null;
     draft.notes = source.notes;
-    draft.items = lines;
-    draft.dropped = dropped;
-    draft.heldKop = Math.max(0, source.paidKop - source.refundedKop);
+    draft.items = parts.lines;
+    draft.dropped = parts.dropped;
+    draft.heldKop = parts.heldKop;
     return draft;
   }
 
