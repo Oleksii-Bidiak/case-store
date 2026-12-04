@@ -286,10 +286,10 @@ function EditablePageForm({
     useWatch({ control, name: "metaDescription" }) ?? "";
   const seoSettings = useSeoSettingsControllerGetSettings().data?.data;
 
-  // TASK-2002: the social-card image takes a file and a library pick as well
-  // as a link, like the product OG. There is no pages upload route, so the
-  // file goes into the media library and the uploader is offered only with
-  // `media:write`; the picker and the URL box stay the field for everyone else.
+  // TASK-2002: the social-card image takes a file or a library pick, like the
+  // product OG. There is no pages upload route, so the file goes into the media
+  // library and the uploader is offered only with `media:write`; without any
+  // media key the field shows the current image read-only (TASK-2477).
   const { can } = useAuth();
   const ogImageValue = useWatch({ control, name: "ogImage" }) ?? "";
   const ogImageUpload = useImageUploadField({
@@ -298,16 +298,6 @@ function EditablePageForm({
     onUploaded: (url) =>
       setValue("ogImage", url, { shouldDirty: true, shouldValidate: true }),
   });
-  // TASK-1984 (Rule 5d): the DTO's 2048 cap on the URL box too.
-  // `ContentImageField` takes the registration as is, so it is set on the node.
-  const ogImageRegistration = register("ogImage");
-  const ogImageInput = {
-    ...ogImageRegistration,
-    ref: (element: HTMLInputElement | null) => {
-      ogImageRegistration.ref(element);
-      if (element) element.maxLength = PAGE_LIMITS.ogImage;
-    },
-  };
 
   const previewTitle = resolveSeoPreviewTitle({
     entityTitle: metaTitleValue,
@@ -789,15 +779,10 @@ function EditablePageForm({
               <ContentImageField
                 id="page-og-image"
                 label={dict.seoFields.ogImage}
-                urlPlaceholder={dict.seoFields.ogImagePlaceholder(
-                  STOREFRONT_HOST,
-                )}
                 copy={dict.seoFields.ogImageUpload}
                 value={ogImageValue}
-                urlInput={ogImageInput}
-                // The hint and the `FieldError` below keep their ids, so the
-                // error is rendered there and not passed as `fieldError`.
-                urlInputProps={fieldA11y("ogImage", "page-og-image-hint")}
+                fieldError={errors.ogImage?.message}
+                describedBy="page-og-image-hint"
                 onRemove={() =>
                   setValue("ogImage", "", {
                     shouldDirty: true,
@@ -805,6 +790,7 @@ function EditablePageForm({
                   })
                 }
                 canUpload={can(PERM.mediaWrite)}
+                canPick={can(PERM.mediaRead) || can(PERM.mediaWrite)}
                 picker={
                   <MediaPicker
                     ariaLabel={dict.seoFields.ogImagePickerAria}
@@ -824,9 +810,6 @@ function EditablePageForm({
               >
                 {dict.seoFields.ogImageHint}
               </p>
-              <FieldError id={errorId("ogImage")}>
-                {errors.ogImage?.message}
-              </FieldError>
             </div>
           </FormCard>
 

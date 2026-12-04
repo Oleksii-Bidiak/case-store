@@ -639,20 +639,18 @@ describe("ProductForm — SEO meta fields (TASK-241)", () => {
 
   it("refuses an ogImage that is not a URL without calling onSubmit", async () => {
     const onSubmit = jest.fn();
+    // TASK-2477: nothing can be typed any more — a stored value is the only
+    // way a non-URL reaches the field.
     renderWithProviders(
       <ProductForm
         submitLabel={SUBMIT}
-        defaultValues={validDefaults}
+        defaultValues={{ ...validDefaults, ogImage: "og-card.jpg" }}
         onSubmit={onSubmit}
         isPending={false}
       />,
     );
     await expandSeo();
 
-    await userEvent.type(
-      screen.getByLabelText(dict.seoFields.ogImage),
-      "og-card.jpg",
-    );
     await userEvent.click(screen.getByRole("button", { name: SUBMIT }));
 
     expect(
@@ -879,11 +877,13 @@ describe("ProductForm — OG image upload and library pick (TASK-728)", () => {
     categoryId: CATEGORY_UUID,
   };
 
-  // The URL box keeps its label — every earlier OG test finds it this way.
-  const ogField = () =>
-    screen.getByLabelText(dict.seoFields.ogImage) as HTMLInputElement;
-  /** The URL input is a direct child of its field, so its parent scopes it. */
-  const ogScope = () => within(ogField().parentElement as HTMLElement);
+  // TASK-2477: no link box — the field is a group, its value its preview.
+  const ogScope = () =>
+    within(screen.getByRole("group", { name: dict.seoFields.ogImage }));
+  const ogValue = () =>
+    ogScope()
+      .queryByAltText(dict.seoFields.ogImageUpload.alt)
+      ?.getAttribute("src") ?? "";
   const ogPicker = () =>
     screen.queryByRole("button", { name: dict.seoFields.ogImagePickerAria });
 
@@ -910,7 +910,7 @@ describe("ProductForm — OG image upload and library pick (TASK-728)", () => {
     // the asset is in the library for the next product too.
     await waitFor(() => expect(library.uploadedNames).toEqual(["og.png"]));
     const stored = makeMediaAsset("up-1").url;
-    await waitFor(() => expect(ogField()).toHaveValue(stored));
+    await waitFor(() => expect(ogValue()).toBe(stored));
 
     await userEvent.click(screen.getByRole("button", { name: SUBMIT }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
@@ -944,7 +944,7 @@ describe("ProductForm — OG image upload and library pick (TASK-728)", () => {
     await userEvent.click(
       screen.getByRole("button", { name: dict.mediaPicker.useSelected }),
     );
-    await waitFor(() => expect(ogField()).toHaveValue(OG_URL));
+    await waitFor(() => expect(ogValue()).toBe(OG_URL));
 
     // A refetch hands the form a NEW object with the server's (still empty)
     // value. `setValue(…, { shouldDirty })` is what lets `keepDirtyValues`
@@ -958,7 +958,7 @@ describe("ProductForm — OG image upload and library pick (TASK-728)", () => {
         submitLabel={SUBMIT}
       />,
     );
-    await waitFor(() => expect(ogField()).toHaveValue(OG_URL));
+    await waitFor(() => expect(ogValue()).toBe(OG_URL));
   });
 
   it("media:read only — offers the library, not the upload", () => {
@@ -982,9 +982,11 @@ describe("ProductForm — OG image upload and library pick (TASK-728)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("no media keys — neither upload nor library is rendered; the URL box still works", async () => {
+  it("no media keys — neither upload nor library; the image is shown read-only", async () => {
+    const OG_URL = "http://localhost:3001/uploads/media/og-card.webp";
     renderWithProviders(
       <ProductForm
+        defaultValues={{ ogImage: OG_URL }}
         onSubmit={noopSubmit}
         isPending={false}
         submitLabel={SUBMIT}
@@ -999,8 +1001,12 @@ describe("ProductForm — OG image upload and library pick (TASK-728)", () => {
       }),
     ).not.toBeInTheDocument();
 
-    await userEvent.type(ogField(), "https://cdn.example.com/og.jpg");
-    expect(ogField()).toHaveValue("https://cdn.example.com/og.jpg");
+    expect(ogScope().queryByRole("textbox")).not.toBeInTheDocument();
+    expect(ogScope().queryByRole("button")).not.toBeInTheDocument();
+    expect(ogValue()).toBe(OG_URL);
+    expect(
+      ogScope().getByText(dict.mediaPicker.fieldNoAccess),
+    ).toBeInTheDocument();
   });
 });
 

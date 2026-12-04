@@ -283,7 +283,7 @@ export function CategoryForm({
     );
   }, [id, treeItems]);
 
-  // TASK-424: the image field takes a FILE as well as a pasted link. The
+  // TASK-424: the image field takes a FILE (TASK-2477: no pasted link). The
   // uploaded URL is written through `setValue` — the form stays the single source
   // of truth for the field, so no local copy can disagree with an id-keyed
   // `reset()` (docs/conventions/forms.md).
@@ -296,8 +296,8 @@ export function CategoryForm({
       setValue("image", url, { shouldDirty: true, shouldValidate: true }),
   });
 
-  // TASK-728: the social-card image gets the same three paths as the tile
-  // above — a file, a library pick, a link — through the same route choice
+  // TASK-728: the social-card image gets the same paths as the tile
+  // above — a file or a library pick — through the same route choice
   // (TASK-2002: the library, else the form's own `categories:write` route), and
   // is written through `setValue` for the same reason. Its own mutation
   // instance, so one field's spinner never shows on the other.
@@ -308,17 +308,6 @@ export function CategoryForm({
     onUploaded: (url) =>
       setValue("ogImage", url, { shouldDirty: true, shouldValidate: true }),
   });
-  // TASK-1984 (Rule 5d): the DTO's cap set on the link input itself —
-  // `ContentImageField`'s `urlInputProps` has no `maxLength`.
-  const ogImageRegistration = register("ogImage");
-  const ogImageInput = {
-    ...ogImageRegistration,
-    ref: (element: HTMLInputElement | null) => {
-      ogImageRegistration.ref(element);
-      if (element) element.maxLength = CATEGORY_LIMITS.ogImage;
-    },
-  };
-
   // Live SERP preview (TASK-268): resolve the exact title/description the
   // storefront would render for this category page through the same three-tier
   // precedence.
@@ -678,10 +667,8 @@ export function CategoryForm({
             <ContentImageField
               id="category-image"
               label={f.image}
-              urlPlaceholder={f.imagePlaceholder}
               copy={f.imageUpload}
               value={imageValue}
-              urlInput={register("image")}
               onRemove={() =>
                 setValue("image", "", {
                   shouldDirty: true,
@@ -780,12 +767,8 @@ export function CategoryForm({
                 <ContentImageField
                   id="category-og-image"
                   label={dict.seoFields.ogImage}
-                  urlPlaceholder={dict.seoFields.ogImagePlaceholder(
-                    STOREFRONT_HOST,
-                  )}
                   copy={dict.seoFields.ogImageUpload}
                   value={ogImageValue}
-                  urlInput={ogImageInput}
                   onRemove={() =>
                     setValue("ogImage", "", {
                       shouldDirty: true,

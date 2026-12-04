@@ -370,7 +370,9 @@ describe("SeoSettingsForm — server refusals (TASK-1984)", () => {
     expect(templateField()).toHaveAttribute("maxlength", "255");
   });
 
-  it("caps the OG image link at the DTO's 500", () => {
+  // TASK-2477: the OG image had a link box capped at the DTO's 500; it is
+  // gone — only an uploaded or library-picked file can fill the field.
+  it("offers no link box for the OG image", () => {
     renderWithProviders(
       <SeoSettingsForm
         settings={makeSettings({ defaultOgImage: "https://shop.ua/og.jpg" })}
@@ -378,10 +380,11 @@ describe("SeoSettingsForm — server refusals (TASK-1984)", () => {
     );
 
     expand(f.sectionSocial);
-    expect(screen.getByLabelText(f.defaultOgImage)).toHaveAttribute(
-      "maxlength",
-      "500",
-    );
+    expect(
+      within(screen.getByRole("group", { name: f.defaultOgImage })).queryByRole(
+        "textbox",
+      ),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -458,9 +461,11 @@ describe("SeoSettingsForm — by mockup Н2/Н5 (TASK-1053)", () => {
     expect(screen.getByText(f.summaryLlmsDefault)).toBeInTheDocument();
 
     expand(f.sectionSocial);
-    expect(screen.getByLabelText(f.defaultOgImage)).toHaveValue(
-      "https://shop.ua/og.jpg",
-    );
+    expect(
+      within(
+        screen.getByRole("group", { name: f.defaultOgImage }),
+      ).getByAltText(dict.seoFields.ogImageUpload.alt),
+    ).toHaveAttribute("src", "https://shop.ua/og.jpg");
   });
 
   it("keeps folded values in the save", async () => {
@@ -479,10 +484,15 @@ describe("SeoSettingsForm — by mockup Н2/Н5 (TASK-1053)", () => {
 
   it("unfolds a section whose field has an error, so the error is seen", async () => {
     const bodies = stubUpdate();
-    renderWithProviders(<SeoSettingsForm settings={makeSettings()} />);
+    // TASK-2477: nothing can be typed into the OG field any more — a stored
+    // value is the only way a bad one reaches it.
+    renderWithProviders(
+      <SeoSettingsForm
+        settings={makeSettings({ defaultOgImage: "not a url" })}
+      />,
+    );
 
     expand(f.sectionSocial);
-    await userEvent.type(screen.getByLabelText(f.defaultOgImage), "not a url");
     await userEvent.click(
       within(screen.getByRole("region", { name: f.sectionSocial })).getByRole(
         "button",
@@ -528,16 +538,19 @@ describe("SeoSettingsForm — by mockup Н2/Н5 (TASK-1053)", () => {
   });
 });
 
-// TASK-2002 — the site-wide default OG image gets the product OG's three
-// paths: a file uploaded into the media library, a library pick, a link.
+// TASK-2002 — the site-wide default OG image gets the product OG's paths: a
+// file uploaded into the media library or a library pick (TASK-2477: no link).
 describe("SeoSettingsForm — default OG upload and library pick (TASK-2002)", () => {
   const f = dict.seoSettingsForm;
   const OG_URL = "http://localhost:3001/uploads/media/og-card.webp";
-  const ogField = () => {
+  const ogScope = () => {
     expand(f.sectionSocial);
-    return screen.getByLabelText(f.defaultOgImage) as HTMLInputElement;
+    return within(screen.getByRole("group", { name: f.defaultOgImage }));
   };
-  const ogScope = () => within(ogField().parentElement as HTMLElement);
+  const ogValue = () =>
+    ogScope()
+      .queryByAltText(dict.seoFields.ogImageUpload.alt)
+      ?.getAttribute("src") ?? "";
 
   it("media:write — uploads a file into the library and saves its URL", async () => {
     const library = stubMediaLibrary([]);
@@ -553,7 +566,7 @@ describe("SeoSettingsForm — default OG upload and library pick (TASK-2002)", (
 
     const stored = makeMediaAsset("up-1").url;
     await waitFor(() => expect(library.uploadedNames).toEqual(["og.png"]));
-    await waitFor(() => expect(ogField()).toHaveValue(stored));
+    await waitFor(() => expect(ogValue()).toBe(stored));
 
     await userEvent.click(screen.getByRole("button", { name: f.submit }));
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -581,13 +594,19 @@ describe("SeoSettingsForm — default OG upload and library pick (TASK-2002)", (
       screen.getByRole("button", { name: dict.mediaPicker.useSelected }),
     );
 
-    await waitFor(() => expect(ogField()).toHaveValue(OG_URL));
+    await waitFor(() => expect(ogValue()).toBe(OG_URL));
   });
 
-  it("without media keys — no picker and no upload, only the URL box", () => {
-    renderWithProviders(<SeoSettingsForm settings={makeSettings()} />);
+  it("without media keys — the current image read-only, with the permission hint", () => {
+    renderWithProviders(
+      <SeoSettingsForm settings={makeSettings({ defaultOgImage: OG_URL })} />,
+    );
 
-    expect(ogField()).toHaveValue("");
+    expect(ogValue()).toBe(OG_URL);
+    expect(ogScope().queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      ogScope().getByText(dict.mediaPicker.fieldNoAccess),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: dict.seoFields.ogImagePickerAria }),
     ).not.toBeInTheDocument();

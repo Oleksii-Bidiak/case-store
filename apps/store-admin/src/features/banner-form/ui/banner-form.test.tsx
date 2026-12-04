@@ -29,6 +29,11 @@ const titleInput = () => screen.getByRole("textbox", { name: f.title });
 const statusGroup = () => screen.getByRole("radiogroup", { name: f.status });
 const chooseStatus = (label: string) =>
   userEvent.click(within(statusGroup()).getByRole("radio", { name: label }));
+/** The artwork value, as the field's preview shows it (TASK-2477: no link box). */
+const artworkValue = () =>
+  within(within(fieldsPanel()).getByRole("group", { name: f.imageUrl }))
+    .queryByAltText(f.imageUpload.alt)
+    ?.getAttribute("src") ?? "";
 
 describe("BannerForm — media library picker (TASK-441)", () => {
   const ART_URL = "http://localhost:3001/uploads/media/hero.webp";
@@ -43,11 +48,7 @@ describe("BannerForm — media library picker (TASK-441)", () => {
 
     await pickFromLibrary("Осіння банерна зйомка");
 
-    await waitFor(() =>
-      expect(within(fieldsPanel()).getByLabelText(f.imageUrl)).toHaveValue(
-        ART_URL,
-      ),
-    );
+    await waitFor(() => expect(artworkValue()).toBe(ART_URL));
   });
 
   it("offers no picker to an operator with no media keys", () => {
@@ -132,11 +133,12 @@ describe("BannerForm — live placement preview (TASK-265)", () => {
   });
 
   it("shows the picture in the preview", async () => {
-    renderWithProviders(<BannerForm onSubmit={noop} isPending={false} />);
-
-    await userEvent.type(
-      screen.getByLabelText(f.imageUrl),
-      "/uploads/banners/hero.webp",
+    renderWithProviders(
+      <BannerForm
+        onSubmit={noop}
+        isPending={false}
+        defaultValues={{ imageUrl: "/uploads/banners/hero.webp" }}
+      />,
     );
 
     const img = within(previewPanel()).getByTestId("banner-preview-image");
@@ -452,9 +454,7 @@ describe("BannerForm — the upload lands in the media library (TASK-2002)", () 
 
     await waitFor(() => expect(library.uploadedNames).toEqual(["hero.png"]));
     await waitFor(() =>
-      expect(within(fieldsPanel()).getByLabelText(f.imageUrl)).toHaveValue(
-        makeMediaAsset("up-1").url,
-      ),
+      expect(artworkValue()).toBe(makeMediaAsset("up-1").url),
     );
   });
 });

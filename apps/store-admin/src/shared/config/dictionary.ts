@@ -1880,8 +1880,7 @@ export const dict = {
     slug: "Slug",
     slugPlaceholder: "Залиште порожнім для авто-генерації з назви",
     description: "Опис",
-    image: "URL зображення",
-    imagePlaceholder: "https://…",
+    image: "Зображення категорії",
     parent: "Батьківська категорія",
     rootOption: "Коренева (без батьківської)",
     loading: "Завантаження…",
@@ -1917,7 +1916,7 @@ export const dict = {
       removeTitle: "Прибрати зображення категорії?",
       removeDescription:
         "Поле очиститься, і після збереження категорія буде без зображення. Сам файл залишиться у сховищі.",
-      hint: "JPEG, PNG, WebP або GIF — до 20 МБ; великі зменшимо самі. Або вставте посилання в поле нижче — зображення з іншого сайту вітрина покаже, лише якщо цей сайт додано до дозволених (посібник, розділ 13).",
+      hint: "JPEG, PNG, WebP або GIF — до 20 МБ; великі зменшимо самі.",
       toastUploaded: "Зображення завантажено — не забудьте зберегти категорію",
       errorTooLarge:
         "Файл завеликий — максимум 20 МБ. Стисніть зображення і спробуйте ще раз.",
@@ -2941,8 +2940,7 @@ export const dict = {
     content: "Вміст",
     contentPlaceholder: "Почніть писати текст статті…",
     author: "Автор",
-    coverImageUrl: "Або посилання на зображення",
-    coverImageUrlPlaceholder: "https://…",
+    coverImageUrl: "Зображення обкладинки",
     readingMinutes: "Час читання (хв)",
     featured: "Головна стаття тижня",
     status: "Статус публікації",
@@ -2994,7 +2992,7 @@ export const dict = {
       removeTitle: "Прибрати обкладинку?",
       removeDescription:
         "Поле очиститься, і після збереження стаття буде без обкладинки. Сам файл залишиться у сховищі.",
-      hint: "JPEG, PNG, WebP або GIF — до 20 МБ; великі зменшимо самі. Або вставте посилання в поле нижче — зображення з іншого сайту вітрина покаже, лише якщо цей сайт додано до дозволених (посібник, розділ 13).",
+      hint: "JPEG, PNG, WebP або GIF — до 20 МБ; великі зменшимо самі.",
       toastUploaded: "Обкладинку завантажено — не забудьте зберегти статтю",
       errorTooLarge:
         "Файл завеликий — максимум 20 МБ. Стисніть зображення і спробуйте ще раз.",
@@ -3235,8 +3233,7 @@ export const dict = {
     title: "Заголовок",
     subtitle: "Підзаголовок",
     subtitlePlaceholder: "Додатковий текст (необов'язково)",
-    imageUrl: "Або посилання на зображення",
-    imageUrlPlaceholder: "https://…",
+    imageUrl: "Зображення банера",
     ctaLabel: "Текст кнопки",
     ctaHref: "Куди веде кнопка",
     theme: "Оформлення",
@@ -3279,7 +3276,7 @@ export const dict = {
       removeTitle: "Прибрати зображення банера?",
       removeDescription:
         "Поле очиститься, і після збереження банер буде без зображення. Сам файл залишиться у сховищі.",
-      hint: "JPEG, PNG, WebP або GIF — до 20 МБ; великі зменшимо самі. Або вставте посилання в поле нижче — зображення з іншого сайту вітрина покаже, лише якщо цей сайт додано до дозволених (посібник, розділ 13).",
+      hint: "JPEG, PNG, WebP або GIF — до 20 МБ; великі зменшимо самі.",
       toastUploaded: "Зображення завантажено — не забудьте зберегти банер",
       errorTooLarge:
         "Файл завеликий — максимум 20 МБ. Стисніть зображення і спробуйте ще раз.",
@@ -3462,10 +3459,8 @@ export const dict = {
     slug: "Адреса в посиланні (slug)",
     slugPlaceholder: "Залиште порожнім — зробимо з назви",
     slugPreview: (slug: string) => `Буде: ${slug}`,
-    // БР5: the URL box sits under a fold, and its label names IT — not the
-    // section (the old «Логотип (URL)» pointed at the uploader).
-    logo: "Або посилання на зображення",
-    logoPlaceholder: "https://…",
+    // TASK-2477: names the image field's group (the link box is gone).
+    logo: "Зображення логотипа",
     active: "Показувати на сайті",
     submit: "Зберегти",
     errors: {
@@ -3481,7 +3476,7 @@ export const dict = {
       slugTaken:
         "Ця адреса вже зайнята іншим брендом — вкажіть іншу або змініть назву.",
     },
-    // TASK-424: the brand logo accepts a FILE as well as a link.
+    // TASK-424: the brand logo is uploaded as a file.
     logoUpload: {
       alt: "Логотип бренду",
       empty: "Файл ще не завантажено.",
@@ -3741,10 +3736,8 @@ export const dict = {
     titleTemplateHint:
       "Шаблон заголовка сторінки. %s буде замінено на назву конкретної сторінки. Залиште порожнім — і ми додамо назву магазину після заголовка автоматично.",
     defaultOgImage: "Зображення для соцмереж (OG-картинка)",
-    /** Takes the storefront host (`STOREFRONT_HOST`) so the example path sits on the store's own domain. */
-    defaultOgImagePlaceholder: (host: string) => `https://${host}/og-image.jpg`,
     defaultOgImageHint:
-      "Картинка для попереднього перегляду, коли посилання на магазин поширюють у соцмережах чи месенджерах (Facebook, Telegram, Viber). Вкажіть повне посилання на зображення (https://…).",
+      "Картинка для попереднього перегляду, коли посилання на магазин поширюють у соцмережах чи месенджерах (Facebook, Telegram, Viber).",
     googleSiteVerification: "Код підтвердження Google Search Console",
     googleSiteVerificationPlaceholder: "AbCdEfGhIjKlMnOpQrStUvWxYz1234567890",
     googleSiteVerificationHint:
@@ -7243,6 +7236,10 @@ export const dict = {
     // Хвиля 198, БЛ11: плитка лише ВИБИРАЄ (підсвітка), а підтверджує вибір
     // окрема кнопка — рішення власника.
     useSelected: "Використати вибране",
+    // TASK-2477: an image field for an operator with neither media key — no
+    // upload, no picker, no link box left; the current image stays visible.
+    fieldNoAccess:
+      "Змінити зображення можна лише з доступом до розділу «Медіатека» — попросіть адміністратора.",
   },
 
   // Content map («Де що на сайті», TASK-264) — an orientation page that maps each
@@ -7952,7 +7949,6 @@ export const dict = {
     keywordsHint:
       "Через кому. Це НЕ мета-тег keywords для Google — його пошукові системи ігнорують ще з 2009 року, і ми його не виводимо. Це внутрішні теги: слова, якими товар шукають у магазині та за якими його впізнають AI-асистенти, якщо їх немає в назві й описі.",
     ogImage: "Картинка для соцмереж (OG)",
-    ogImagePlaceholder: (host: string) => `https://${host}/og/сторінка.jpg`,
     ogImageHint:
       "Показується, коли посиланням діляться у Facebook, Telegram чи Viber. Розмір 1200×630. Якщо порожньо — береться власне зображення сторінки, потім загальна картинка з розділу «SEO».",
     errors: {
@@ -7969,8 +7965,8 @@ export const dict = {
       metaTitleMax: "SEO-заголовок має містити не більше 255 символів",
       metaDescriptionMax: "SEO-опис має містити не більше 500 символів",
     },
-    // TASK-728: the OG field takes a FILE and a media-library pick as well as a
-    // link — the same three paths the neighbouring image fields offer.
+    // TASK-728: the OG field takes a FILE or a media-library pick — the same
+    // paths the neighbouring image fields offer (TASK-2477: no link).
     ogImageUpload: {
       alt: "Картинка для соцмереж",
       empty: "Картинку ще не задано — соцмережі візьмуть автоматичну.",
@@ -7980,7 +7976,7 @@ export const dict = {
       removeTitle: "Прибрати картинку для соцмереж?",
       removeDescription:
         "Поле очиститься, і після збереження соцмережі покажуть автоматичну картинку. Сам файл залишиться у сховищі.",
-      hint: "JPEG, PNG, WebP або GIF — до 20 МБ, найкраще 1200×630. Або виберіть із медіатеки чи вставте посилання в поле нижче.",
+      hint: "JPEG, PNG, WebP або GIF — до 20 МБ, найкраще 1200×630. Або виберіть із медіатеки.",
       toastUploaded: "Картинку завантажено — не забудьте зберегти зміни",
       errorTooLarge:
         "Файл завеликий — максимум 20 МБ. Стисніть зображення і спробуйте ще раз.",

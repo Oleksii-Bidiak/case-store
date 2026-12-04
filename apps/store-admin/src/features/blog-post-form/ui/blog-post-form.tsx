@@ -293,7 +293,7 @@ export function BlogPostForm({
   const stats = blogContentStats(contentValue);
   const overLimit = stats.length > BLOG_CONTENT_MAX_LENGTH;
 
-  // TASK-424: the cover field takes a FILE as well as a pasted link. The uploaded
+  // TASK-424: the cover field takes a FILE (TASK-2477: no pasted link). The uploaded
   // URL is written through `setValue`, so the form stays the single source of
   // truth for the field (docs/conventions/forms.md).
   const coverValue = useWatch({ control, name: "coverImageUrl" }) ?? "";
@@ -307,8 +307,8 @@ export function BlogPostForm({
         shouldValidate: true,
       }),
   });
-  // TASK-2002: the social-card image gets the cover's three paths — a file, a
-  // library pick, a link — through the same route choice (the blog route is
+  // TASK-2002: the social-card image gets the cover's paths — a file or a
+  // library pick — through the same route choice (the blog route is
   // the form's own `blog:write`). Its own mutation instance, so one field's
   // spinner never shows on the other.
   const ogImageValue = useWatch({ control, name: "ogImage" }) ?? "";
@@ -318,26 +318,6 @@ export function BlogPostForm({
     onUploaded: (url) =>
       setValue("ogImage", url, { shouldDirty: true, shouldValidate: true }),
   });
-  // TASK-1984 (Rule 5d): the DTO's 2048 caps on both URL boxes too.
-  // `ContentImageField` takes the registration as is, so it is set on the node.
-  const withMaxLength = (
-    registration: ReturnType<typeof register>,
-    maxLength: number,
-  ) => ({
-    ...registration,
-    ref: (element: HTMLInputElement | null) => {
-      registration.ref(element);
-      if (element) element.maxLength = maxLength;
-    },
-  });
-  const coverImageUrlInput = withMaxLength(
-    register("coverImageUrl"),
-    BLOG_POST_LIMITS.coverImageUrl,
-  );
-  const ogImageInput = withMaxLength(
-    register("ogImage"),
-    BLOG_POST_LIMITS.ogImage,
-  );
   // Live SERP preview (TASK-437). The tiers are the storefront's own
   // (`resolveSeo`): the overrides below, then the post's title/excerpt, then
   // the SeoSettings defaults.
@@ -727,10 +707,8 @@ export function BlogPostForm({
             <ContentImageField
               id="post-cover"
               label={f.coverImageUrl}
-              urlPlaceholder={f.coverImageUrlPlaceholder}
               copy={f.coverUpload}
               value={coverValue}
-              urlInput={coverImageUrlInput}
               onRemove={() =>
                 setValue("coverImageUrl", "", {
                   shouldDirty: true,
@@ -880,15 +858,10 @@ export function BlogPostForm({
                 <ContentImageField
                   id="post-og-image"
                   label={dict.seoFields.ogImage}
-                  urlPlaceholder={dict.seoFields.ogImagePlaceholder(
-                    STOREFRONT_HOST,
-                  )}
                   copy={dict.seoFields.ogImageUpload}
                   value={ogImageValue}
-                  urlInput={ogImageInput}
-                  // The hint and the `FieldError` below keep their ids, so the
-                  // error is rendered there and not passed as `fieldError`.
-                  urlInputProps={fieldA11y("ogImage", "post-og-image-hint")}
+                  fieldError={errors.ogImage?.message}
+                  describedBy="post-og-image-hint"
                   onRemove={() =>
                     setValue("ogImage", "", {
                       shouldDirty: true,
@@ -914,9 +887,6 @@ export function BlogPostForm({
                 >
                   {dict.seoFields.ogImageHint}
                 </p>
-                <FieldError id={errorId("ogImage")}>
-                  {errors.ogImage?.message}
-                </FieldError>
               </Field>
             </div>
           </FormSectionCard>

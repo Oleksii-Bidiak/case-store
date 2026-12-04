@@ -71,6 +71,20 @@ async function selectParent(name: string) {
  * The name field. Its label carries the required « *» (form canon 1.5), which
  * is `aria-hidden` — so it is found by its ACCESSIBLE name, «Назва».
  */
+/** TASK-2477: no link box — an image field is a group, its value its preview. */
+const tileField = () =>
+  within(screen.getByRole("group", { name: dict.categoryForm.image }));
+const ogField = () =>
+  within(screen.getByRole("group", { name: dict.seoFields.ogImage }));
+const tileValue = () =>
+  tileField()
+    .queryByAltText(dict.categoryForm.imageUpload.alt)
+    ?.getAttribute("src") ?? "";
+const ogValue = () =>
+  ogField()
+    .queryByAltText(dict.seoFields.ogImageUpload.alt)
+    ?.getAttribute("src") ?? "";
+
 const nameInput = () =>
   screen.getByRole("textbox", { name: dict.categoryForm.name });
 
@@ -108,11 +122,7 @@ describe("CategoryForm — media library picker (TASK-441)", () => {
     await userEvent.type(nameInput(), "Чохли");
     await pickFromLibrary("Плитка категорії");
 
-    await waitFor(() =>
-      expect(screen.getByLabelText(dict.categoryForm.image)).toHaveValue(
-        TILE_URL,
-      ),
-    );
+    await waitFor(() => expect(tileValue()).toBe(TILE_URL));
 
     await submitForm();
 
@@ -131,8 +141,13 @@ describe("CategoryForm — media library picker (TASK-441)", () => {
     expect(
       screen.queryByRole("button", { name: dict.mediaPicker.trigger }),
     ).not.toBeInTheDocument();
-    // The field itself is untouched — the old paths are still the whole feature.
-    expect(screen.getByLabelText(dict.categoryForm.image)).toHaveValue("");
+    // The field itself is untouched — the upload is still the whole feature.
+    expect(tileValue()).toBe("");
+    expect(
+      tileField().getByRole("button", {
+        name: dict.categoryForm.imageUpload.upload,
+      }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -830,16 +845,6 @@ describe("CategoryForm — sections, one «Зберегти», the visibility sw
 describe("CategoryForm — OG image upload and library pick (TASK-728)", () => {
   const OG_URL = "http://localhost:3001/uploads/content/og-card.webp";
 
-  const ogField = () =>
-    screen.getByLabelText(dict.seoFields.ogImage) as HTMLInputElement;
-  const imageField = () =>
-    screen.getByLabelText(dict.categoryForm.image) as HTMLInputElement;
-  /**
-   * The form now has TWO uploaders (tile + OG). The URL input is a direct
-   * child of its `ContentImageField`, so its parent scopes the OG one.
-   */
-  const ogScope = () => within(ogField().parentElement as HTMLElement);
-
   /** Stub `POST /api/admin/uploads/categories`; collects uploaded filenames. */
   function stubCategoryUpload() {
     const uploaded: string[] = [];
@@ -862,13 +867,13 @@ describe("CategoryForm — OG image upload and library pick (TASK-728)", () => {
 
     await userEvent.type(nameInput(), "Чохли");
     await userEvent.upload(
-      ogScope().getByTestId("single-image-upload-input"),
+      ogField().getByTestId("single-image-upload-input"),
       new File(["png-bytes"], "og.png", { type: "image/png" }),
     );
 
     await waitFor(() => expect(uploaded).toEqual(["og.png"]));
-    await waitFor(() => expect(ogField()).toHaveValue(OG_URL));
-    expect(imageField()).toHaveValue("");
+    await waitFor(() => expect(ogValue()).toBe(OG_URL));
+    expect(tileValue()).toBe("");
     expect(
       screen.getByAltText(dict.seoFields.ogImageUpload.alt),
     ).toHaveAttribute("src", OG_URL);
@@ -908,8 +913,8 @@ describe("CategoryForm — OG image upload and library pick (TASK-728)", () => {
       screen.getByRole("button", { name: dict.mediaPicker.useSelected }),
     );
 
-    await waitFor(() => expect(ogField()).toHaveValue(OG_URL));
-    expect(imageField()).toHaveValue("");
+    await waitFor(() => expect(ogValue()).toBe(OG_URL));
+    expect(tileValue()).toBe("");
 
     await userEvent.type(nameInput(), "Чохли");
     await submitForm();
@@ -917,7 +922,7 @@ describe("CategoryForm — OG image upload and library pick (TASK-728)", () => {
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ ogImage: OG_URL });
   });
 
-  it("offers no OG library picker without media keys, but keeps upload and the URL box", () => {
+  it("offers no OG library picker without media keys, but keeps the upload", () => {
     stubCategories();
     renderWithProviders(
       <CategoryForm onSubmit={jest.fn()} isPending={false} />,
@@ -929,22 +934,16 @@ describe("CategoryForm — OG image upload and library pick (TASK-728)", () => {
     // The upload goes through the category route — the form's own key — so it
     // is offered to everyone who can open this form.
     expect(
-      ogScope().getByRole("button", {
+      ogField().getByRole("button", {
         name: dict.seoFields.ogImageUpload.upload,
       }),
     ).toBeInTheDocument();
-    expect(ogField()).toHaveValue("");
+    expect(ogValue()).toBe("");
+    expect(ogField().queryByRole("textbox")).not.toBeInTheDocument();
   });
 });
 
 describe("CategoryForm — uploads land in the media library (TASK-2002)", () => {
-  const ogField = () =>
-    screen.getByLabelText(dict.seoFields.ogImage) as HTMLInputElement;
-  const imageField = () =>
-    screen.getByLabelText(dict.categoryForm.image) as HTMLInputElement;
-  const scopeOf = (field: HTMLInputElement) =>
-    within(field.parentElement as HTMLElement);
-
   it("media:write — the tile and the OG upload go through POST /admin/media, not the category route", async () => {
     stubCategories();
     const library = stubMediaLibrary([]);
@@ -961,24 +960,20 @@ describe("CategoryForm — uploads land in the media library (TASK-2002)", () =>
     );
 
     await userEvent.upload(
-      scopeOf(imageField()).getByTestId("single-image-upload-input"),
+      tileField().getByTestId("single-image-upload-input"),
       new File(["png-bytes"], "tile.png", { type: "image/png" }),
     );
     await waitFor(() => expect(library.uploadedNames).toEqual(["tile.png"]));
-    await waitFor(() =>
-      expect(imageField()).toHaveValue(makeMediaAsset("up-1").url),
-    );
+    await waitFor(() => expect(tileValue()).toBe(makeMediaAsset("up-1").url));
 
     await userEvent.upload(
-      scopeOf(ogField()).getByTestId("single-image-upload-input"),
+      ogField().getByTestId("single-image-upload-input"),
       new File(["png-bytes"], "og.png", { type: "image/png" }),
     );
     await waitFor(() =>
       expect(library.uploadedNames).toEqual(["tile.png", "og.png"]),
     );
-    await waitFor(() =>
-      expect(ogField()).toHaveValue(makeMediaAsset("up-2").url),
-    );
+    await waitFor(() => expect(ogValue()).toBe(makeMediaAsset("up-2").url));
     expect(categoryRoute).toEqual([]);
   });
 });

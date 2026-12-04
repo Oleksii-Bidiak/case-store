@@ -577,9 +577,13 @@ describe("PageForm — preview parity with the storefront", () => {
 // uploaded into the media library, a library pick, a link.
 describe("PageForm — OG image upload and library pick (TASK-2002)", () => {
   const OG_URL = "http://localhost:3001/uploads/media/og-card.webp";
-  const ogField = () =>
-    screen.getByLabelText(dict.seoFields.ogImage) as HTMLInputElement;
-  const ogScope = () => within(ogField().parentElement as HTMLElement);
+  // TASK-2477: no link box — the field is a group, its value its preview.
+  const ogScope = () =>
+    within(screen.getByRole("group", { name: dict.seoFields.ogImage }));
+  const ogValue = () =>
+    ogScope()
+      .queryByAltText(dict.seoFields.ogImageUpload.alt)
+      ?.getAttribute("src") ?? "";
 
   it("media:write — uploads a file into the library and writes its URL into the OG field", async () => {
     const library = stubMediaLibrary([]);
@@ -593,9 +597,7 @@ describe("PageForm — OG image upload and library pick (TASK-2002)", () => {
     );
 
     await waitFor(() => expect(library.uploadedNames).toEqual(["og.png"]));
-    await waitFor(() =>
-      expect(ogField()).toHaveValue(makeMediaAsset("up-1").url),
-    );
+    await waitFor(() => expect(ogValue()).toBe(makeMediaAsset("up-1").url));
   });
 
   it("picks the OG image from the library and submits it", async () => {
@@ -618,7 +620,7 @@ describe("PageForm — OG image upload and library pick (TASK-2002)", () => {
     await userEvent.click(
       screen.getByRole("button", { name: dict.mediaPicker.useSelected }),
     );
-    await waitFor(() => expect(ogField()).toHaveValue(OG_URL));
+    await waitFor(() => expect(ogValue()).toBe(OG_URL));
 
     await userEvent.type(screen.getByTestId("rte-stub"), "<p>Текст</p>");
     await userEvent.type(titleField(), "Доставка");
@@ -627,8 +629,14 @@ describe("PageForm — OG image upload and library pick (TASK-2002)", () => {
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ ogImage: OG_URL });
   });
 
-  it("without media keys — no picker and no upload, only the URL box", () => {
-    renderWithProviders(<PageForm onSubmit={noop} isPending={false} />);
+  it("without media keys — the current image read-only, with the permission hint", () => {
+    renderWithProviders(
+      <PageForm
+        onSubmit={noop}
+        isPending={false}
+        defaultValues={{ ogImage: OG_URL }}
+      />,
+    );
 
     expect(
       screen.queryByRole("button", { name: dict.seoFields.ogImagePickerAria }),
@@ -636,6 +644,11 @@ describe("PageForm — OG image upload and library pick (TASK-2002)", () => {
     expect(
       ogScope().queryByTestId("single-image-upload-input"),
     ).not.toBeInTheDocument();
-    expect(ogField()).toHaveValue("");
+    expect(ogScope().queryByRole("textbox")).not.toBeInTheDocument();
+    expect(ogScope().queryByRole("button")).not.toBeInTheDocument();
+    expect(ogValue()).toBe(OG_URL);
+    expect(
+      ogScope().getByText(dict.mediaPicker.fieldNoAccess),
+    ).toBeInTheDocument();
   });
 });

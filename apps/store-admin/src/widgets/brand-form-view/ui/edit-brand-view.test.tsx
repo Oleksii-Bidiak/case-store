@@ -166,11 +166,11 @@ describe("EditBrandView — a refused save (TASK-1984)", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  it("puts a 400 on the logo under the logo link", async () => {
+  it("puts a 400 on the logo under the logo field", async () => {
     await saveWith(400, {
       error: "Bad Request",
-      message: ["Logo must be a valid URL"],
-      fieldErrors: [{ field: "logo", constraint: "isUrl" }],
+      message: ["logo must be an image uploaded to this store (/uploads/…)"],
+      fieldErrors: [{ field: "logo", constraint: "isOwnUploadUrl" }],
     });
 
     expect(await screen.findByText(dict.forms.invalid)).toBeInTheDocument();

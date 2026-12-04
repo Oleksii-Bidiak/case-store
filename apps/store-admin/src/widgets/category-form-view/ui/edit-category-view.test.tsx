@@ -455,7 +455,7 @@ describe("EditCategoryView — CategoriesProposal КТ5 (wave 198)", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("puts a 400 on the image link under that field", async () => {
+  it("puts a 400 on the image under that field", async () => {
     await renderAndWaitForForm(makeCategory(false));
     server.use(
       http.put(`*/api/admin/categories/${CATEGORY_ID}`, () =>
@@ -463,8 +463,10 @@ describe("EditCategoryView — CategoriesProposal КТ5 (wave 198)", () => {
           {
             statusCode: 400,
             error: "Bad Request",
-            message: ["Image must be a valid URL"],
-            fieldErrors: [{ field: "image", constraint: "isUrl" }],
+            message: [
+              "image must be an image uploaded to this store (/uploads/…)",
+            ],
+            fieldErrors: [{ field: "image", constraint: "isOwnUploadUrl" }],
           },
           { status: 400 },
         ),

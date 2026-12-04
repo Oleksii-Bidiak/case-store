@@ -1,5 +1,6 @@
-// Shared image field for the content forms (TASK-424): upload a file, or paste
-// a link. Consumed by category-form, brand-form, banner-form and blog-post-form.
+// Shared image field for the content forms (TASK-424): upload a file or pick
+// one from the media library — no pasted link since TASK-2477. Consumed by the
+// brand, category, banner, blog-post, page, product and seo-settings forms.
 export { ContentImageField } from "./ui/content-image-field";
 export type { ContentImageFieldProps } from "./ui/content-image-field";
 // TASK-441 moved the accepted-extension list and the 413/415 → copy mapping to
