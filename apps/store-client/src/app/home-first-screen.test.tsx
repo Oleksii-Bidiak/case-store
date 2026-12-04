@@ -221,12 +221,47 @@ describe("homepage first screen (TASK-1952)", () => {
 
     const trust = screen.getByRole("region", { name: dict.home.trustAria });
     const items = within(trust).getAllByRole("listitem");
-    expect(items.map((li) => li.querySelector("b")?.textContent)).toEqual(
-      dict.home.trust.map((item) => item.title),
-    );
+    expect(items.map((li) => li.querySelector("b")?.textContent)).toEqual([
+      ...dict.home.trust.map((item) => item.title),
+      dict.home.trustPayment.onDelivery.title,
+    ]);
     expect(trust.textContent).not.toMatch(/безкоштовн/i);
     expect(within(trust).queryByRole("link")).toBeNull();
     expect(within(trust).queryByRole("button")).toBeNull();
+  });
+
+  // TASK-2699: the fourth item follows the payment methods the deployment
+  // actually offers — instalments are promised only when they are switched on.
+  describe("the payment item of «Чому ми»", () => {
+    const originalMethods = process.env.NEXT_PUBLIC_PAYMENT_METHODS;
+
+    afterEach(() => {
+      if (originalMethods === undefined) {
+        delete process.env.NEXT_PUBLIC_PAYMENT_METHODS;
+      } else {
+        process.env.NEXT_PUBLIC_PAYMENT_METHODS = originalMethods;
+      }
+    });
+
+    it("does not promise instalments when the payment methods are unset", async () => {
+      delete process.env.NEXT_PUBLIC_PAYMENT_METHODS;
+      await renderHome();
+
+      const trust = screen.getByRole("region", { name: dict.home.trustAria });
+      expect(trust.textContent).not.toMatch(/частинами/i);
+      expect(trust.textContent).toContain(
+        dict.home.trustPayment.onDelivery.title,
+      );
+    });
+
+    it("promises instalments, without «без переплат», once they are switched on", async () => {
+      process.env.NEXT_PUBLIC_PAYMENT_METHODS = "ONLINE,INSTALLMENTS";
+      await renderHome();
+
+      const trust = screen.getByRole("region", { name: dict.home.trustAria });
+      expect(trust.textContent).toContain("Оплата частинами");
+      expect(trust.textContent).not.toMatch(/без переплат/i);
+    });
   });
 
   it("swaps in the saved device's panel, with its product rail, in the same first slot", async () => {

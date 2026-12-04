@@ -397,7 +397,9 @@ export const dict = {
 
     // Trust bar — four reassurance items (icon + title + subtitle) under the
     // «Акції» block (Д3-2 Homepage §5). «Відправка», not «Доставка»: the shop
-    // sends the same day, the carrier takes its own time.
+    // sends the same day, the carrier takes its own time. Only the first three
+    // are static; the fourth follows the enabled payment methods
+    // (`trustPayment`, TASK-2699).
     trustAria: "Чому ми",
     trust: [
       {
@@ -411,10 +413,6 @@ export const dict = {
       {
         title: "Повернення 14 днів",
         subtitle: "Легкий обмін і повернення",
-      },
-      {
-        title: "Оплата частинами",
-        subtitle: "Від 3 платежів без переплат",
       },
     ],
 
@@ -465,6 +463,24 @@ export const dict = {
         "Підпишіться на розсилку та отримуйте добірки новинок і персональні промокоди.",
       // The social buttons come from «Контакти магазину» (TASK-741); the old
       // `href: "#"` list here was dead and is gone (TASK-873).
+    },
+
+    // TASK-2699 — the fourth «Чому ми» item, picked by the payment methods the
+    // deployment actually offers: instalments → card online → on delivery.
+    // Never «без переплат»: the bank sets the instalment terms, not the shop.
+    trustPayment: {
+      installments: {
+        title: "Оплата частинами",
+        subtitle: "Розстрочка від банку",
+      },
+      online: {
+        title: "Безпечна оплата",
+        subtitle: "Картка онлайн або при отриманні",
+      },
+      onDelivery: {
+        title: "Оплата при отриманні",
+        subtitle: "На відділенні Нової Пошти",
+      },
     },
   },
 
