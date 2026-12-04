@@ -68,6 +68,8 @@ import {
   cartEmptyError,
   ParcelReturnRefusedError,
   parcelReturnHttpError,
+  OrderLinesRefusedException,
+  type RefusedOrderLine,
 } from './order.errors';
 import { parcelReturnRefusal } from './parcel-return';
 import {
@@ -443,17 +445,28 @@ export class OrderService {
     // decrement stock, and trigger a confirmation email. Checkout is where
     // "withdrawn from sale" is finally enforced. The active check runs before the
     // stock check so a withdrawn item reports "no longer available", not a stock
-    // figure the shopper can never act on.
+    // figure the shopper can never act on. TASK-2442: every failing line is
+    // collected and refused at once, so the shopper fixes the cart in one go.
+    const refusedLines: RefusedOrderLine[] = [];
     for (const item of cart.items) {
       // `isCategoryOnSale`: the category AND its ancestor chain (TASK-1032).
       if (!item.product.isActive || !isCategoryOnSale(item.product.category)) {
-        throw new BadRequestException(`Product "${item.product.name}" is no longer available`);
+        refusedLines.push({
+          productId: item.productId,
+          name: item.product.name,
+          reason: 'UNAVAILABLE',
+        });
+      } else if (item.quantity > item.product.stock) {
+        refusedLines.push({
+          productId: item.productId,
+          name: item.product.name,
+          reason: 'INSUFFICIENT_STOCK',
+          available: item.product.stock,
+        });
       }
-      if (item.quantity > item.product.stock) {
-        throw new BadRequestException(
-          `Insufficient stock for "${item.product.name}" — ${item.product.stock} available`,
-        );
-      }
+    }
+    if (refusedLines.length > 0) {
+      throw new OrderLinesRefusedException(refusedLines);
     }
 
     // `paymentMethod` (resolved at the top, TASK-2010): absent means cash on
@@ -1910,6 +1923,10 @@ export class OrderService {
     const products = await this.orderRepository.findOrderableProducts(productIds);
     const byId = new Map(products.map((product) => [product.id, product]));
 
+    // TASK-2442: every refused line is collected and reported at once (by
+    // product, the first refusal of a product wins), the same refusal checkout
+    // gives — the panel marks each line from `lines`.
+    const refused = new Map<string, RefusedOrderLine>();
     const items = dto.items.map((line) => {
       const product = byId.get(line.productId);
 
@@ -1917,13 +1934,23 @@ export class OrderService {
         throw new BadRequestException('One of the selected products no longer exists');
       }
       if (!product.isActive || !isCategoryOnSale(product.category)) {
-        throw new BadRequestException(`Product "${product.name}" is no longer available`);
-      }
-      const available = product.stock + (released.get(line.productId) ?? 0);
-      if (line.quantity > available) {
-        throw new BadRequestException(
-          `Insufficient stock for "${product.name}" — ${available} available`,
-        );
+        if (!refused.has(line.productId)) {
+          refused.set(line.productId, {
+            productId: line.productId,
+            name: product.name,
+            reason: 'UNAVAILABLE',
+          });
+        }
+      } else {
+        const available = product.stock + (released.get(line.productId) ?? 0);
+        if (line.quantity > available && !refused.has(line.productId)) {
+          refused.set(line.productId, {
+            productId: line.productId,
+            name: product.name,
+            reason: 'INSUFFICIENT_STOCK',
+            available,
+          });
+        }
       }
 
       return {
@@ -1933,6 +1960,9 @@ export class OrderService {
         name: product.name,
       };
     });
+    if (refused.size > 0) {
+      throw new OrderLinesRefusedException([...refused.values()]);
+    }
 
     // TASK-484: minted here, hashed on the way to the database, returned raw to
     // the caller exactly once. Same two helpers guest checkout uses — "nothing

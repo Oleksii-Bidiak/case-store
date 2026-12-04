@@ -22,7 +22,11 @@
  * so callers fall back to their own copy with `?? dict…`.
  */
 
-import { PublishBlocker } from "@/shared/api/generated/models";
+import {
+  PublishBlocker,
+  RefusedOrderLineReason,
+  type RefusedOrderLineEntity,
+} from "@/shared/api/generated/models";
 
 interface ApiErrorBody {
   statusCode?: unknown;
@@ -113,6 +117,42 @@ export function apiErrorCurrentStock(error: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0
     ? value
     : undefined;
+}
+
+/**
+ * The `lines` a PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK order refusal carries
+ * (TASK-2442) — each refused line by product. Validated per entry: an entry
+ * without a string `productId` or with an unknown `reason` is dropped, and
+ * `available` survives only as a whole number ≥ 0. `undefined` when nothing
+ * usable is left, so the caller falls back to its generic copy.
+ */
+export function apiErrorRefusedLines(
+  error: unknown,
+): RefusedOrderLineEntity[] | undefined {
+  const value = (errorBody(error) as { lines?: unknown } | undefined)?.lines;
+  if (!Array.isArray(value)) return undefined;
+  const reasons = Object.values(RefusedOrderLineReason) as unknown[];
+  const lines = value.flatMap((item): RefusedOrderLineEntity[] => {
+    if (!item || typeof item !== "object") return [];
+    const { productId, name, reason, available } = item as Record<
+      string,
+      unknown
+    >;
+    if (typeof productId !== "string" || !reasons.includes(reason)) return [];
+    return [
+      {
+        productId,
+        name: typeof name === "string" ? name : "",
+        reason: reason as RefusedOrderLineReason,
+        ...(typeof available === "number" &&
+        Number.isInteger(available) &&
+        available >= 0
+          ? { available }
+          : {}),
+      },
+    ];
+  });
+  return lines.length > 0 ? lines : undefined;
 }
 
 /** HTTP status of a failed request, when there is one. */

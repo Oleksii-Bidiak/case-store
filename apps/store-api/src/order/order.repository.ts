@@ -60,6 +60,7 @@ import {
   orderPaymentInProgressError,
   ParcelReturnRefusedError,
   staleOrderError,
+  stockTakenByRaceError,
 } from './order.errors';
 import { parcelReturnRefusal, type ParcelReturnFacts } from './parcel-return';
 import { centsToString, sumLineCents, toCents } from '../addon-service';
@@ -405,7 +406,8 @@ export class OrderRepository {
    * @throws ConflictException `CART_ALREADY_ORDERED` when a concurrent request
    *   (double click, two tabs) already turned these cart lines into an order —
    *   see {@link cartAlreadyOrderedError}.
-   * @throws ConflictException when a variant has insufficient stock at commit
+   * @throws OrderLinesRefusedException (409, `INSUFFICIENT_STOCK`, TASK-2442) when a
+   *   variant has insufficient stock at commit
    *   time. The service performs an early best-effort check, but that read is
    *   a TOCTOU window: two concurrent orders for the last unit could both pass
    *   it. The authoritative guard is the conditional `updateMany` below
@@ -597,9 +599,7 @@ export class OrderRepository {
       for (const item of cartItems) {
         const count = await takeStock(tx, item.productId, item.quantity);
         if (count === 0) {
-          throw new ConflictException(
-            `Insufficient stock for "${item.product.name}" — please review your cart`,
-          );
+          throw stockTakenByRaceError(item.productId, item.product.name);
         }
       }
 
@@ -668,7 +668,8 @@ export class OrderRepository {
    * `WHERE stock >= quantity` decrement, so an operator cannot oversell any more
    * than a shopper can.
    *
-   * @throws ConflictException when a line's stock is gone at commit time.
+   * @throws OrderLinesRefusedException (409, `INSUFFICIENT_STOCK`, TASK-2442) when a
+   *   line's stock is gone at commit time.
    */
   async createManual(params: ManualOrderParams, changedBy: string | null): Promise<OrderWithItems> {
     const order = await this.prisma.$transaction((tx) =>
@@ -773,9 +774,7 @@ export class OrderRepository {
     for (const item of params.items) {
       const count = await takeStock(tx, item.productId, item.quantity);
       if (count === 0) {
-        throw new ConflictException(
-          `Insufficient stock for "${item.name}" — please review the order`,
-        );
+        throw stockTakenByRaceError(item.productId, item.name);
       }
     }
 

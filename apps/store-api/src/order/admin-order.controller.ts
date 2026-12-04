@@ -33,6 +33,9 @@ import {
   OrderCustomerData,
   OrderStatusHistoryEntity,
   OrderCopyDraftEntity,
+  ORDER_LINES_REFUSED_400,
+  ORDER_LINES_REFUSED_409,
+  OrderLinesRefusedErrorBody,
 } from './entities';
 import {
   AdminOrderListQueryDto,
@@ -324,10 +327,18 @@ export class AdminOrderController {
   })
   @ApiResponse({
     status: 400,
+    type: OrderLinesRefusedErrorBody,
     description:
-      'No customer identified, a product is unavailable, stock is short, or a DELIVERY_* refusal ' +
+      'No customer identified, or a DELIVERY_* refusal ' +
       '(method switched off, payment not admitted, NP without city ref, pickup point missing or ' +
-      'inactive, shipping cost on a method other than OTHER)',
+      'inactive, shipping cost on a method other than OTHER). ' +
+      ORDER_LINES_REFUSED_400,
+  })
+  @ApiResponse({
+    status: 409,
+    type: OrderLinesRefusedErrorBody,
+    description:
+      ORDER_LINES_REFUSED_409 + ' Also the copy refusals of `copyOfOrderId` (TASK-2048).',
   })
   @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
   async create(

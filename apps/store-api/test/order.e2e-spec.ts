@@ -27,12 +27,13 @@ import { MailService } from '../src/mail/mail.service';
 import { NotificationOutboxService } from '../src/notification-outbox';
 import { ShopNotifier } from '../src/notification/shop-notifier.service';
 import { NovaPoshtaClient } from '../src/delivery';
-import { orderPaymentInProgressError } from '../src/order/order.errors';
+import { orderPaymentInProgressError, stockTakenByRaceError } from '../src/order/order.errors';
 import type { OrderWithItems } from '../src/order/order.types';
 import { PrismaService } from '../src/prisma';
 import { PermissionRepository } from '../src/auth/permissions';
 import { createPermissionRepositoryMock } from './permission-repository.mock';
 import { ParcelReturnRefusedError } from '../src/order/order.errors';
+import { HttpExceptionFilter } from '../src/common/filters';
 import { createGlobalValidationPipe } from '../src/common/pipes';
 
 /**
@@ -380,6 +381,9 @@ describe('OrderController (e2e)', () => {
     app.use(cookieParser());
 
     app.useGlobalPipes(createGlobalValidationPipe());
+    // The production error envelope (main.ts), so a pass-through key such as the
+    // refused `lines` (TASK-2442) is asserted as clients receive it.
+    app.useGlobalFilters(moduleFixture.get(HttpExceptionFilter));
 
     app.setGlobalPrefix('api', { exclude: ['health'] });
 
@@ -997,6 +1001,50 @@ describe('OrderController (e2e)', () => {
         .expect(403);
 
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+    });
+
+    // TASK-2442: a refused line reaches the client coded, in Ukrainian, with `lines`.
+    it('400 PRODUCT_UNAVAILABLE with `lines` for a line withdrawn from sale', async () => {
+      const token = generateAccessToken(userA.id, userA.role);
+      cartRepositoryMock.findByUserId.mockResolvedValue(
+        makeCart(userA.id, [{ ...cartItem, product: { ...cartItem.product, isActive: false } }]),
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/api/orders')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ shippingAddress: validAddress })
+        .expect(400);
+
+      expect(res.body).toMatchObject({
+        error: 'PRODUCT_UNAVAILABLE',
+        message: 'Товар «iPhone 15 Pro Case» більше не продається — приберіть його з кошика',
+        lines: [{ productId: 'prod-e2e-1', name: 'iPhone 15 Pro Case', reason: 'UNAVAILABLE' }],
+      });
+      expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+    });
+
+    it('409 INSUFFICIENT_STOCK with the one line when a racing order took the stock', async () => {
+      const token = generateAccessToken(userA.id, userA.role);
+      cartRepositoryMock.findByUserId.mockResolvedValue(makeCart(userA.id));
+      orderRepositoryMock.createFromCart.mockRejectedValue(
+        stockTakenByRaceError('prod-e2e-1', 'iPhone 15 Pro Case'),
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/api/orders')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ shippingAddress: validAddress })
+        .expect(409);
+
+      expect(res.body).toMatchObject({
+        error: 'INSUFFICIENT_STOCK',
+        message: 'Товар «iPhone 15 Pro Case» щойно закінчився — приберіть його з кошика',
+        lines: [
+          { productId: 'prod-e2e-1', name: 'iPhone 15 Pro Case', reason: 'INSUFFICIENT_STOCK' },
+        ],
+      });
+      expect(res.body.lines[0]).not.toHaveProperty('available');
     });
 
     it('should return 400 when shippingAddress is missing', async () => {

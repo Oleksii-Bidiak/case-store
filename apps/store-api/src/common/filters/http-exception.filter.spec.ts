@@ -12,6 +12,7 @@ import { HttpExceptionFilter } from './http-exception.filter';
 import { RetryAfterException } from './retry-after.exception';
 import { ValidationFailedException } from './validation-failed.exception';
 import { ProductNotReadyException, ProductStockChangedException } from '../../product';
+import { OrderLinesRefusedException } from '../../order';
 
 // Sentry is stubbed so the spec asserts capture behaviour without any DSN/network.
 jest.mock('@sentry/nestjs', () => ({
@@ -244,6 +245,33 @@ describe('HttpExceptionFilter', () => {
       );
 
       expect(jsonMock.mock.calls[0][0]).not.toHaveProperty('currentStock');
+    });
+  });
+
+  // TASK-2442: the fifth. A refused order names each refused line.
+  describe('OrderLinesRefusedException', () => {
+    it('passes lines through with the line code', () => {
+      const lines = [
+        { productId: 'p1', name: 'Чохол', reason: 'INSUFFICIENT_STOCK' as const, available: 2 },
+      ];
+      filter.catch(new OrderLinesRefusedException(lines), createHost('/api/orders', 'POST'));
+
+      expect(statusMock).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
+      expect(jsonMock.mock.calls[0][0]).toMatchObject({
+        statusCode: 400,
+        error: 'INSUFFICIENT_STOCK',
+        message: expect.any(String),
+        lines,
+      });
+    });
+
+    it('drops a lines key carried by any other exception body', () => {
+      filter.catch(
+        new ConflictException({ error: 'INSUFFICIENT_STOCK', message: 'm', lines: [] }),
+        createHost(),
+      );
+
+      expect(jsonMock.mock.calls[0][0]).not.toHaveProperty('lines');
     });
   });
 });

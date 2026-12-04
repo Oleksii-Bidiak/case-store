@@ -13709,13 +13709,27 @@
             }
           },
           "400": {
-            "description": "Empty cart, insufficient stock, or missing guest contact details. For a guest without `contact.createAccount` (TASK-2010): `DISCOUNT_ACCOUNT_REQUIRED` for a `discountCode`, `PAYMENT_ACCOUNT_REQUIRED` for ONLINE / INSTALLMENTS."
+            "description": "Empty cart, or missing guest contact details. For a guest without `contact.createAccount` (TASK-2010): `DISCOUNT_ACCOUNT_REQUIRED` for a `discountCode`, `PAYMENT_ACCOUNT_REQUIRED` for ONLINE / INSTALLMENTS. PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK (TASK-2442) — lines withdrawn from sale or short of stock; `lines` lists every refused line (PRODUCT_UNAVAILABLE when any line is withdrawn), `message` is one Ukrainian sentence naming the products.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLinesRefusedErrorBody"
+                }
+              }
+            }
           },
           "404": {
             "description": "Cart not found"
           },
           "409": {
-            "description": "`ACCOUNT_EXISTS` — `contact.createAccount: true` on an address that already has an account (sign in instead; nothing was written). Also stock or promo-cap conflicts."
+            "description": "`ACCOUNT_EXISTS` — `contact.createAccount: true` on an address that already has an account (sign in instead; nothing was written). INSUFFICIENT_STOCK (TASK-2442) — a racing order took the last units while this one was being written; nothing was written, `lines` holds that one line without `available`. Also promo-cap conflicts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLinesRefusedErrorBody"
+                }
+              }
+            }
           },
           "429": {
             "description": "Too many requests — rate limit exceeded"
@@ -14412,10 +14426,27 @@
             }
           },
           "400": {
-            "description": "No customer identified, a product is unavailable, stock is short, or a DELIVERY_* refusal (method switched off, payment not admitted, NP without city ref, pickup point missing or inactive, shipping cost on a method other than OTHER)"
+            "description": "No customer identified, or a DELIVERY_* refusal (method switched off, payment not admitted, NP without city ref, pickup point missing or inactive, shipping cost on a method other than OTHER). PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK (TASK-2442) — lines withdrawn from sale or short of stock; `lines` lists every refused line (PRODUCT_UNAVAILABLE when any line is withdrawn), `message` is one Ukrainian sentence naming the products.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLinesRefusedErrorBody"
+                }
+              }
+            }
           },
           "403": {
             "description": "Forbidden — admin access required"
+          },
+          "409": {
+            "description": "INSUFFICIENT_STOCK (TASK-2442) — a racing order took the last units while this one was being written; nothing was written, `lines` holds that one line without `available`. Also the copy refusals of `copyOfOrderId` (TASK-2048).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLinesRefusedErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -33106,6 +33137,73 @@
         },
         "required": [
           "shippingAddress"
+        ]
+      },
+      "RefusedOrderLineReason": {
+        "type": "string",
+        "enum": [
+          "UNAVAILABLE",
+          "INSUFFICIENT_STOCK"
+        ],
+        "description": "UNAVAILABLE — withdrawn from sale; INSUFFICIENT_STOCK — not enough on the shelf"
+      },
+      "RefusedOrderLineEntity": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "description": "The refused line’s product"
+          },
+          "name": {
+            "type": "string",
+            "description": "The product’s name, as the refusal sentence names it"
+          },
+          "reason": {
+            "description": "UNAVAILABLE — withdrawn from sale; INSUFFICIENT_STOCK — not enough on the shelf",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RefusedOrderLineReason"
+              }
+            ]
+          },
+          "available": {
+            "type": "number",
+            "minimum": 0,
+            "description": "INSUFFICIENT_STOCK from the pre-check (400) only: how many units the shelf holds. Absent on the 409 race, where the stock is not read"
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "reason"
+        ]
+      },
+      "OrderLinesRefusedErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "example": 400
+          },
+          "error": {
+            "type": "string",
+            "example": "INSUFFICIENT_STOCK"
+          },
+          "message": {
+            "type": "string"
+          },
+          "lines": {
+            "description": "Present for PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK only: every refused line (400), or the one line the race emptied (409)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefusedOrderLineEntity"
+            }
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
         ]
       },
       "OrderLookupDto": {

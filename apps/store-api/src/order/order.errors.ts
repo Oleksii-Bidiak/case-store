@@ -1,4 +1,10 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  NotFoundException,
+} from '@nestjs/common';
 import { DeliveryMethod } from '@prisma/client';
 import type { OrderStatus } from '@prisma/client';
 import type { PayoutRefusal, ReceiptRefusal } from './order-money';
@@ -424,6 +430,109 @@ export function deliveryPickupPointUnavailableError(): BadRequestException {
     error: DeliveryOrderErrorCode.PICKUP_POINT_UNAVAILABLE,
     message: 'Обраний пункт самовивозу більше недоступний — оберіть інший',
   });
+}
+
+// ─── Order lines refused at checkout (TASK-2442) ────────────────────────────
+
+/**
+ * Stable codes for an order refused over its LINES: a product withdrawn from
+ * sale, or not enough of it on the shelf (names fixed by B-13 / TASK-2087).
+ *
+ * Same envelope and same audience as the `DELIVERY_*` codes above — the
+ * storefront shows the message verbatim, so it is one plain Ukrainian sentence
+ * that names the product and says what to do. The structured detail rides in
+ * `lines` (see {@link OrderLinesRefusedException}); clients key per-line UI off
+ * that, never off the sentence.
+ *
+ * Code rule when lines fail for different reasons: any UNAVAILABLE line makes
+ * the whole refusal PRODUCT_UNAVAILABLE (the cart must lose a line, not just a
+ * quantity); otherwise INSUFFICIENT_STOCK.
+ */
+export const CheckoutLineErrorCode = {
+  /** A line's product (or its category chain) is no longer on sale. */
+  PRODUCT_UNAVAILABLE: 'PRODUCT_UNAVAILABLE',
+  /** A line asks for more than the shelf holds. */
+  INSUFFICIENT_STOCK: 'INSUFFICIENT_STOCK',
+} as const;
+
+export type CheckoutLineErrorCode =
+  (typeof CheckoutLineErrorCode)[keyof typeof CheckoutLineErrorCode];
+
+/** Why one line was refused. */
+export type RefusedOrderLineReason = 'UNAVAILABLE' | 'INSUFFICIENT_STOCK';
+
+/**
+ * One refused line. `available` is the stock the pre-check saw; it is absent
+ * when the shortfall was found by the in-transaction decrement (a race), where
+ * the number is not read.
+ */
+export interface RefusedOrderLine {
+  productId: string;
+  name: string;
+  reason: RefusedOrderLineReason;
+  available?: number;
+}
+
+function refusedLinePhrase(line: RefusedOrderLine): string {
+  if (line.reason === 'UNAVAILABLE') {
+    return `«${line.name}» — не продається`;
+  }
+  return line.available
+    ? `«${line.name}» — лише ${line.available} шт.`
+    : `«${line.name}» — закінчився`;
+}
+
+/** The shopper-facing sentence for a set of refused lines (at least one). */
+export function refusedLinesMessage(lines: readonly RefusedOrderLine[]): string {
+  if (lines.length > 1) {
+    return (
+      `Змінилась наявність товарів у кошику (${lines.map(refusedLinePhrase).join(', ')}) — ` +
+      'перегляньте кошик'
+    );
+  }
+  const [line] = lines;
+  if (line.reason === 'UNAVAILABLE') {
+    return `Товар «${line.name}» більше не продається — приберіть його з кошика`;
+  }
+  if (line.available) {
+    return `Товару «${line.name}» лишилось лише ${line.available} шт. — зменште кількість`;
+  }
+  return `Товар «${line.name}» щойно закінчився — приберіть його з кошика`;
+}
+
+/**
+ * The refusal of an order over its lines (TASK-2442): 400 from the pre-check
+ * (every failing line at once), 409 from the stock decrement inside the
+ * transaction (a racing order took the last units). `lines` reaches the client
+ * because `HttpExceptionFilter` passes it through for an instance of THIS class
+ * only — the same by-class terms as `blockers` and `currentStock`.
+ */
+export class OrderLinesRefusedException extends HttpException {
+  readonly lines: readonly RefusedOrderLine[];
+
+  constructor(
+    lines: readonly RefusedOrderLine[],
+    status: HttpStatus.BAD_REQUEST | HttpStatus.CONFLICT = HttpStatus.BAD_REQUEST,
+  ) {
+    super(
+      {
+        error: lines.some((line) => line.reason === 'UNAVAILABLE')
+          ? CheckoutLineErrorCode.PRODUCT_UNAVAILABLE
+          : CheckoutLineErrorCode.INSUFFICIENT_STOCK,
+        message: refusedLinesMessage(lines),
+      },
+      status,
+    );
+    this.lines = lines;
+  }
+}
+
+/** 409 for the stock decrement that found the shelf emptied by a racing order. */
+export function stockTakenByRaceError(productId: string, name: string): OrderLinesRefusedException {
+  return new OrderLinesRefusedException(
+    [{ productId, name, reason: 'INSUFFICIENT_STOCK' }],
+    HttpStatus.CONFLICT,
+  );
 }
 
 /**

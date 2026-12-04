@@ -11,6 +11,7 @@ import {
 } from '@prisma/client';
 import { PENDING_STALE_HOURS } from '../dashboard/dashboard.types';
 import { OrderRepository } from './order.repository';
+import { OrderLinesRefusedException } from './order.errors';
 import type { OrderMoneyRepository } from './order-money.repository';
 import { PrismaService } from '../prisma';
 import {
@@ -271,7 +272,11 @@ describe('OrderRepository', () => {
       takeStockMock.mockResolvedValue(0);
       prismaMock.$transaction.mockImplementation(async (cb: (t: typeof tx) => unknown) => cb(tx));
 
-      await expect(repository.createFromCart(baseParams)).rejects.toThrow(ConflictException);
+      // TASK-2442: the coded refusal, with the line the race emptied.
+      await expect(repository.createFromCart(baseParams)).rejects.toMatchObject({
+        status: 409,
+        lines: [expect.objectContaining({ reason: 'INSUFFICIENT_STOCK' })],
+      });
     });
 
     // ── TASK-103-F: in-transaction afterCreate hook (mail-outbox enqueue seam) ──
@@ -408,7 +413,7 @@ describe('OrderRepository', () => {
 
       await expect(
         repository.createFromCart({ ...baseParams, userId: null, account: { create } }),
-      ).rejects.toThrow(ConflictException);
+      ).rejects.toThrow(OrderLinesRefusedException);
       // Proven against a real Postgres in test/order-create-from-cart.int-spec.ts.
       expect(create).toHaveBeenCalledWith(tx);
     });
@@ -3711,7 +3716,7 @@ describe('OrderRepository', () => {
           { sourceOrderId: 'source-1', cancelOriginal: true },
           'admin-uuid-1',
         ),
-      ).rejects.toThrow(ConflictException);
+      ).rejects.toThrow(OrderLinesRefusedException);
       // One transaction for both: the throw is what makes Postgres undo the cancel.
       expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
       expect(moneyMock.insertEntry).not.toHaveBeenCalled();

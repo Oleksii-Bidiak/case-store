@@ -4,6 +4,7 @@ import {
   apiErrorCurrentStock,
   apiErrorFieldErrors,
   apiErrorMessage,
+  apiErrorRefusedLines,
   apiErrorStatus,
   isStaleWriteError,
 } from "./api-error-message";
@@ -154,6 +155,61 @@ describe("apiErrorCurrentStock", () => {
     expect(apiErrorCurrentStock(changed(-1))).toBeUndefined();
     expect(apiErrorCurrentStock(changed(1.5))).toBeUndefined();
     expect(apiErrorCurrentStock(new Error("Network Error"))).toBeUndefined();
+  });
+});
+
+/** TASK-2442: the refused lines of a PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK. */
+describe("apiErrorRefusedLines", () => {
+  const refused = (lines: unknown) =>
+    axiosError(400, {
+      statusCode: 400,
+      error: "INSUFFICIENT_STOCK",
+      message: "m",
+      lines,
+    });
+
+  it("returns the lines, keeping a valid count only", () => {
+    expect(
+      apiErrorRefusedLines(
+        refused([
+          { productId: "p1", name: "A", reason: "UNAVAILABLE" },
+          {
+            productId: "p2",
+            name: "B",
+            reason: "INSUFFICIENT_STOCK",
+            available: 2,
+          },
+          {
+            productId: "p3",
+            name: "C",
+            reason: "INSUFFICIENT_STOCK",
+            available: -1,
+          },
+        ]),
+      ),
+    ).toEqual([
+      { productId: "p1", name: "A", reason: "UNAVAILABLE" },
+      {
+        productId: "p2",
+        name: "B",
+        reason: "INSUFFICIENT_STOCK",
+        available: 2,
+      },
+      { productId: "p3", name: "C", reason: "INSUFFICIENT_STOCK" },
+    ]);
+  });
+
+  it("drops malformed entries and returns undefined when none is left", () => {
+    expect(
+      apiErrorRefusedLines(
+        refused([{ productId: 1, reason: "UNAVAILABLE" }, { reason: "GONE" }]),
+      ),
+    ).toBeUndefined();
+    expect(apiErrorRefusedLines(refused("p1"))).toBeUndefined();
+    expect(
+      apiErrorRefusedLines(axiosError(400, { error: "X" })),
+    ).toBeUndefined();
+    expect(apiErrorRefusedLines(new Error("Network Error"))).toBeUndefined();
   });
 });
 

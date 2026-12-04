@@ -20,7 +20,7 @@ import {
 import { OrderRepository } from './order.repository';
 import { OrderLookupRepository } from './order-lookup.repository';
 import { OrderService } from './order.service';
-import { ParcelReturnRefusedError } from './order.errors';
+import { OrderLinesRefusedException, ParcelReturnRefusedError } from './order.errors';
 import { confirmsPaymentOfLiveOrder } from './shop-order-ping';
 import { OrderEntity, PublicOrderEntity, type PublicOrderRow } from './entities';
 import { CartService, type CartWithItems } from '../cart';
@@ -754,7 +754,9 @@ describe('OrderService', () => {
     it('should throw BadRequestException when a position has insufficient stock', async () => {
       cartServiceMock.loadForCheckout.mockResolvedValue(cartWithLowStock);
 
-      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
     });
 
@@ -776,7 +778,9 @@ describe('OrderService', () => {
       };
       cartServiceMock.loadForCheckout.mockResolvedValue(cartWithInactiveProduct);
 
-      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
     });
 
@@ -797,7 +801,9 @@ describe('OrderService', () => {
       };
       cartServiceMock.loadForCheckout.mockResolvedValue(cartWithWithdrawnCategory);
 
-      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
     });
 
@@ -818,8 +824,90 @@ describe('OrderService', () => {
       };
       cartServiceMock.loadForCheckout.mockResolvedValue(cartUnderWithdrawnParent);
 
-      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+    });
+
+    // ─── TASK-2442: coded line refusals ─────────────────────────────────────────
+
+    it('refuses a short line with INSUFFICIENT_STOCK, the line and a Ukrainian sentence', async () => {
+      cartServiceMock.loadForCheckout.mockResolvedValue(cartWithLowStock);
+
+      const error = (await service
+        .createOrder(userActor, createDto)
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error).toBeInstanceOf(OrderLinesRefusedException);
+      expect(error.getStatus()).toBe(400);
+      expect(error.getResponse()).toEqual({
+        error: 'INSUFFICIENT_STOCK',
+        message: 'Товару «iPhone 15 Pro Case» лишилось лише 1 шт. — зменште кількість',
+      });
+      expect(error.lines).toEqual([
+        {
+          productId: 'product-uuid-1',
+          name: 'iPhone 15 Pro Case',
+          reason: 'INSUFFICIENT_STOCK',
+          available: 1,
+        },
+      ]);
+    });
+
+    it('reports every failing line at once — any withdrawn line makes it PRODUCT_UNAVAILABLE', async () => {
+      const [first, second] = cartWithItems.items;
+      cartServiceMock.loadForCheckout.mockResolvedValue({
+        ...cartWithItems,
+        items: [
+          { ...first, quantity: 5, product: { ...first.product, stock: 2 } },
+          { ...second, product: { ...second.product, isActive: false } },
+        ],
+      });
+
+      const error = (await service
+        .createOrder(userActor, createDto)
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error).toBeInstanceOf(OrderLinesRefusedException);
+      expect(error.getResponse()).toEqual({
+        error: 'PRODUCT_UNAVAILABLE',
+        message:
+          'Змінилась наявність товарів у кошику («iPhone 15 Pro Case» — лише 2 шт., ' +
+          '«Screen Protector» — не продається) — перегляньте кошик',
+      });
+      expect(error.lines).toEqual([
+        {
+          productId: 'product-uuid-1',
+          name: 'iPhone 15 Pro Case',
+          reason: 'INSUFFICIENT_STOCK',
+          available: 2,
+        },
+        { productId: 'product-uuid-2', name: 'Screen Protector', reason: 'UNAVAILABLE' },
+      ]);
+      expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+    });
+
+    it('reports a withdrawn line as UNAVAILABLE even when it is also short', async () => {
+      const [first] = cartWithItems.items;
+      cartServiceMock.loadForCheckout.mockResolvedValue({
+        ...cartWithItems,
+        items: [
+          { ...first, quantity: 5, product: { ...first.product, stock: 0, isActive: false } },
+        ],
+      });
+
+      const error = (await service
+        .createOrder(userActor, createDto)
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error.getResponse()).toEqual({
+        error: 'PRODUCT_UNAVAILABLE',
+        message: 'Товар «iPhone 15 Pro Case» більше не продається — приберіть його з кошика',
+      });
+      expect(error.lines).toEqual([
+        { productId: 'product-uuid-1', name: 'iPhone 15 Pro Case', reason: 'UNAVAILABLE' },
+      ]);
     });
   });
 
@@ -2965,7 +3053,9 @@ describe('OrderService', () => {
         { ...catalogueProduct, isActive: false },
       ]);
 
-      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(BadRequestException);
+      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createManual).not.toHaveBeenCalled();
     });
 
@@ -2974,7 +3064,9 @@ describe('OrderService', () => {
         { ...catalogueProduct, category: { isActive: false, ancestorsActive: true } },
       ]);
 
-      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(BadRequestException);
+      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
     });
 
     it('refuses to oversell — an operator is not an exemption', async () => {
@@ -2982,7 +3074,51 @@ describe('OrderService', () => {
         { ...catalogueProduct, stock: 1 },
       ]);
 
-      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(BadRequestException);
+      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
+      expect(orderRepositoryMock.createManual).not.toHaveBeenCalled();
+    });
+
+    // TASK-2442: the same coded refusal checkout gives, every failing line at once.
+    it('reports every refused line together, a withdrawn one as UNAVAILABLE first', async () => {
+      orderRepositoryMock.findOrderableProducts.mockResolvedValue([
+        { ...catalogueProduct, stock: 1 },
+        // Withdrawn AND short: withdrawal is what the operator can act on.
+        {
+          ...catalogueProduct,
+          id: 'product-uuid-2',
+          name: 'Screen Protector',
+          stock: 0,
+          isActive: false,
+        },
+      ]);
+
+      const error = (await service
+        .adminCreateOrder(
+          {
+            ...dto,
+            items: [
+              { productId: 'product-uuid-1', quantity: 2 },
+              { productId: 'product-uuid-2', quantity: 1 },
+            ],
+          },
+          ADMIN_ID,
+        )
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error).toBeInstanceOf(OrderLinesRefusedException);
+      expect(error.getStatus()).toBe(400);
+      expect(error.getResponse()).toMatchObject({ error: 'PRODUCT_UNAVAILABLE' });
+      expect(error.lines).toEqual([
+        {
+          productId: 'product-uuid-1',
+          name: 'iPhone 15 Pro Case',
+          reason: 'INSUFFICIENT_STOCK',
+          available: 1,
+        },
+        { productId: 'product-uuid-2', name: 'Screen Protector', reason: 'UNAVAILABLE' },
+      ]);
       expect(orderRepositoryMock.createManual).not.toHaveBeenCalled();
     });
 
@@ -4104,7 +4240,9 @@ describe('OrderService', () => {
         items: cartWithLowStock.items,
       });
 
-      await expect(service.createOrder(guestActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(guestActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
     });
 
     it('mints no token at all for an account order', async () => {
@@ -6274,7 +6412,7 @@ describe('OrderService', () => {
       it('refuses the last unit when the original stays live', async () => {
         await expect(
           service.adminCreateOrder({ ...dto, cancelOriginal: false }, ADMIN_ID),
-        ).rejects.toThrow(BadRequestException);
+        ).rejects.toThrow(OrderLinesRefusedException);
         expect(orderRepositoryMock.createManualCopy).not.toHaveBeenCalled();
       });
 
