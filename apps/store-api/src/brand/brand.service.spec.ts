@@ -143,7 +143,10 @@ describe('BrandService', () => {
     it('maps the live product count and keeps the logo on every row (TASK-840)', async () => {
       brandRepositoryMock.findAllAdmin.mockResolvedValue({
         brands: [
-          { brand: { ...mockBrand, logo: 'https://cdn.example.com/spigen.svg' }, productCount: 0 },
+          {
+            brand: { ...mockBrand, logo: 'http://localhost:3001/uploads/content/spigen.webp' },
+            productCount: 0,
+          },
         ],
         total: 1,
       });
@@ -153,7 +156,7 @@ describe('BrandService', () => {
       expect(result.items[0]).toBeInstanceOf(BrandEntity);
       // 0 is a real answer («not in use»), not a missing one.
       expect(result.items[0].productCount).toBe(0);
-      expect(result.items[0].logo).toBe('https://cdn.example.com/spigen.svg');
+      expect(result.items[0].logo).toBe('http://localhost:3001/uploads/content/spigen.webp');
     });
   });
 

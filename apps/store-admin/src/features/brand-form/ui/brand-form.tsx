@@ -141,9 +141,8 @@ export function BrandForm({ readOnly = false, ...props }: BrandFormProps) {
  * «Основне · Логотип · Показувати на сайті» as section cards, the side panel
  * beside them, ONE sticky «Зберегти» that names what is unsaved, errors under
  * the fields with `aria-invalid`, a summary over the form after a failed
- * submit. The logo field keeps all three ways in — a file, the media library
- * (now in the same row) and a link (now folded under «Або посилання на
- * зображення», whose label names the link box itself).
+ * submit. The logo field takes a file or a media-library pick, in one row
+ * (TASK-2477: no link box — only images uploaded to this store).
  *
  * The «Сторінка бренду на сайті» and «Пошук: інші написання» sections of the
  * artboard need API fields that do not exist yet (TASK-1080, TASK-1081).
@@ -193,7 +192,7 @@ function EditableBrandForm({
   const slugValue = useWatch({ control, name: "slug" }) ?? "";
   const effectiveSlug = slugValue.trim() || slugify(nameValue);
 
-  // TASK-424: the logo field takes a FILE as well as a pasted link. The uploaded
+  // TASK-424: the logo field takes a FILE. The uploaded
   // URL goes in through `setValue`, so the form remains the only source of truth
   // for the field (docs/conventions/forms.md).
   const logoValue = useWatch({ control, name: "logo" }) ?? "";
@@ -308,15 +307,12 @@ function EditableBrandForm({
           <FormSectionCard title={f.sectionLogo}>
             <ContentImageField
               id="brand-logo"
-              layout="inline"
               label={f.logo}
-              urlPlaceholder={f.logoPlaceholder}
               copy={{
                 ...f.logoUpload,
                 hint: logoValue.trim() ? f.logoUpload.hint : f.logoHintNew,
               }}
               value={logoValue}
-              urlInput={register("logo")}
               onRemove={() =>
                 setValue("logo", "", {
                   shouldDirty: true,

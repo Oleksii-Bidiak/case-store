@@ -164,7 +164,7 @@ export type SeoSettingsFormValues = z.output<typeof seoSettingsSchema>;
 /**
  * Map parsed form values to the update payload. Blank text fields are dropped so
  * the backend treats them as "not provided" (an empty string would fail the
- * `@IsUrl()` validator on `defaultOgImage`). `noindexSite` and
+ * `@IsOwnUploadUrl()` validator on `defaultOgImage`). `noindexSite` and
  * `additionalSameAsLinks` are always sent (a boolean and an array clear cleanly).
  */
 export function seoSettingsFormValuesToDto(

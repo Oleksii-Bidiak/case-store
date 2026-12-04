@@ -96,9 +96,9 @@ export const blogPostSchema = z
       .min(1, e.authorRequired)
       .max(BLOG_POST_LIMITS.authorName, e.authorMax),
 
-    // TASK-1984 (Rule 5): the DTO's `@IsUrl(BLOG_COVER_URL_OPTIONS)` — an
-    // absolute http(s) link (zod's `.url()` took `mailto:` and `javascript:`)
-    // — and its `@MaxLength(2048)`.
+    // TASK-1984 (Rule 5): an absolute http(s) link (zod's `.url()` took
+    // `mailto:` and `javascript:`) and the DTO's `@MaxLength(2048)`. The API now
+    // narrows it to `@IsOwnUploadUrl` — our own `/uploads/` only (TASK-2477).
     coverImageUrl: optionalHttpUrl(e.coverUrl).refine(
       (value) =>
         value === undefined || value.length <= BLOG_POST_LIMITS.coverImageUrl,

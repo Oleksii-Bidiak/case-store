@@ -11,6 +11,7 @@ import {
 import { Transform } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsExpectedUpdatedAt } from '../../common/concurrency';
+import { IsOwnUploadUrl } from '../../common/validators';
 
 /**
  * Accepts either a bare verification token or a full `<meta ...>` tag copy-pasted
@@ -89,11 +90,14 @@ export class UpdateSeoSettingsDto {
   titleTemplate?: string;
 
   @ApiPropertyOptional({
-    description: 'Default Open Graph / social-preview image URL',
-    example: 'https://casestore.ua/og-default.jpg',
+    description:
+      'Default Open Graph / social-preview image URL — an image uploaded to this store (TASK-2477)',
+    example: 'http://localhost:3001/uploads/content/og-default.webp',
   })
   @IsOptional()
-  @IsUrl({ protocols: ['http', 'https'] }, { message: 'defaultOgImage must be a valid URL' })
+  // TASK-2477: only our own uploads. The admin form omits a blank value (it never
+  // sends `""`); `null` passes `@IsOptional()` and clears the image.
+  @IsOwnUploadUrl({ message: 'defaultOgImage must be an image uploaded to this store' })
   @MaxLength(500)
   defaultOgImage?: string;
 

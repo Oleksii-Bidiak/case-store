@@ -270,7 +270,7 @@ export function BannerForm({
     status: statusValue ?? "DRAFT",
   });
 
-  // TASK-424: the artwork field takes a FILE as well as a pasted link. The
+  // TASK-424: the artwork field takes a FILE (TASK-2477: no pasted link). The
   // uploaded URL is written with `setValue`, which also refreshes the live
   // preview above — it reads the same `imageUrlValue` watcher.
   // TASK-2002: into the media library first, the banner route as fallback.
@@ -280,16 +280,6 @@ export function BannerForm({
     onUploaded: (url) =>
       setValue("imageUrl", url, { shouldDirty: true, shouldValidate: true }),
   });
-  // TASK-1984 (Rule 5d): the DTO's 2048 cap on the URL box too.
-  // `ContentImageField` takes the registration as is, so it is set on the node.
-  const imageUrlRegistration = register("imageUrl");
-  const imageUrlInput = {
-    ...imageUrlRegistration,
-    ref: (element: HTMLInputElement | null) => {
-      imageUrlRegistration.ref(element);
-      if (element) element.maxLength = BANNER_LIMITS.imageUrl;
-    },
-  };
 
   // «Своє…» was picked explicitly (the value may still be empty). A value that
   // is already outside the palette is «Своє…» on its own — derived, not seeded.
@@ -474,11 +464,9 @@ export function BannerForm({
             <ContentImageField
               id="banner-image"
               label={f.imageUrl}
-              urlPlaceholder={f.imageUrlPlaceholder}
               // The proportion hint follows the chosen placement (БН5).
               copy={{ ...f.imageUpload, hint: f.imageHints[placementValue] }}
               value={imageUrlValue}
-              urlInput={imageUrlInput}
               onRemove={() =>
                 setValue("imageUrl", "", {
                   shouldDirty: true,

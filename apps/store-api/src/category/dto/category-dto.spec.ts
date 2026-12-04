@@ -7,7 +7,8 @@ const LOADED_AT = '2026-11-28T10:15:30.123Z';
 
 /**
  * TASK-1984 (forms Rule 5): the category DTOs refuse what the admin form refuses —
- * a blank name and an image link that is not an absolute http(s) URL.
+ * a blank name. TASK-2477: the image is one uploaded to this store, nothing else
+ * (PUBLIC_BASE_URL is pinned unset, so the fallback origin applies).
  */
 async function failed(
   dto: ClassConstructor<object>,
@@ -17,6 +18,14 @@ async function failed(
   return Object.fromEntries(errors.map((e) => [e.property, Object.keys(e.constraints ?? {})]));
 }
 
+const ORIGINAL_BASE = process.env.PUBLIC_BASE_URL;
+beforeAll(() => {
+  delete process.env.PUBLIC_BASE_URL;
+});
+afterAll(() => {
+  if (ORIGINAL_BASE !== undefined) process.env.PUBLIC_BASE_URL = ORIGINAL_BASE;
+});
+
 describe('Category DTOs — TASK-1984', () => {
   it.each([CreateCategoryDto, UpdateCategoryDto])('%p refuses a blank name', async (dto) => {
     expect((await failed(dto, { name: '' })).name).toContain('isNotEmpty');
@@ -24,11 +33,11 @@ describe('Category DTOs — TASK-1984', () => {
   });
 
   it.each([CreateCategoryDto, UpdateCategoryDto])(
-    '%p takes an absolute http(s) image, localhost included',
+    '%p takes an image uploaded to this store (TASK-2477)',
     async (dto) => {
       for (const image of [
-        'https://cdn.example.com/a.jpg',
-        'http://localhost:3001/uploads/a.jpg',
+        'http://localhost:3001/uploads/content/a.webp',
+        'http://localhost:3001/uploads/media/a.webp',
       ]) {
         expect(await failed(dto, { name: 'Cases', image, expectedUpdatedAt: LOADED_AT })).toEqual(
           {},
@@ -38,10 +47,14 @@ describe('Category DTOs — TASK-1984', () => {
   );
 
   it.each([CreateCategoryDto, UpdateCategoryDto])(
-    '%p refuses a bare host or another scheme',
+    '%p refuses an external image, a bare host or another scheme',
     async (dto) => {
-      for (const image of ['cdn.example.com/a.jpg', 'ftp://example.com/a.jpg']) {
-        expect((await failed(dto, { name: 'Cases', image })).image).toContain('isUrl');
+      for (const image of [
+        'https://cdn.example.com/a.jpg',
+        'cdn.example.com/a.jpg',
+        'ftp://example.com/a.jpg',
+      ]) {
+        expect((await failed(dto, { name: 'Cases', image })).image).toContain('isOwnUploadUrl');
       }
     },
   );

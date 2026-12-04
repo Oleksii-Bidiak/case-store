@@ -22,7 +22,7 @@ export class BrandEntity {
 
   @ApiProperty({
     description: 'Brand logo URL (absolute or storefront-relative)',
-    example: 'https://example.com/logos/spigen.svg',
+    example: 'http://localhost:3001/uploads/content/spigen-logo.webp',
     type: String,
     nullable: true,
     required: false,

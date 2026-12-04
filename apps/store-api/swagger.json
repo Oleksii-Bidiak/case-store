@@ -19422,7 +19422,7 @@
           "image": {
             "type": "string",
             "description": "Category image URL",
-            "example": "https://example.com/images/phone-cases.jpg",
+            "example": "http://localhost:3001/uploads/content/phone-cases.webp",
             "nullable": true
           },
           "parentId": {
@@ -19467,7 +19467,7 @@
           "ogImage": {
             "type": "string",
             "description": "Open Graph image for this category; wins over the global default (TASK-437).",
-            "example": "https://cdn.example.com/og/cases.jpg",
+            "example": "http://localhost:3001/uploads/content/cases-og.webp",
             "nullable": true
           },
           "icon": {
@@ -19530,7 +19530,7 @@
           "image": {
             "type": "string",
             "description": "Category image URL",
-            "example": "https://example.com/images/phone-cases.jpg",
+            "example": "http://localhost:3001/uploads/content/phone-cases.webp",
             "nullable": true
           },
           "isActive": {
@@ -19569,7 +19569,7 @@
           "ogImage": {
             "type": "string",
             "description": "Open Graph image for this category — first tier of the storefront’s `buildOgImages` chain (TASK-437).",
-            "example": "https://cdn.example.com/og/cases.jpg",
+            "example": "http://localhost:3001/uploads/content/cases-og.webp",
             "nullable": true
           },
           "icon": {
@@ -19633,7 +19633,7 @@
           "image": {
             "type": "string",
             "description": "Category image URL",
-            "example": "https://example.com/images/phone-cases.jpg",
+            "example": "http://localhost:3001/uploads/content/phone-cases.webp",
             "nullable": true
           },
           "parentId": {
@@ -19806,7 +19806,7 @@
           "image": {
             "type": "string",
             "description": "Category image URL",
-            "example": "https://example.com/images/phone-cases.jpg",
+            "example": "http://localhost:3001/uploads/content/phone-cases.webp",
             "nullable": true
           },
           "isActive": {
@@ -19845,7 +19845,7 @@
           "ogImage": {
             "type": "string",
             "description": "Open Graph image for this category — first tier of the storefront’s `buildOgImages` chain (TASK-437).",
-            "example": "https://cdn.example.com/og/cases.jpg",
+            "example": "http://localhost:3001/uploads/content/cases-og.webp",
             "nullable": true
           },
           "icon": {
@@ -20074,7 +20074,7 @@
           "image": {
             "type": "string",
             "description": "Category image URL",
-            "example": "https://example.com/images/phone-cases.jpg",
+            "example": "http://localhost:3001/uploads/content/phone-cases.webp",
             "nullable": true
           },
           "parentId": {
@@ -20119,7 +20119,7 @@
           "ogImage": {
             "type": "string",
             "description": "Open Graph image for this category; wins over the global default (TASK-437).",
-            "example": "https://cdn.example.com/og/cases.jpg",
+            "example": "http://localhost:3001/uploads/content/cases-og.webp",
             "nullable": true
           },
           "icon": {
@@ -20349,8 +20349,8 @@
           },
           "image": {
             "type": "string",
-            "description": "URL of the category image",
-            "example": "https://example.com/images/phone-cases.jpg"
+            "description": "URL of the category image — an image uploaded to this store (TASK-2477)",
+            "example": "http://localhost:3001/uploads/content/phone-cases.webp"
           },
           "parentId": {
             "type": "string",
@@ -20387,8 +20387,8 @@
           },
           "ogImage": {
             "type": "string",
-            "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "description": "Open Graph / social-preview image URL for this row — an image uploaded to this store. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           },
           "icon": {
@@ -20426,8 +20426,8 @@
           },
           "image": {
             "type": "string",
-            "description": "URL of the category image",
-            "example": "https://example.com/images/phone-cases-updated.jpg"
+            "description": "URL of the category image — an image uploaded to this store (TASK-2477)",
+            "example": "http://localhost:3001/uploads/content/phone-cases.webp"
           },
           "parentId": {
             "type": "string",
@@ -20466,8 +20466,8 @@
           },
           "ogImage": {
             "type": "string",
-            "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "description": "Open Graph / social-preview image URL for this row — an image uploaded to this store. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           },
           "icon": {
@@ -20560,7 +20560,7 @@
           "logo": {
             "type": "string",
             "description": "Brand logo URL",
-            "example": "https://example.com/logos/spigen.svg",
+            "example": "http://localhost:3001/uploads/content/spigen-logo.webp",
             "nullable": true
           }
         },
@@ -20899,7 +20899,7 @@
           "ogImage": {
             "type": "string",
             "description": "Open Graph image chosen for this product. First tier of the storefront’s `buildOgImages` chain — ahead of the product’s own first photo (TASK-437).",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           },
           "createdAt": {
@@ -21405,7 +21405,7 @@
           "ogImage": {
             "type": "string",
             "description": "Open Graph image chosen for this product; wins over its first photo and over the global default (TASK-437). Null = use the automatic chain.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           },
           "createdAt": {
@@ -21837,7 +21837,7 @@
           "ogImage": {
             "type": "string",
             "description": "Open Graph image chosen for this product; wins over its first photo and over the global default (TASK-437). Null = use the automatic chain.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           },
           "createdAt": {
@@ -22252,8 +22252,8 @@
           },
           "ogImage": {
             "type": "string",
-            "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "description": "Open Graph / social-preview image URL for this row — an image uploaded to this store. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           }
         },
@@ -22400,8 +22400,8 @@
           },
           "ogImage": {
             "type": "string",
-            "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "description": "Open Graph / social-preview image URL for this row — an image uploaded to this store. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           },
           "expectedUpdatedAt": {
@@ -23093,7 +23093,7 @@
           "logo": {
             "type": "string",
             "description": "Brand logo URL (absolute or storefront-relative)",
-            "example": "https://example.com/logos/spigen.svg",
+            "example": "http://localhost:3001/uploads/content/spigen-logo.webp",
             "nullable": true
           },
           "isActive": {
@@ -23219,8 +23219,8 @@
           },
           "logo": {
             "type": "string",
-            "description": "URL of the brand logo",
-            "example": "https://example.com/logos/spigen.svg"
+            "description": "URL of the brand logo — an image uploaded to this store (TASK-2477)",
+            "example": "http://localhost:3001/uploads/content/spigen-logo.webp"
           },
           "isActive": {
             "type": "boolean",
@@ -23248,8 +23248,8 @@
           },
           "logo": {
             "type": "string",
-            "description": "URL of the brand logo",
-            "example": "https://example.com/logos/spigen.svg",
+            "description": "URL of the brand logo — an image uploaded to this store (TASK-2477)",
+            "example": "http://localhost:3001/uploads/content/spigen-logo.webp",
             "nullable": true
           },
           "isActive": {
@@ -28132,7 +28132,7 @@
           "ogImage": {
             "type": "string",
             "description": "Open Graph image for this page — first tier of the storefront’s `buildOgImages` chain (TASK-437).",
-            "example": "https://cdn.example.com/og/delivery.jpg",
+            "example": "http://localhost:3001/uploads/content/delivery-og.webp",
             "nullable": true
           },
           "status": {
@@ -28404,8 +28404,8 @@
           },
           "ogImage": {
             "type": "string",
-            "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "description": "Open Graph / social-preview image URL for this row — an image uploaded to this store. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           },
           "sortOrder": {
@@ -28493,8 +28493,8 @@
           },
           "ogImage": {
             "type": "string",
-            "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "description": "Open Graph / social-preview image URL for this row — an image uploaded to this store. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           },
           "sortOrder": {
@@ -28602,7 +28602,7 @@
           "coverImageUrl": {
             "type": "string",
             "description": "Cover image URL",
-            "example": "https://cdn.example.com/blog/iphone16.jpg",
+            "example": "http://localhost:3001/uploads/content/iphone16.webp",
             "nullable": true
           },
           "coverBlurDataUrl": {
@@ -28668,7 +28668,7 @@
           "ogImage": {
             "type": "string",
             "description": "Open Graph image for this article — wins over `coverImageUrl` in the storefront’s `buildOgImages` chain (TASK-437).",
-            "example": "https://cdn.example.com/og/iphone16-vs-15.jpg",
+            "example": "http://localhost:3001/uploads/content/iphone16-vs-15-og.webp",
             "nullable": true
           },
           "category": {
@@ -29095,8 +29095,8 @@
           },
           "coverImageUrl": {
             "type": "string",
-            "description": "Cover image URL",
-            "example": "https://cdn.example.com/blog/iphone16.jpg"
+            "description": "Cover image URL — an image uploaded to this store (TASK-2477)",
+            "example": "http://localhost:3001/uploads/content/iphone16.webp"
           },
           "coverBlurDataUrl": {
             "type": "string",
@@ -29146,8 +29146,8 @@
           },
           "ogImage": {
             "type": "string",
-            "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "description": "Open Graph / social-preview image URL for this row — an image uploaded to this store. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           }
         },
@@ -29211,8 +29211,8 @@
           },
           "coverImageUrl": {
             "type": "string",
-            "description": "Cover image URL",
-            "example": "https://cdn.example.com/blog/iphone16.jpg"
+            "description": "Cover image URL — an image uploaded to this store (TASK-2477)",
+            "example": "http://localhost:3001/uploads/content/iphone16.webp"
           },
           "coverBlurDataUrl": {
             "type": "string",
@@ -29260,8 +29260,8 @@
           },
           "ogImage": {
             "type": "string",
-            "description": "Open Graph / social-preview image URL for this row. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
-            "example": "https://cdn.example.com/og/iphone-15-case.jpg",
+            "description": "Open Graph / social-preview image URL for this row — an image uploaded to this store. Wins over the row’s own image and over the global SeoSettings.defaultOgImage. Send null to clear.",
+            "example": "http://localhost:3001/uploads/content/iphone-15-case-og.webp",
             "nullable": true
           },
           "expectedUpdatedAt": {
@@ -29545,8 +29545,8 @@
           },
           "imageUrl": {
             "type": "string",
-            "description": "Banner image URL (absolute or storefront-relative)",
-            "example": "/images/banners/summer.jpg"
+            "description": "Banner image URL — an image uploaded to this store (TASK-2477)",
+            "example": "http://localhost:3001/uploads/content/summer.webp"
           },
           "imageBlurDataUrl": {
             "type": "string",
@@ -29621,8 +29621,8 @@
           },
           "imageUrl": {
             "type": "string",
-            "description": "Banner image URL (absolute or storefront-relative)",
-            "example": "/images/banners/summer.jpg"
+            "description": "Banner image URL — an image uploaded to this store (TASK-2477)",
+            "example": "http://localhost:3001/uploads/content/summer.webp"
           },
           "imageBlurDataUrl": {
             "type": "string",
@@ -30732,7 +30732,7 @@
           "defaultOgImage": {
             "type": "string",
             "description": "Default Open Graph / social-preview image URL",
-            "example": "https://casestore.ua/og-default.jpg",
+            "example": "http://localhost:3001/uploads/content/og-default.webp",
             "nullable": true
           },
           "logoUrl": {
@@ -30899,8 +30899,8 @@
           },
           "defaultOgImage": {
             "type": "string",
-            "description": "Default Open Graph / social-preview image URL",
-            "example": "https://casestore.ua/og-default.jpg"
+            "description": "Default Open Graph / social-preview image URL — an image uploaded to this store (TASK-2477)",
+            "example": "http://localhost:3001/uploads/content/og-default.webp"
           },
           "googleSiteVerification": {
             "type": "string",

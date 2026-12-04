@@ -112,8 +112,9 @@ export const categorySchema = z.object({
     .optional()
     .or(z.literal("")),
 
-  // TASK-1984 (Rule 5): the DTO's `@IsUrl(CATEGORY_IMAGE_URL_OPTIONS)` — an
-  // absolute http(s) link, nothing else (zod's `.url()` took any scheme).
+  // TASK-1984 (Rule 5): an absolute http(s) link, nothing else (zod's `.url()`
+  // took any scheme). The API now narrows it to `@IsOwnUploadUrl` — our own
+  // `/uploads/` only (TASK-2477).
   image: optionalHttpUrl(e.imageUrl),
 
   parentId: z

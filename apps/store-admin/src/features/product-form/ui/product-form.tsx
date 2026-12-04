@@ -465,8 +465,8 @@ export function ProductForm({
     contentDescription: descriptionValue,
   });
 
-  // TASK-728: the social-card image takes a file and a library pick as well as
-  // a link — see the note in git history; unchanged by wave 198.
+  // TASK-728: the social-card image takes a file or a library pick (TASK-2477:
+  // no link); without any media key it is read-only.
   const { can } = useAuth();
   const ogImageValue = useWatch({ control, name: "ogImage" }) ?? "";
   const ogImageUpload = useImageUploadField({
@@ -475,16 +475,6 @@ export function ProductForm({
     onUploaded: (url) =>
       setValue("ogImage", url, { shouldDirty: true, shouldValidate: true }),
   });
-  // TASK-1984 (Rule 5d): the DTO's cap set on the link input itself —
-  // `ContentImageField`'s `urlInputProps` has no `maxLength`.
-  const ogImageRegistration = register("ogImage");
-  const ogImageInput = {
-    ...ogImageRegistration,
-    ref: (element: HTMLInputElement | null) => {
-      ogImageRegistration.ref(element);
-      if (element) element.maxLength = PRODUCT_LIMITS.ogImage;
-    },
-  };
 
   // TASK-236: leaves of the FULL admin tree (inactive ones included).
   const categoriesQuery = useCategoryControllerGetAdminTree();
@@ -1106,12 +1096,8 @@ export function ProductForm({
                 <ContentImageField
                   id="product-og-image"
                   label={dict.seoFields.ogImage}
-                  urlPlaceholder={dict.seoFields.ogImagePlaceholder(
-                    STOREFRONT_HOST,
-                  )}
                   copy={dict.seoFields.ogImageUpload}
                   value={ogImageValue}
-                  urlInput={ogImageInput}
                   onRemove={() =>
                     setValue("ogImage", "", {
                       shouldDirty: true,
@@ -1120,6 +1106,7 @@ export function ProductForm({
                   }
                   fieldError={errors.ogImage?.message}
                   canUpload={can(PERM.mediaWrite)}
+                  canPick={can(PERM.mediaRead) || can(PERM.mediaWrite)}
                   picker={
                     <MediaPicker
                       ariaLabel={dict.seoFields.ogImagePickerAria}

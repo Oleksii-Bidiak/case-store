@@ -66,6 +66,14 @@ export interface SingleImageUploadProps {
    * without it the control renders exactly as before.
    */
   actions?: ReactNode;
+  /**
+   * Whether the upload button (and its hidden file input) is offered. Default
+   * true. False for a session that may not upload through the caller's route:
+   * the preview stays, so the current image is still visible (TASK-2477).
+   */
+  canSelectFile?: boolean;
+  /** Whether «Прибрати» is offered while an image is set. Default true. */
+  canDelete?: boolean;
 }
 
 export function SingleImageUpload({
@@ -79,6 +87,8 @@ export function SingleImageUpload({
   hint,
   error,
   actions,
+  canSelectFile = true,
+  canDelete = true,
 }: SingleImageUploadProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
@@ -116,23 +126,25 @@ export function SingleImageUpload({
 
         <div className="flex flex-col items-start gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {isUploading ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <ImagePlus />
-              )}
-              {imageUrl ? labels.replace : labels.upload}
-            </Button>
+            {canSelectFile && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {isUploading ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <ImagePlus />
+                )}
+                {imageUrl ? labels.replace : labels.upload}
+              </Button>
+            )}
 
             {actions}
 
-            {imageUrl && (
+            {imageUrl && canDelete && (
               <Button
                 type="button"
                 variant="ghost"
@@ -154,14 +166,16 @@ export function SingleImageUpload({
           )}
         </div>
 
-        <input
-          ref={fileInputRef}
-          data-testid="single-image-upload-input"
-          type="file"
-          accept={accept}
-          className="hidden"
-          onChange={handleChange}
-        />
+        {canSelectFile && (
+          <input
+            ref={fileInputRef}
+            data-testid="single-image-upload-input"
+            type="file"
+            accept={accept}
+            className="hidden"
+            onChange={handleChange}
+          />
+        )}
       </div>
 
       {hint && <p className="text-sm text-muted-foreground">{hint}</p>}

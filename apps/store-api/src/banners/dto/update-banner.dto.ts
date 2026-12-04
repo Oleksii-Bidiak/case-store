@@ -3,6 +3,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { BannerPlacement } from '@prisma/client';
 import { PublishFieldsDto } from '../../publishing';
+import { IsOwnUploadUrl } from '../../common/validators';
 import { PublicationWindowConstraint } from './publication-window.constraint';
 import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
@@ -48,13 +49,17 @@ export class UpdateBannerDto extends PublishFieldsDto {
   subtitle?: string;
 
   @ApiProperty({
-    description: 'Banner image URL (absolute or storefront-relative)',
-    example: '/images/banners/summer.jpg',
+    description: 'Banner image URL — an image uploaded to this store (TASK-2477)',
+    example: 'http://localhost:3001/uploads/content/summer.webp',
     required: false,
   })
   @IsOptional()
   @Transform(trim)
   @IsString()
+  // TASK-2477: only our own uploads. The admin form OMITS a blank image (it never
+  // sends `""`), so an empty string is refused rather than stored; `null` still
+  // clears it (`@IsOptional()` lets it through to the repository).
+  @IsOwnUploadUrl({ message: 'Image URL must be an image uploaded to this store' })
   @MaxLength(2048, { message: 'Image URL must be at most 2048 characters' })
   imageUrl?: string;
 

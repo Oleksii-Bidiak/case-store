@@ -44,7 +44,7 @@ export class CategoryWithCountEntity {
 
   @ApiProperty({
     description: 'Category image URL',
-    example: 'https://example.com/images/phone-cases.jpg',
+    example: 'http://localhost:3001/uploads/content/phone-cases.webp',
     type: String,
     nullable: true,
     required: false,

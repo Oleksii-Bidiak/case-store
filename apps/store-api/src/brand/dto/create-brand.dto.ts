@@ -1,28 +1,8 @@
-import {
-  IsString,
-  IsOptional,
-  IsBoolean,
-  IsNotEmpty,
-  MaxLength,
-  Matches,
-  IsUrl,
-} from 'class-validator';
+import { IsString, IsOptional, IsBoolean, IsNotEmpty, MaxLength, Matches } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { trimString } from '../../common/utils';
-
-/**
- * The image-link rule, shared with `IsOgImageField` and the admin's `isHttpUrl`
- * (TASK-1984, forms Rule 5): an absolute http(s) URL. `require_protocol` keeps a
- * bare host (`cdn.example.com/x.png`) out — the storefront would resolve it against
- * its own origin; `require_tld: false` lets `http://localhost:3001/uploads/…`, what
- * store-api itself serves in dev, through (TASK-364).
- */
-export const BRAND_LOGO_URL_OPTIONS = {
-  require_tld: false,
-  require_protocol: true,
-  protocols: ['http', 'https'],
-};
+import { IsOwnUploadUrl } from '../../common/validators';
 
 /**
  * DTO for creating a new brand (admin-only).
@@ -58,12 +38,12 @@ export class CreateBrandDto {
   slug?: string;
 
   @ApiProperty({
-    description: 'URL of the brand logo',
-    example: 'https://example.com/logos/spigen.svg',
+    description: 'URL of the brand logo — an image uploaded to this store (TASK-2477)',
+    example: 'http://localhost:3001/uploads/content/spigen-logo.webp',
     required: false,
   })
   @IsOptional()
-  @IsUrl(BRAND_LOGO_URL_OPTIONS, { message: 'Logo must be a valid URL' })
+  @IsOwnUploadUrl({ message: 'Logo must be an image uploaded to this store' })
   logo?: string;
 
   @ApiProperty({

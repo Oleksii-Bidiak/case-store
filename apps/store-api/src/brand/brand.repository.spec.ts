@@ -10,7 +10,7 @@ const mockBrand = {
   id: 'brand-uuid-1',
   name: 'Spigen',
   slug: 'spigen',
-  logo: 'https://example.com/logos/spigen.svg',
+  logo: 'http://localhost:3001/uploads/content/spigen.webp',
   isActive: true,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),

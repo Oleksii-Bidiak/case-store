@@ -50,7 +50,8 @@ describe("brandSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  // TASK-1984: the DTO's @IsUrl(BRAND_LOGO_URL_OPTIONS), on the client.
+  // TASK-1984: the http(s)-only link rule, on the client (the API's
+  // @IsOwnUploadUrl is narrower still — TASK-2477).
   it.each([
     "javascript:alert(1)",
     "ftp://cdn.example.com/a.png",

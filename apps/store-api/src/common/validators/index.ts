@@ -9,3 +9,4 @@ export * from './is-np-waybill.decorator';
 // next validator does not have to guess which convention applies (TASK-407).
 export * from './is-origin-list.decorator';
 export * from './seo-fields.decorator';
+export * from './own-upload-url.decorator';

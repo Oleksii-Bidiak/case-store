@@ -4,7 +4,6 @@ import {
   IsBoolean,
   IsInt,
   IsUUID,
-  IsUrl,
   MaxLength,
   Min,
   Matches,
@@ -13,9 +12,8 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { MAX_RICH_TEXT_CONTENT_LENGTH } from '../../common/sanitize';
-import { IsKeywordsField, IsOgImageField } from '../../common/validators';
+import { IsKeywordsField, IsOgImageField, IsOwnUploadUrl } from '../../common/validators';
 import { PublishFieldsDto } from '../../publishing';
-import { BLOG_COVER_URL_OPTIONS } from './create-blog-post.dto';
 import { IsExpectedUpdatedAt } from '../../common/concurrency';
 
 /**
@@ -79,12 +77,12 @@ export class UpdateBlogPostDto extends PublishFieldsDto {
   slug?: string;
 
   @ApiProperty({
-    description: 'Cover image URL',
-    example: 'https://cdn.example.com/blog/iphone16.jpg',
+    description: 'Cover image URL — an image uploaded to this store (TASK-2477)',
+    example: 'http://localhost:3001/uploads/content/iphone16.webp',
     required: false,
   })
   @IsOptional()
-  @IsUrl(BLOG_COVER_URL_OPTIONS, { message: 'coverImageUrl must be a valid URL' })
+  @IsOwnUploadUrl({ message: 'coverImageUrl must be an image uploaded to this store' })
   @MaxLength(2048, { message: 'Cover image URL must be at most 2048 characters' })
   coverImageUrl?: string;
 

@@ -287,6 +287,18 @@ describe('SeoSettings (e2e)', () => {
         .expect(400);
     });
 
+    // TASK-2477: a valid https image hosted elsewhere is still not ours.
+    it('returns 400 for an OG image that is not an upload of this store', async () => {
+      const token = generateAccessToken(testAdmin.id, 'ADMIN');
+
+      await request(app.getHttpServer())
+        .put('/api/admin/seo-settings')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ defaultOgImage: 'https://cdn.example.com/og.webp', expectedUpdatedAt: VERSION })
+        .expect(400);
+      expect(seoSettingsRepositoryMock.updateSettings).not.toHaveBeenCalled();
+    });
+
     it('returns 400 when a sameAs link is not a valid URL', async () => {
       const token = generateAccessToken(testAdmin.id, 'ADMIN');
 

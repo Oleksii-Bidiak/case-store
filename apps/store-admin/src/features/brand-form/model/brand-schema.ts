@@ -59,8 +59,8 @@ export function placeBrandSaveError(
  *
  * Mirrors the category form: `name` is required, `slug` is optional (auto-derived
  * from the name by the backend when blank) and, when present, must match the
- * lowercase-hyphen slug pattern. `logo` is a plain URL text input (no upload
- * pipeline in TASK-189). `isActive` is the reversible visibility toggle.
+ * lowercase-hyphen slug pattern. `logo` is the URL of an uploaded or
+ * library-picked file (TASK-2477: no text input; the API accepts own uploads only). `isActive` is the reversible visibility toggle.
  */
 export const brandSchema = z.object({
   name: z
@@ -77,8 +77,9 @@ export const brandSchema = z.object({
     .optional()
     .or(z.literal("")),
 
-  // TASK-1984 (Rule 5): the DTO's `@IsUrl(BRAND_LOGO_URL_OPTIONS)` — an
-  // absolute http(s) link, nothing else (zod's `.url()` took any scheme).
+  // TASK-1984 (Rule 5): an absolute http(s) link, nothing else (zod's `.url()`
+  // took any scheme). The API now narrows it to `@IsOwnUploadUrl` — our own
+  // `/uploads/` only (TASK-2477).
   logo: optionalHttpUrl(e.logoUrl),
 
   isActive: z.boolean().optional(),

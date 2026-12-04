@@ -78,7 +78,7 @@ describe('ProductEntity and PublicProductEntity shared fields (TASK-814)', () =>
     metaTitle: 'Meta',
     metaDescription: 'Meta description',
     keywords: ['magsafe'],
-    ogImage: 'https://cdn.example.com/og.jpg',
+    ogImage: 'http://localhost:3001/uploads/content/og.webp',
     ratingAverage: 4.26,
     ratingCount: 9,
     primaryImage: {

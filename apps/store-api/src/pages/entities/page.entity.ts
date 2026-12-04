@@ -77,7 +77,7 @@ export class PageEntity {
     description:
       'Open Graph image for this page — first tier of the storefront’s `buildOgImages` ' +
       'chain (TASK-437).',
-    example: 'https://cdn.example.com/og/delivery.jpg',
+    example: 'http://localhost:3001/uploads/content/delivery-og.webp',
     type: String,
     nullable: true,
     required: false,

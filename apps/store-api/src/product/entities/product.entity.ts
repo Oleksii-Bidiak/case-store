@@ -168,7 +168,7 @@ export class ProductEntity {
     description:
       'Open Graph image chosen for this product; wins over its first photo and over the ' +
       'global default (TASK-437). Null = use the automatic chain.',
-    example: 'https://cdn.example.com/og/iphone-15-case.jpg',
+    example: 'http://localhost:3001/uploads/content/iphone-15-case-og.webp',
     type: String,
     nullable: true,
     required: false,

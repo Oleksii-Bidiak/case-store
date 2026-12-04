@@ -419,26 +419,57 @@ docker image prune -f      # прибрати старі образи (безп�
 потім на проді. Запит лише читає дані, нічого не змінює. На проді його все одно запускають за
 правилом PROD: свіжий бекап і явне «так».
 
-**Посилання на картинки (TASK-1985).** Лого бренду, картинка категорії й обкладинка статті
-тепер приймають лише повну адресу `http://…` або `https://…`. Картинки, завантажені файлом,
-сервер і так зберігає повною адресою. Під ризиком тільки посилання, які хтось вставив руками
-без протоколу, наприклад `cdn.example.com/logo.png`.
+**Картинки лише з нашого сервера (TASK-2477, замінює перевірку TASK-1985).** Лого бренду,
+картинка категорії, обкладинка статті, картинка банера, картинка для соцмереж (OG) товару,
+категорії, статті й сторінки та OG за замовчуванням тепер приймають лише адресу
+`<PUBLIC_BASE_URL>/uploads/…` — тобто файл, завантажений в адмінці або взятий з медіатеки.
+Поля «Або посилання на зображення» в адмінці більше немає. Під ризиком посилання на чужі сайти
+і наші файли, записані зі старою адресою сервера.
+
+Виконуйте в `/opt/case-store`. Перший рядок бере адресу API з контейнера; якщо `base=` вийшло
+порожнім — зупиніться, запит без неї рахує неправильно.
 
 ```bash
-docker compose ... exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "
-SELECT 'brand' AS kind, id, logo AS url FROM brands
- WHERE logo IS NOT NULL AND logo !~* '^https?://'
-UNION ALL
-SELECT 'category', id, image FROM categories
- WHERE image IS NOT NULL AND image !~* '^https?://'
-UNION ALL
-SELECT 'blog', id, cover_image_url FROM blog_posts
- WHERE cover_image_url IS NOT NULL AND cover_image_url !~* '^https?://';"
+COMPOSE="docker compose -f docker-compose.prod.yml --env-file .env.production"
+BASE=$($COMPOSE exec -T store-api printenv PUBLIC_BASE_URL | tr -d '\r' | sed 's:/*$::')
+echo "base=$BASE"
+$COMPOSE exec -T -e BASE="$BASE" postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v base="$BASE"' <<'SQL'
+WITH v(col, url) AS (
+  SELECT 'brands.logo', logo FROM brands
+  UNION ALL SELECT 'categories.image', image FROM categories
+  UNION ALL SELECT 'categories.og_image', og_image FROM categories
+  UNION ALL SELECT 'products.og_image', og_image FROM products
+  UNION ALL SELECT 'blog_posts.cover_image_url', cover_image_url FROM blog_posts
+  UNION ALL SELECT 'blog_posts.og_image', og_image FROM blog_posts
+  UNION ALL SELECT 'pages.og_image', og_image FROM pages
+  UNION ALL SELECT 'banners.image_url', image_url FROM banners
+  UNION ALL SELECT 'seo_settings.default_og_image', default_og_image FROM seo_settings
+  UNION ALL SELECT 'seo_settings.logo_url', logo_url FROM seo_settings
+)
+SELECT col,
+  count(*) FILTER (WHERE left(url, length(:'base') + 9) = :'base' || '/uploads/') AS own,
+  count(*) FILTER (WHERE url ~* '^https?://[^/]+/uploads/'
+                     AND left(url, length(:'base') + 9) <> :'base' || '/uploads/') AS uploads_other_host,
+  count(*) FILTER (WHERE url !~* '^https?://[^/]+/uploads/') AS external
+FROM v WHERE coalesce(btrim(url), '') <> ''
+GROUP BY col ORDER BY col;
+SQL
 ```
 
-- **0 рядків** — деплойте.
-- **Є рядки** — в адмінці відкрийте кожен запис і завантажте картинку файлом або допишіть
-  `https://` до посилання. Це можна зробити до деплою або одразу після нього.
+Змінна передається через heredoc, а не `-c`: у `-c` psql не підставляє `:'base'`. Рахуються і
+приховані та видалені записи — при збереженні їх перевіряють так само.
+
+Як читати: один рядок на поле, у якому є хоч одна картинка. `own` — наші завантаження, вони
+пройдуть; `uploads_other_host` — файл з `/uploads/`, але адреса сервера інша (стара адреса,
+інший протокол `http`/`https` або хост, записаний великими літерами); `external` — посилання на
+чужий сайт. Порожні поля не рахуються, тож «(0 rows)» означає, що картинок немає зовсім, —
+можна деплоїти.
+
+- **`uploads_other_host` і `external` усюди 0** — деплойте. (Стенд 2026-12-04: так.)
+- **Є ненулі** — в адмінці відкрийте кожен такий запис і завантажте картинку файлом або виберіть
+  з медіатеки. Якщо таких записів багато (наприклад, базу скопіювали з іншого сервера),
+  скажіть розробнику: потрібен скрипт, що переписує адресу, і перенесення папки `uploads`.
 
 ---
 

@@ -286,7 +286,7 @@ describe('Pages (e2e)', () => {
       pageRepositoryMock.create.mockResolvedValue({
         ...publishedPage,
         keywords: ['доставка', 'нова пошта'],
-        ogImage: 'https://cdn.example.com/og/delivery.jpg',
+        ogImage: 'http://localhost:3001/uploads/content/delivery-og.webp',
       });
 
       const response = await request(app.getHttpServer())
@@ -296,14 +296,14 @@ describe('Pages (e2e)', () => {
           title: 'Доставка і оплата',
           content: '<p>x</p>',
           keywords: ['  доставка ', 'Доставка', '', 'нова пошта'],
-          ogImage: 'https://cdn.example.com/og/delivery.jpg',
+          ogImage: 'http://localhost:3001/uploads/content/delivery-og.webp',
         })
         .expect(201);
 
       expect(pageRepositoryMock.create).toHaveBeenCalledWith(
         expect.objectContaining({
           keywords: ['доставка', 'нова пошта'],
-          ogImage: 'https://cdn.example.com/og/delivery.jpg',
+          ogImage: 'http://localhost:3001/uploads/content/delivery-og.webp',
         }),
       );
       expect(response.body.data.keywords).toEqual(['доставка', 'нова пошта']);

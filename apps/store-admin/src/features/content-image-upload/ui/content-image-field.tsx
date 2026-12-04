@@ -1,15 +1,7 @@
 "use client";
 
-import {
-  useId,
-  useState,
-  type InputHTMLAttributes,
-  type ReactNode,
-} from "react";
-import type { UseFormRegisterReturn } from "react-hook-form";
-import { ChevronDownIcon } from "lucide-react";
-import { Input, Label, SingleImageUpload } from "@/shared/ui";
-import { cn } from "@/shared/lib/utils";
+import type { ReactNode } from "react";
+import { SingleImageUpload } from "@/shared/ui";
 import { dict } from "@/shared/config";
 import {
   CONTENT_IMAGE_ACCEPT,
@@ -18,31 +10,15 @@ import {
 
 export interface ContentImageFieldProps {
   /**
-   * DOM id for the URL text input. It stays the field's id (not the uploader's)
-   * so `<Label htmlFor>` keeps naming the input an operator can type into, and so
-   * `getByLabelText(…)` in the existing form tests still finds it.
+   * DOM id of the field's group. The visible label is `${id}-label` and the
+   * error (when `fieldError` is set) is `${id}-error`.
    */
   id: string;
-  /** Field label — the entity's own wording («Обкладинка», «Логотип»…). */
+  /** Field label — the entity's own wording («Зображення обкладинки»…). */
   label: string;
-  /** Placeholder for the URL input. */
-  urlPlaceholder: string;
   copy: ImageUploadCopy;
-  /** Current field value: an uploaded URL, a pasted link, or "". */
+  /** Current field value: an uploaded URL, or "". */
   value: string;
-  /** `register()` result for the URL input. */
-  urlInput: UseFormRegisterReturn;
-  /**
-   * Extra attributes for the URL input in the `"stacked"` layout (TASK-2002):
-   * a form that wires its own hint/error ids (`aria-describedby`) or a
-   * `type="url"` keeps them when its plain input becomes this field. A form
-   * that passes `aria-describedby` usually renders its own `FieldError` and
-   * leaves `fieldError` unset, so the error is not shown twice.
-   */
-  urlInputProps?: Pick<
-    InputHTMLAttributes<HTMLInputElement>,
-    "type" | "aria-invalid" | "aria-describedby"
-  >;
   onSelectFile: (file: File) => void;
   /** Clears the field. Does NOT delete the stored file — see below. */
   onRemove: () => void;
@@ -51,222 +27,130 @@ export interface ContentImageFieldProps {
   /** zod/RHF validation message for the field. */
   fieldError?: string;
   /**
+   * Ids of the form's own hint / error elements for this field, for a form
+   * that renders them outside (TASK-2002). Such a form leaves `fieldError`
+   * unset, so the error is not shown twice.
+   */
+  describedBy?: string;
+  /**
    * The media-library picker for this field (TASK-441) — normally
    * `<MediaPicker onPick={asset => setValue(name, asset.url)} />`.
    *
-   * A SLOT and not a built-in, for two reasons. The form owns `setValue`, so
-   * only the form can say where a picked URL goes; and the picker renders
-   * nothing at all for an operator holding neither media key, which is what
-   * keeps this field working unchanged for them — the upload control and the
-   * URL box below are still the whole feature.
+   * A SLOT and not a built-in: the form owns `setValue`, so only the form can
+   * say where a picked URL goes. It sits in the upload button's row. The
+   * picker renders nothing for an operator holding neither media key — see
+   * `canPick`.
    */
   picker?: ReactNode;
   /**
    * Whether this session may upload through the route the form wired in
    * (TASK-728). Defaults to true — every content form's upload route needs the
-   * same key as the form itself. The product OG field uploads through the media
-   * library (`media:write`), which a product editor may lack; for them the
-   * uploader is NOT RENDERED (a control that can only answer 403 is not
-   * offered), and the picker slot and the URL box stay the whole field.
+   * same key as the form itself. The OG fields of product, page and SEO
+   * settings upload through the media library (`media:write`), which their
+   * editor may lack; for them the uploader is NOT RENDERED (a control that can
+   * only answer 403 is not offered).
    */
   canUpload?: boolean;
   /**
-   * `"inline"` (wave 198, BrandsProposal БР5): the picker sits in the upload
-   * button's row, and the URL box folds under a «{label}» disclosure — `label`
-   * then names the URL box only (the section card names the field), so the
-   * label never points at the wrong control. It opens by itself while the
-   * field has an error. Default `"stacked"` — the layout every other form has.
+   * Whether the `picker` slot renders anything for this session — the form
+   * passes `can(PERM.mediaRead) || can(PERM.mediaWrite)`, the same check
+   * `MediaPicker` makes before returning null. Default true. With neither
+   * `canUpload` nor `canPick` the field is read-only: the current image (or
+   * the empty state) and a hint naming the permission it takes to change it.
    */
-  layout?: "stacked" | "inline";
+  canPick?: boolean;
 }
 
 /**
- * One image field for a content form: upload a file, or paste a link (TASK-424).
+ * One image field for a content form: upload a file, or pick one from the
+ * media library (TASK-424, TASK-441).
  *
- * BOTH, deliberately. The four content forms used to offer only the URL box,
- * which left an operator holding a photo on their laptop with nowhere to put it —
- * but the URL box is not legacy: operators do host imagery on an external CDN,
- * and `NEXT_PUBLIC_IMAGE_HOSTS` exists so the storefront can render it. Removing
- * it to "clean up" would break those stores.
+ * NO LINK BOX. The field used to take a pasted URL as well; owner decision
+ * 2026-11-12 (TASK-2477) removed it — an image is a file uploaded to this
+ * store's own server. A hot-linked picture can vanish or be swapped by its
+ * owner and nothing on our side would notice. The API enforces the same rule
+ * (`IsOwnUploadUrl`: `${PUBLIC_BASE_URL}/uploads/…` only), so a value that
+ * reached a form some other way is still refused on save.
+ *
+ * With no text input left, the label names a `role="group"` (via
+ * `aria-labelledby`) rather than an input, and the field error is announced
+ * (`role="alert"`) and referenced by the group's `aria-describedby`.
  *
  * REMOVING IS NOT DELETING. `onRemove` clears the form field; the stored file
- * stays in `/uploads/content/`. That is honest rather than lazy: the value may be
- * an external URL that is not ours to delete, the same upload may be referenced
- * by another row, and nothing is saved until the operator submits the form — a
- * delete fired from here would destroy the image of a form the operator then
- * abandons. Reclaiming orphaned uploads is the media library's job (plan 177).
+ * stays in `/uploads/`. The same upload may be referenced by another row, and
+ * nothing is saved until the operator submits the form — a delete fired from
+ * here would destroy the image of a form the operator then abandons.
+ * Reclaiming orphaned uploads is the media library's job (plan 177).
  */
 export function ContentImageField({
   id,
   label,
-  urlPlaceholder,
   copy,
   value,
-  urlInput,
-  urlInputProps,
   onSelectFile,
   onRemove,
   isUploading,
   uploadError,
   fieldError,
+  describedBy,
   picker,
   canUpload = true,
-  layout = "stacked",
+  canPick = true,
 }: ContentImageFieldProps) {
-  if (layout === "inline") {
-    return (
-      <InlineContentImageField
-        {...{
-          id,
-          label,
-          urlPlaceholder,
-          copy,
-          value,
-          urlInput,
-          onSelectFile,
-          onRemove,
-          isUploading,
-          uploadError,
-          fieldError,
-          picker,
-          canUpload,
-        }}
-      />
-    );
-  }
+  const labelId = `${id}-label`;
+  const errorId = `${id}-error`;
+  const readOnly = !canUpload && !canPick;
+  const describedByIds =
+    [fieldError ? errorId : undefined, describedBy].filter(Boolean).join(" ") ||
+    undefined;
+
   return (
-    <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>{label}</Label>
+    <div
+      id={id}
+      role="group"
+      aria-labelledby={labelId}
+      aria-describedby={describedByIds}
+      className="flex flex-col gap-2"
+    >
+      <span id={labelId} className="text-sm leading-none font-medium">
+        {label}
+      </span>
 
-      {canUpload && (
-        <SingleImageUpload
-          imageUrl={value.trim() ? value : null}
-          accept={CONTENT_IMAGE_ACCEPT}
-          labels={{
-            alt: copy.alt,
-            empty: copy.empty,
-            upload: copy.upload,
-            replace: copy.replace,
-            delete: copy.remove,
-            deleteTitle: copy.removeTitle,
-            deleteDescription: copy.removeDescription,
-            cancel: dict.common.cancel,
-            confirmDelete: copy.remove,
-          }}
-          hint={copy.hint}
-          error={uploadError}
-          isUploading={isUploading}
-          onSelectFile={onSelectFile}
-          onDelete={onRemove}
-        />
-      )}
-
-      {/* Between the uploader and the URL box, because that is the order the
-          three paths rank in: a picture the shop already has, a file on this
-          laptop, a link from somewhere else. */}
-      {picker}
-
-      <Input
-        id={id}
-        placeholder={urlPlaceholder}
-        {...urlInputProps}
-        {...urlInput}
+      <SingleImageUpload
+        imageUrl={value.trim() ? value : null}
+        accept={CONTENT_IMAGE_ACCEPT}
+        labels={{
+          alt: copy.alt,
+          empty: copy.empty,
+          upload: copy.upload,
+          replace: copy.replace,
+          delete: copy.remove,
+          deleteTitle: copy.removeTitle,
+          deleteDescription: copy.removeDescription,
+          cancel: dict.common.cancel,
+          confirmDelete: copy.remove,
+        }}
+        hint={
+          readOnly
+            ? dict.mediaPicker.fieldNoAccess
+            : canUpload
+              ? copy.hint
+              : dict.mediaPicker.fieldPickOnly
+        }
+        error={canUpload ? uploadError : null}
+        isUploading={isUploading}
+        onSelectFile={onSelectFile}
+        onDelete={onRemove}
+        actions={picker}
+        canSelectFile={canUpload}
+        canDelete={!readOnly}
       />
 
       {fieldError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p id={errorId} role="alert" className="text-sm text-destructive">
           {fieldError}
         </p>
       )}
-    </div>
-  );
-}
-
-/** The `layout="inline"` arrangement — see the prop's note. */
-function InlineContentImageField({
-  id,
-  label,
-  urlPlaceholder,
-  copy,
-  value,
-  urlInput,
-  onSelectFile,
-  onRemove,
-  isUploading,
-  uploadError,
-  fieldError,
-  picker,
-  canUpload = true,
-}: Omit<ContentImageFieldProps, "layout" | "urlInputProps">) {
-  const [urlOpenState, setUrlOpen] = useState(false);
-  const regionId = useId();
-  // An error in the URL box must be visible — so the fold opens for it.
-  const urlOpen = urlOpenState || Boolean(fieldError);
-  const errorId = `${id}-error`;
-
-  return (
-    <div className="flex flex-col gap-3">
-      {canUpload ? (
-        <SingleImageUpload
-          imageUrl={value.trim() ? value : null}
-          accept={CONTENT_IMAGE_ACCEPT}
-          labels={{
-            alt: copy.alt,
-            empty: copy.empty,
-            upload: copy.upload,
-            replace: copy.replace,
-            delete: copy.remove,
-            deleteTitle: copy.removeTitle,
-            deleteDescription: copy.removeDescription,
-            cancel: dict.common.cancel,
-            confirmDelete: copy.remove,
-          }}
-          hint={copy.hint}
-          error={uploadError}
-          isUploading={isUploading}
-          onSelectFile={onSelectFile}
-          onDelete={onRemove}
-          actions={picker}
-        />
-      ) : (
-        picker
-      )}
-
-      <div className="flex flex-col gap-2 border-t pt-3">
-        <button
-          type="button"
-          aria-expanded={urlOpen}
-          aria-controls={regionId}
-          onClick={() => setUrlOpen(!urlOpen)}
-          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md text-left text-sm font-medium text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:min-h-8"
-        >
-          {label}
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={cn(
-              "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
-              urlOpen && "rotate-180",
-            )}
-          />
-        </button>
-        <div id={regionId} hidden={!urlOpen}>
-          <Label htmlFor={id} className="sr-only">
-            {label}
-          </Label>
-          <Input
-            id={id}
-            placeholder={urlPlaceholder}
-            aria-invalid={fieldError ? true : undefined}
-            aria-describedby={fieldError ? errorId : undefined}
-            {...urlInput}
-          />
-        </div>
-        {fieldError && (
-          <p id={errorId} role="alert" className="text-sm text-destructive">
-            {fieldError}
-          </p>
-        )}
-      </div>
     </div>
   );
 }

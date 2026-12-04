@@ -103,8 +103,12 @@ describe("BlogPostForm — media library picker (TASK-441/547)", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByLabelText(dict.blogPostForm.coverImageUrl),
-      ).toHaveValue(COVER_URL),
+        within(
+          screen.getByRole("group", { name: dict.blogPostForm.coverImageUrl }),
+        )
+          .getByAltText(dict.blogPostForm.coverUpload.alt)
+          .getAttribute("src"),
+      ).toBe(COVER_URL),
     );
   });
 
@@ -495,15 +499,24 @@ describe("BlogPostForm — sections and publishing (БЛ7–БЛ10)", () => {
 });
 
 // TASK-2002 — the cover upload goes into the media library, and the OG field
-// gets the same three paths (file, library pick, link) the product OG has.
+// gets the same paths (file, library pick) the product OG has.
 describe("BlogPostForm — library-first images (TASK-2002)", () => {
   const OG_URL = "http://localhost:3001/uploads/media/og-card.webp";
+  // TASK-2477: no link box — each field is a group, its value is its preview.
   const ogField = () =>
-    screen.getByLabelText(dict.seoFields.ogImage) as HTMLInputElement;
+    within(screen.getByRole("group", { name: dict.seoFields.ogImage }));
   const coverField = () =>
-    screen.getByLabelText(dict.blogPostForm.coverImageUrl) as HTMLInputElement;
-  const scopeOf = (field: HTMLInputElement) =>
-    within(field.parentElement as HTMLElement);
+    within(
+      screen.getByRole("group", { name: dict.blogPostForm.coverImageUrl }),
+    );
+  const ogValue = () =>
+    ogField()
+      .queryByAltText(dict.seoFields.ogImageUpload.alt)
+      ?.getAttribute("src") ?? "";
+  const coverValue = () =>
+    coverField()
+      .queryByAltText(dict.blogPostForm.coverUpload.alt)
+      ?.getAttribute("src") ?? "";
 
   it("media:write — the cover goes through POST /admin/media, not the blog route", async () => {
     const library = stubMediaLibrary([]);
@@ -512,14 +525,12 @@ describe("BlogPostForm — library-first images (TASK-2002)", () => {
     });
 
     await userEvent.upload(
-      scopeOf(coverField()).getByTestId("single-image-upload-input"),
+      coverField().getByTestId("single-image-upload-input"),
       new File(["png-bytes"], "cover.png", { type: "image/png" }),
     );
 
     await waitFor(() => expect(library.uploadedNames).toEqual(["cover.png"]));
-    await waitFor(() =>
-      expect(coverField()).toHaveValue(makeMediaAsset("up-1").url),
-    );
+    await waitFor(() => expect(coverValue()).toBe(makeMediaAsset("up-1").url));
   });
 
   it("uploads an OG file into the library and writes its URL into the OG field only", async () => {
@@ -529,15 +540,13 @@ describe("BlogPostForm — library-first images (TASK-2002)", () => {
     });
 
     await userEvent.upload(
-      scopeOf(ogField()).getByTestId("single-image-upload-input"),
+      ogField().getByTestId("single-image-upload-input"),
       new File(["png-bytes"], "og.png", { type: "image/png" }),
     );
 
     await waitFor(() => expect(library.uploadedNames).toEqual(["og.png"]));
-    await waitFor(() =>
-      expect(ogField()).toHaveValue(makeMediaAsset("up-1").url),
-    );
-    expect(coverField()).toHaveValue("");
+    await waitFor(() => expect(ogValue()).toBe(makeMediaAsset("up-1").url));
+    expect(coverValue()).toBe("");
   });
 
   it("picks the OG image from the library through its own named trigger", async () => {
@@ -562,8 +571,8 @@ describe("BlogPostForm — library-first images (TASK-2002)", () => {
       screen.getByRole("button", { name: dict.mediaPicker.useSelected }),
     );
 
-    await waitFor(() => expect(ogField()).toHaveValue(OG_URL));
-    expect(coverField()).toHaveValue("");
+    await waitFor(() => expect(ogValue()).toBe(OG_URL));
+    expect(coverValue()).toBe("");
   });
 
   it("without media keys — no OG picker; the OG upload falls back to the blog route", async () => {
@@ -581,10 +590,10 @@ describe("BlogPostForm — library-first images (TASK-2002)", () => {
       screen.queryByRole("button", { name: dict.seoFields.ogImagePickerAria }),
     ).not.toBeInTheDocument();
     await userEvent.upload(
-      scopeOf(ogField()).getByTestId("single-image-upload-input"),
+      ogField().getByTestId("single-image-upload-input"),
       new File(["png-bytes"], "og.png", { type: "image/png" }),
     );
     await waitFor(() => expect(blogRoute).toEqual(["og.png"]));
-    await waitFor(() => expect(ogField()).toHaveValue(OG_URL));
+    await waitFor(() => expect(ogValue()).toBe(OG_URL));
   });
 });

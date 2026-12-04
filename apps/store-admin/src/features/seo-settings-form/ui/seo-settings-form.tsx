@@ -184,19 +184,8 @@ export function SeoSettingsForm({
   // TASK-1053: one preview card, the two samples behind a switch.
   const live = useWatch({ control });
 
-  // TASK-1984 (Rule 5d): the DTO's @MaxLength(500) on the OG image link, set on
-  // the input itself — `ContentImageField`'s `urlInputProps` has no `maxLength`.
-  const ogImageRegistration = register("defaultOgImage");
-  const ogImageInput = {
-    ...ogImageRegistration,
-    ref: (element: HTMLInputElement | null) => {
-      ogImageRegistration.ref(element);
-      if (element) element.maxLength = SEO_LIMITS.ogImage;
-    },
-  };
-
-  // TASK-2002: the default social-card image takes a file and a library pick
-  // as well as a link, like the product OG. The settings have no image route
+  // TASK-2002: the default social-card image takes a file or a library pick
+  // (TASK-2477: no link), like the product OG. The settings have no image route
   // of their own (the logo's is a different field), so the file goes into the
   // media library and the uploader is offered only with `media:write`.
   const { can } = useAuth();
@@ -583,22 +572,10 @@ export function SeoSettingsForm({
             <ContentImageField
               id="seo-og-image"
               label={f.defaultOgImage}
-              urlPlaceholder={f.defaultOgImagePlaceholder(STOREFRONT_HOST)}
               copy={dict.seoFields.ogImageUpload}
               value={live.defaultOgImage ?? ""}
-              urlInput={ogImageInput}
-              // The hint and the `FieldError` below keep their ids, so the
-              // error is rendered there and not passed as `fieldError`.
-              urlInputProps={{
-                // `maxLength` is set on the element by `ogImageInput`'s ref:
-                // `ContentImageField` does not pass it through here.
-                type: "url",
-                "aria-invalid": errors.defaultOgImage ? true : undefined,
-                "aria-describedby": describedBy(
-                  errors.defaultOgImage && "seo-og-image-error",
-                  "seo-og-image-hint",
-                ),
-              }}
+              fieldError={errorText("defaultOgImage")}
+              describedBy="seo-og-image-hint"
               onRemove={() =>
                 setValue("defaultOgImage", "", {
                   shouldDirty: true,
@@ -606,6 +583,7 @@ export function SeoSettingsForm({
                 })
               }
               canUpload={can(PERM.mediaWrite)}
+              canPick={can(PERM.mediaRead) || can(PERM.mediaWrite)}
               picker={
                 <MediaPicker
                   ariaLabel={dict.seoFields.ogImagePickerAria}
@@ -619,9 +597,6 @@ export function SeoSettingsForm({
               }
               {...ogImageUpload}
             />
-            <FieldError id="seo-og-image-error">
-              {errorText("defaultOgImage")}
-            </FieldError>
             <p id="seo-og-image-hint" className="text-xs text-muted-foreground">
               {f.defaultOgImageHint}
             </p>

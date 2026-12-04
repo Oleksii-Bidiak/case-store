@@ -78,13 +78,17 @@ describe('keywords field', () => {
 });
 
 describe('ogImage field', () => {
-  it('accepts an https URL', async () => {
-    expect(
-      await errorsFor({ ogImage: 'https://cdn.example.com/og/case.jpg' }, 'ogImage'),
-    ).toHaveLength(0);
+  // TASK-2477: only our own uploads. Pinned to the fallback origin so the shell's
+  // environment cannot change the verdict.
+  const original = process.env.PUBLIC_BASE_URL;
+  beforeAll(() => {
+    delete process.env.PUBLIC_BASE_URL;
+  });
+  afterAll(() => {
+    if (original !== undefined) process.env.PUBLIC_BASE_URL = original;
   });
 
-  it('accepts the TLD-less origin store-api itself serves in dev', async () => {
+  it('accepts an upload on the TLD-less origin store-api itself serves in dev', async () => {
     expect(
       await errorsFor({ ogImage: 'http://localhost:3001/uploads/products/case-1.webp' }, 'ogImage'),
     ).toHaveLength(0);
@@ -95,6 +99,8 @@ describe('ogImage field', () => {
   });
 
   it.each([
+    ['https://cdn.example.com/og/case.jpg', 'an external image — not uploaded to this store'],
+    ['http://localhost:3001/api/og.jpg', 'our own origin, outside /uploads/'],
     ['javascript:alert(1)', 'a script URL'],
     ['/uploads/products/case-1.webp', 'a bare relative path'],
     [

@@ -47,8 +47,15 @@ function stubUpload(status = 201) {
   return uploaded;
 }
 
-const logoField = () =>
-  screen.getByLabelText(dict.brandForm.logo) as HTMLInputElement;
+/** The logo field's group (TASK-2477: no link box — the label names a group). */
+const logoGroup = () =>
+  screen.getByRole("group", { name: dict.brandForm.logo });
+
+/** The form's logo value, as the preview shows it ("" when none). */
+const logoValue = () =>
+  within(logoGroup())
+    .queryByAltText(dict.brandForm.logoUpload.alt)
+    ?.getAttribute("src") ?? "";
 
 describe("BrandForm — media library picker (TASK-441)", () => {
   const noop = () => {};
@@ -65,7 +72,7 @@ describe("BrandForm — media library picker (TASK-441)", () => {
 
     // Same field, same preview, same submitted value as an upload — the picker
     // is a third way IN, not a second place the value can live.
-    await waitFor(() => expect(logoField()).toHaveValue(STORED_URL));
+    await waitFor(() => expect(logoValue()).toBe(STORED_URL));
     expect(screen.getByAltText(dict.brandForm.logoUpload.alt)).toHaveAttribute(
       "src",
       STORED_URL,
@@ -84,23 +91,25 @@ describe("BrandForm — media library picker (TASK-441)", () => {
     // disabling: nobody loses a feature by not being granted a new one.
     await userEvent.upload(fileInput(), pickFile());
     await waitFor(() => expect(uploaded).toEqual(["logo.png"]));
-    await waitFor(() => expect(logoField()).toHaveValue(STORED_URL));
+    await waitFor(() => expect(logoValue()).toBe(STORED_URL));
   });
 });
 
 describe("BrandForm — logo upload (TASK-424)", () => {
   const noop = () => {};
 
-  it("keeps the URL field reachable by its label and offers a file picker", () => {
+  it("offers a file picker and no link box (TASK-2477)", () => {
     renderWithProviders(
       <BrandForm onSubmit={noop} isPending={false} />, //
     );
 
-    // The label still names the text input — an operator (and every existing
-    // test) must still be able to paste an external CDN link.
-    expect(logoField()).toHaveValue("");
+    // Owner decision 2026-11-12: a logo is a file uploaded to this store.
+    expect(within(logoGroup()).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(logoValue()).toBe("");
     expect(
-      screen.getByRole("button", { name: dict.brandForm.logoUpload.upload }),
+      within(logoGroup()).getByRole("button", {
+        name: dict.brandForm.logoUpload.upload,
+      }),
     ).toBeInTheDocument();
   });
 
@@ -112,7 +121,7 @@ describe("BrandForm — logo upload (TASK-424)", () => {
 
     await waitFor(() => expect(uploaded).toEqual(["logo.png"]));
     // The URL the API stored is what the form will submit — not a local blob.
-    await waitFor(() => expect(logoField()).toHaveValue(STORED_URL));
+    await waitFor(() => expect(logoValue()).toBe(STORED_URL));
     expect(screen.getByAltText(dict.brandForm.logoUpload.alt)).toHaveAttribute(
       "src",
       STORED_URL,
@@ -129,7 +138,7 @@ describe("BrandForm — logo upload (TASK-424)", () => {
       "Spigen",
     );
     await userEvent.upload(fileInput(), pickFile());
-    await waitFor(() => expect(logoField()).toHaveValue(STORED_URL));
+    await waitFor(() => expect(logoValue()).toBe(STORED_URL));
 
     await userEvent.click(
       screen.getByRole("button", { name: dict.brandForm.submit }),
@@ -150,7 +159,7 @@ describe("BrandForm — logo upload (TASK-424)", () => {
     expect(
       await screen.findByText(dict.brandForm.logoUpload.errorTooLarge),
     ).toBeInTheDocument();
-    expect(logoField()).toHaveValue("");
+    expect(logoValue()).toBe("");
   });
 
   it("maps a 415 onto the unsupported-format message", async () => {
@@ -169,7 +178,7 @@ describe("BrandForm — logo upload (TASK-424)", () => {
     renderWithProviders(<BrandForm onSubmit={noop} isPending={false} />);
 
     await userEvent.upload(fileInput(), pickFile());
-    await waitFor(() => expect(logoField()).toHaveValue(STORED_URL));
+    await waitFor(() => expect(logoValue()).toBe(STORED_URL));
 
     await userEvent.click(
       screen.getByRole("button", { name: dict.brandForm.logoUpload.remove }),
@@ -186,7 +195,7 @@ describe("BrandForm — logo upload (TASK-424)", () => {
       }),
     );
 
-    await waitFor(() => expect(logoField()).toHaveValue(""));
+    await waitFor(() => expect(logoValue()).toBe(""));
   });
 });
 
@@ -224,7 +233,7 @@ describe("BrandForm — canon layout (wave 198, БР5–БР9)", () => {
     );
   });
 
-  it("puts «З медіатеки» in the upload button's row and folds the link box", async () => {
+  it("puts «З медіатеки» in the upload button's row", async () => {
     renderWithProviders(<BrandForm onSubmit={noop} isPending={false} />, {
       auth: { permissions: MEDIA_PERMISSIONS },
     });
@@ -234,13 +243,7 @@ describe("BrandForm — canon layout (wave 198, БР5–БР9)", () => {
       name: dict.mediaPicker.trigger,
     });
     expect(upload.parentElement).toBe(library.parentElement);
-
-    const fold = screen.getByRole("button", { name: f.logo });
-    expect(fold).toHaveAttribute("aria-expanded", "false");
-    expect(logoField()).not.toBeVisible();
-    await userEvent.click(fold);
-    expect(fold).toHaveAttribute("aria-expanded", "true");
-    expect(logoField()).toBeVisible();
+    expect(within(logoGroup()).queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("submits «Показувати на сайті» off when the switch is turned off", async () => {
@@ -320,9 +323,7 @@ describe("BrandForm — the upload lands in the media library (TASK-2002)", () =
     await userEvent.upload(fileInput(), pickFile());
 
     await waitFor(() => expect(library.uploadedNames).toEqual(["logo.png"]));
-    await waitFor(() =>
-      expect(logoField()).toHaveValue(makeMediaAsset("up-1").url),
-    );
+    await waitFor(() => expect(logoValue()).toBe(makeMediaAsset("up-1").url));
     expect(brandRoute).toEqual([]);
   });
 });
