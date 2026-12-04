@@ -24,7 +24,7 @@ interface PromoViewProps {
   deals?: ReactNode;
   /**
    * Whether the subscribe block is drawn (TASK-2698). One switch rules
-   * subscription everywhere: the homepage NEWSLETTER block's publish toggle in
+   * subscription on the homepage and /promo (not /blog): the homepage NEWSLETTER block's publish toggle in
    * admin «Головна». The route reads it; left out, the form stays hidden.
    */
   showNewsletter?: boolean;

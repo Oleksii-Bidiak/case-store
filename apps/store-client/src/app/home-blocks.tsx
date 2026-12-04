@@ -85,7 +85,7 @@ export function homeBlocksOrDefault(
 
 /**
  * Is the subscribe form switched on (TASK-2698)? One switch rules subscription
- * everywhere — the NEWSLETTER block's publish toggle in admin «Головна» — so
+ * on the homepage and `/promo` (not `/blog`) — the NEWSLETTER block's publish toggle in admin «Головна» — so
  * `/promo` asks this of the same public block list the homepage draws: an empty
  * list means the default order, which has the block. A failed read hides the
  * form: unlike the homepage, `/promo` has its own content to show, and an

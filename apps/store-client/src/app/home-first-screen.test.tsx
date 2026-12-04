@@ -221,10 +221,12 @@ describe("homepage first screen (TASK-1952)", () => {
 
     const trust = screen.getByRole("region", { name: dict.home.trustAria });
     const items = within(trust).getAllByRole("listitem");
-    expect(items.map((li) => li.querySelector("b")?.textContent)).toEqual([
-      ...dict.home.trust.map((item) => item.title),
-      dict.home.trustPayment.onDelivery.title,
-    ]);
+    // The fourth (payment) item depends on NEXT_PUBLIC_PAYMENT_METHODS, which
+    // next/jest may load from a local .env — it is pinned in the describe below.
+    expect(items).toHaveLength(4);
+    expect(
+      items.slice(0, 3).map((li) => li.querySelector("b")?.textContent),
+    ).toEqual(dict.home.trust.map((item) => item.title));
     expect(trust.textContent).not.toMatch(/безкоштовн/i);
     expect(within(trust).queryByRole("link")).toBeNull();
     expect(within(trust).queryByRole("button")).toBeNull();

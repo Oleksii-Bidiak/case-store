@@ -1,4 +1,4 @@
-// TASK-2698 — one switch hides subscription everywhere: the /promo frame shows
+// TASK-2698 — one switch hides subscription on the homepage and /promo: the /promo frame shows
 // its subscribe form only while the homepage's NEWSLETTER block is visible, so
 // unpublishing that block in admin «Головна» takes the form off both pages.
 // The views are stubbed (the element tree is what these tests read); the
