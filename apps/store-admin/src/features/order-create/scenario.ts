@@ -49,6 +49,10 @@ const parcelReturn = ui("orders", "parcelReturnAction");
 const parcelConfirm = ui("orders", "parcelReturnConfirm");
 const parcelDone = ui("orders", "parcelReturnDone");
 const parcelNote = ui("orderStatus", "parcelReturnedHistoryNote");
+const parcelRefusal = ui("orders", "parcelRefusalAction");
+const parcelRefusalReason = ui("orders", "parcelRefusalReasonLegend");
+const parcelRefusalSubmit = ui("orders", "parcelRefusalSubmit");
+const parcelReturning = ui("orders", "parcelReturningChip");
 
 /** Rights, worded exactly as the section help words them (`help-content.ts`). */
 const changeOrders = {
@@ -115,7 +119,9 @@ export const PHONE_SCENARIO: Scenario = {
       route: "/orders/[id]",
       entry: "/orders",
       target: { role: "button", label: parcelReturn },
-      do: `Скасували вже відправлене (покупець не забрав посилку): товар сам на склад не повертається — посилка ще в дорозі. Коли вона повернулась, «${parcelReturn.text}» → «${parcelConfirm.text}».`,
+      // The target stays «Посилку повернуто на склад»: the walk opens the card
+      // of an order that is already cancelled after shipping.
+      do: `Покупець відмовився від посилки або не забрав її: на відправленому замовленні «${parcelRefusal.text}» → «${parcelRefusalReason.text}» → «${parcelRefusalSubmit.text}». Замовлення скасовано, на картці — «${parcelReturning.text}»; товар сам на склад не повертається — посилка ще в дорозі. Коли вона повернулась, «${parcelReturn.text}» → «${parcelConfirm.text}».`,
       expect: `З'являється «${parcelDone.text}», а в історії — «${parcelNote.text}». Це робиться один раз; якщо на замовлення є заявка на повернення, залишок повертають через неї.`,
       rights: [changeOrders],
     },

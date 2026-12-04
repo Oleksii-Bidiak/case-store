@@ -3,6 +3,7 @@ export { GuestContactDto } from './guest-contact.dto';
 export { CheckoutContactDto } from './checkout-contact.dto';
 export { CreateOrderDto } from './create-order.dto';
 export { UpdateOrderStatusDto } from './update-order-status.dto';
+export { RefuseParcelDto } from './refuse-parcel.dto';
 export { UpdateOrderDetailsDto } from './update-order-details.dto';
 export { CreateManualOrderDto, ManualOrderItemDto } from './create-manual-order.dto';
 export {

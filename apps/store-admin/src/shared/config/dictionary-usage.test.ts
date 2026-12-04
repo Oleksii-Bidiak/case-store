@@ -120,6 +120,9 @@ const DYNAMIC_ACCESS: Record<string, string> = {
     "entities/order/lib/order-delivery.ts — deliveryMethodLabel(method)",
   "orders.deliveryFilterLabels":
     "widgets/order-list/model/order-filters.ts — deliveryFilterLabel(method)",
+  // TASK-2050: why a shipped parcel never reached the buyer, by its reason.
+  "orders.parcelRefusalReasonLabels":
+    "entities/order/lib/refusal-reason.ts — orderRefusalReasonLabel(reason)",
   // TASK-2048: why a line was left out of an order copy, by its reason code.
   "orderCreate.copyDropReasons":
     "features/order-create/ui/order-create-form.tsx — t.copyDropReasons[line.reason]",

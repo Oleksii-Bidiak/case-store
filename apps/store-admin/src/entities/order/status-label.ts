@@ -94,15 +94,23 @@ export function orderStatusLabelFor(
  * кошти повернено» when everything paid came back, «Скасовано · повернуто
  * частково» while part of it is still held. Every other status reads as
  * `orderStatusLabelFor` — a SHIPPED pickup order is «Готово до видачі» (TASK-2052).
+ *
+ * TASK-2050: an order cancelled by «Відмова / не забрав» reads «Скасовано ·
+ * відмова» — until its money goes back, which the badge then says instead.
  */
 export function orderHeadlineStatusLabel(
   order: Pick<
     OrderEntity,
     "status" | "refundedAfterCancel" | "paidKop" | "refundedKop"
   > &
-    Partial<Pick<OrderEntity, "deliveryMethod" | "offsetOutKop">>,
+    Partial<
+      Pick<OrderEntity, "deliveryMethod" | "offsetOutKop" | "refusalReason">
+    >,
 ): string {
   if (!order.refundedAfterCancel) {
+    if (order.status === OrderEntityStatus.CANCELLED && order.refusalReason) {
+      return dict.orderStatus.cancelledRefusal;
+    }
     return orderStatusLabelFor(order.status, order.deliveryMethod);
   }
   // TASK-2048: what moved on to a copy neither came back nor is still held.

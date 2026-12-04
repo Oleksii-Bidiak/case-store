@@ -301,6 +301,20 @@ enum OrderHistoryNote {
   /// INSTALLMENTS order to cash on delivery before its reservation deadline — on a
   /// current → current STATUS row.
   PAY_ON_DELIVERY_CHOSEN
+  /// «Відмова / не забрав» (TASK-2050): the buyer refused the parcel or never came
+  /// for it — on the SHIPPED → CANCELLED row that action writes. The reason is on
+  /// the order (`refusalReason`); the stock comes back later, by hand
+  /// (PARCEL_RETURNED_TO_STOCK).
+  PARCEL_REFUSED
+}
+
+/// Why a shipped parcel never reached the buyer (TASK-2050) — the operator picks
+/// one when recording «Відмова / не забрав».
+enum OrderRefusalReason {
+  /// The buyer came (or met the courier) and refused the parcel.
+  REFUSED_AT_PICKUP
+  /// The buyer never came: the storage period ran out.
+  NOT_PICKED_UP
 }
 
 /// Data type of a structured product characteristic (TASK-191, plan 112).
@@ -976,6 +990,13 @@ model Order {
   /// the CUSTOMER typed at checkout and is shown back to them — mixing the two
   /// would leak internal remarks to the buyer.
   internalNotes        String?        @map("internal_notes")
+  /// «Відмова / не забрав» (TASK-2050): set together with the SHIPPED → CANCELLED
+  /// move of that action, cleared when the order leaves CANCELLED. While it is set
+  /// and `restockedAt` is null the parcel is on its way back to the shop.
+  refusalReason        OrderRefusalReason? @map("refusal_reason")
+  /// The operator's free-text remark on the refusal (TASK-2050). Operator-only,
+  /// like `internalNotes` — never part of a customer-facing response.
+  refusalNote          String?        @map("refusal_note")
   /// Money-ledger totals (TASK-2047, R2) in integer kopecks, denormalised from
   /// OrderMoneyEntry by `OrderMoneyRepository.recompute` inside the transaction
   /// that wrote the entry, under `SELECT … FOR UPDATE` of this row — never written

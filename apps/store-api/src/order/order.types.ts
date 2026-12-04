@@ -7,6 +7,7 @@ import {
   PaymentAttemptStatus,
   OrderHistoryChangeType,
   OrderHistoryNote,
+  OrderRefusalReason,
 } from '@prisma/client';
 import type { CartWithItems } from '../cart';
 import type { IssuedSession } from '../auth';
@@ -272,6 +273,13 @@ export interface OrderWithItems {
    * response.
    */
   internalNotes?: string | null;
+  /**
+   * «Відмова / не забрав» (TASK-2050): why the shipped parcel never reached the
+   * buyer, and the operator's remark on it. Operator-only, like `internalNotes` —
+   * neither may reach a customer-facing response. Null on every other order.
+   */
+  refusalReason?: OrderRefusalReason | null;
+  refusalNote?: string | null;
   /**
    * When the order-access token currently on this row was issued (TASK-484).
    *

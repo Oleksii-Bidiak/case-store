@@ -10,6 +10,7 @@ import {
   PaymentAttemptStatus,
   OrderHistoryChangeType,
   OrderHistoryNote,
+  OrderRefusalReason,
   ReturnStatus,
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -381,6 +382,25 @@ function openingBalanceKop(total: Prisma.Decimal): number {
     refundedKop: 0,
     orderStatus: OrderStatus.PENDING,
   });
+}
+
+/**
+ * The refusal columns a status write carries («Відмова / не забрав», TASK-2050):
+ * the refusal itself when the move records one; nulls when the order leaves
+ * CANCELLED — a revived order is no longer a refused parcel; otherwise nothing,
+ * so an ordinary move does not touch them.
+ */
+function refusalColumns(
+  fromStatus: OrderStatus,
+  refusal?: { reason: OrderRefusalReason; note: string | null },
+): { refusalReason?: OrderRefusalReason | null; refusalNote?: string | null } {
+  if (refusal) {
+    return { refusalReason: refusal.reason, refusalNote: refusal.note };
+  }
+  if (fromStatus === OrderStatus.CANCELLED) {
+    return { refusalReason: null, refusalNote: null };
+  }
+  return {};
 }
 
 @Injectable()
@@ -1257,6 +1277,11 @@ export class OrderRepository {
    * `restockedAt IS NULL`. The loser affects zero rows, throws, and appends no
    * history — which is the point, since the history row is the evidence that a
    * change happened.
+   *
+   * TASK-2050: `refusal` («Відмова / не забрав») is written in that same statement,
+   * so the reason can never land without the cancel or the other way round. And an
+   * order that LEAVES CANCELLED has its refusal cleared here: a revived order is no
+   * longer a refused parcel.
    */
   async updateStatus(
     orderId: string,
@@ -1269,6 +1294,8 @@ export class OrderRepository {
       expectedUpdatedAt?: Date;
       /** TASK-788: a flag on the history row (e.g. SHIPPED_UNPAID); the service decides. */
       note?: OrderHistoryNote;
+      /** TASK-2050: why the shipped parcel was refused, stored with the status. */
+      refusal?: { reason: OrderRefusalReason; note: string | null };
     } = {},
   ): Promise<OrderWithItems> {
     // TASK-251: converted from a bare update to a $transaction so the status
@@ -1276,6 +1303,11 @@ export class OrderRepository {
     // is supplied by the service (which already loaded it to decide this is a
     // plain transition), not re-read here — see plan 134 Design Decision 4.
     const expectedUpdatedAt = options.expectedUpdatedAt;
+    const data = {
+      status: toStatus,
+      paymentStatus,
+      ...refusalColumns(fromStatus, options.refusal),
+    };
     const updated = (await this.prisma.$transaction(async (tx) => {
       // R2 A4: the order row first — the one lock order every money writer
       // follows — because the status change re-derives the balance below.
@@ -1283,7 +1315,7 @@ export class OrderRepository {
       if (expectedUpdatedAt) {
         const { count } = await tx.order.updateMany({
           where: { id: orderId, updatedAt: expectedUpdatedAt },
-          data: { status: toStatus, paymentStatus },
+          data,
         });
         if (count === 0) {
           throw staleOrderError();
@@ -1291,7 +1323,7 @@ export class OrderRepository {
       } else {
         await tx.order.update({
           where: { id: orderId },
-          data: { status: toStatus, paymentStatus },
+          data,
         });
       }
       await tx.orderStatusHistory.create({
@@ -1752,7 +1784,13 @@ export class OrderRepository {
 
       await tx.order.update({
         where: { id: orderId },
-        data: { status, paymentStatus, restockedAt: null },
+        data: {
+          status,
+          paymentStatus,
+          restockedAt: null,
+          // TASK-2050: leaving CANCELLED, the order is no longer a refused parcel.
+          ...refusalColumns(order.status),
+        },
       });
       // A live order is due again: the balance moves with the status.
       await this.money.recompute(tx, orderId, changedBy);

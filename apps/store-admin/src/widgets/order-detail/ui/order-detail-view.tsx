@@ -13,6 +13,7 @@ import {
   orderStatusBadgeVariant,
   orderHeadlineStatusLabel,
   orderListHref,
+  orderRefusalReasonLabel,
   paymentStatusBadgeVariant,
   orderPaymentStatusLabel,
   useAdminOrderControllerFindById,
@@ -27,6 +28,8 @@ import { OrderStatusSelect } from "@/features/order-status-update";
 import { ReturnCreateAction } from "@/features/return-create";
 // TASK-2575: «Посилку повернуто на склад» on a cancelled shipped order.
 import { OrderParcelReturnAction } from "@/features/order-parcel-return";
+// TASK-2050: «Відмова / не забрав» on a shipped order.
+import { OrderParcelRefusalAction } from "@/features/order-parcel-refusal";
 // TASK-484: "give the buyer a link to their own order" — a mutation with its own
 // one-shot state, so it lives in features, not here.
 import { OrderAccessLinkCard } from "@/features/order-access-link";
@@ -151,6 +154,42 @@ function CopyLinks({
       {copies.length ? (
         <span className="flex flex-wrap items-center gap-1.5">
           {d.copiesLabel} {copies.map(orderLink)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Why the parcel never reached the buyer, and the operator's remark on it
+ * (TASK-2050) — on an order cancelled by «Відмова / не забрав». Nothing on any
+ * other order: the server clears the reason when the order leaves CANCELLED.
+ */
+function RefusalFacts({
+  order,
+}: {
+  order: Pick<OrderEntity, "refusalReason" | "refusalNote">;
+}) {
+  if (!order.refusalReason) return null;
+  const note = order.refusalNote?.trim();
+  return (
+    <div
+      role="group"
+      aria-label={d.parcelRefusalFactsAria}
+      className="flex flex-col gap-1 text-sm text-muted-foreground"
+    >
+      <span className="flex flex-wrap items-baseline gap-1.5">
+        <span>{d.parcelRefusalReasonTerm}</span>
+        <span className="text-foreground">
+          {orderRefusalReasonLabel(order.refusalReason)}
+        </span>
+      </span>
+      {note ? (
+        <span className="flex flex-wrap items-baseline gap-1.5">
+          <span>{d.parcelRefusalNoteTerm}</span>
+          <span className="break-words whitespace-pre-wrap text-foreground">
+            {note}
+          </span>
         </span>
       ) : null}
     </div>
@@ -323,6 +362,11 @@ export function OrderDetailView({ orderId, from }: OrderDetailViewProps) {
                 {d.restockedAt(formatTime(order.restockedAt))}
               </Badge>
             ) : null}
+            {/* TASK-2050: a refused parcel still on its way back — the server's
+                flag, gone by itself once the stock is returned. */}
+            {order.parcelReturning ? (
+              <Badge variant="warning">{d.parcelReturningChip}</Badge>
+            ) : null}
             {/* TASK-470 / 471 / 472: the derived marks of B-1, by the same
                 function the LIST uses; the clock is the fetch instant advanced
                 by a one-minute tick (TASK-629), never `Date.now()` in render. */}
@@ -339,6 +383,7 @@ export function OrderDetailView({ orderId, from }: OrderDetailViewProps) {
             </span>
           </div>
           <CopyLinks order={order} />
+          <RefusalFacts order={order} />
         </div>
 
         {/* `#order-status`: the list's «⋯ → Змінити статус…» lands here. */}
@@ -354,6 +399,8 @@ export function OrderDetailView({ orderId, from }: OrderDetailViewProps) {
               trailing={
                 <>
                   {returnAction}
+                  {/* TASK-2050: renders only on a SHIPPED order. */}
+                  <OrderParcelRefusalAction order={order} />
                   {/* TASK-2575: renders only when the server allows it. */}
                   {order.canReturnParcel ? (
                     <OrderParcelReturnAction order={order} />

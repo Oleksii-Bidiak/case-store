@@ -42,6 +42,7 @@ import {
 import {
   AdminOrderListQueryDto,
   UpdateOrderStatusDto,
+  RefuseParcelDto,
   UpdateOrderDetailsDto,
   CreateManualOrderDto,
 } from './dto';
@@ -665,6 +666,54 @@ export class AdminOrderController {
     @CurrentUser('id') adminUserId: string,
   ): Promise<AdminOrderResponseEnvelope> {
     const order = await this.orderService.returnParcelToStock(orderId, adminUserId);
+
+    return { data: order };
+  }
+
+  /**
+   * POST /api/admin/orders/:orderId/parcel-refused
+   *
+   * «Відмова / не забрав» (TASK-2050): the buyer refused a shipped parcel or never
+   * came for it. The order becomes CANCELLED with the reason stored on it; stock is
+   * NOT returned here — «Посилку повернуто на склад» does that once the parcel is
+   * back. The handler name is the audit action (`order.refuseParcel`, «Журнал дій»).
+   */
+  @Post(':orderId/parcel-refused')
+  @RequirePermission('orders:write')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Mark a shipped parcel as refused or not picked up (admin)',
+    operationId: 'adminOrderControllerRefuseParcel',
+  })
+  @ApiParam({ name: 'orderId', description: 'Order UUID' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Order cancelled with the refusal recorded; stock untouched, `parcelReturning` is true',
+    type: AdminOrderResponseEnvelope,
+  })
+  @ApiResponse({ status: 400, description: 'Validation error — reason or version missing' })
+  @ApiResponse({ status: 403, description: 'Forbidden — orders:write required' })
+  @ApiResponse({ status: 404, description: 'Order not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'ORDER_NOT_SHIPPED — only a SHIPPED order can be refused; ORDER_STALE — another ' +
+      'admin changed this order first',
+  })
+  async refuseParcel(
+    @Param('orderId') orderId: string,
+    @Body() dto: RefuseParcelDto,
+    @CurrentUser('id') adminUserId: string,
+  ): Promise<AdminOrderResponseEnvelope> {
+    const order = await this.orderService.refuseParcel(orderId, adminUserId, {
+      reason: dto.reason,
+      note: dto.note ?? null,
+      // The DTO carries an ISO string on purpose (see its docblock); this is the
+      // single, explicit conversion.
+      expectedUpdatedAt: new Date(dto.expectedUpdatedAt),
+    });
 
     return { data: order };
   }
