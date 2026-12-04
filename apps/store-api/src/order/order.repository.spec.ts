@@ -2264,7 +2264,8 @@ describe('OrderRepository', () => {
           id: 'order-1',
           restockedAt: null,
           reservationExpiresAt: { not: null, lte: NOW },
-          paymentStatus: PaymentStatus.PENDING,
+          // TASK-2081: a refused card (FAILED) is as unpaid as PENDING.
+          paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] },
           status: { in: [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PROCESSING] },
           deletedAt: null,
         },

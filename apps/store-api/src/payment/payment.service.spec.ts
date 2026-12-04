@@ -196,6 +196,46 @@ describe('PaymentService', () => {
       );
     });
 
+    // TASK-2081: a retry after a refused card must not reach LiqPay once the
+    // deadline is gone — the order is about to be cancelled (or its hold is
+    // released), and LiqPay would get an `expired_date` in the past.
+    it.each([
+      ['passed', new Date(NOW.getTime() - 60_000)],
+      ['reached exactly now', NOW],
+    ])(
+      'refuses a checkout whose reservation deadline has %s (409 CHECKOUT_RESERVATION_EXPIRED), opening no attempt',
+      async (_label, deadline) => {
+        const attempt = buildService().createCheckout(
+          makeOrder({
+            paymentStatus: PaymentStatus.FAILED,
+            reservationExpiresAt: deadline.toISOString(),
+          }),
+        );
+
+        await expect(attempt).rejects.toThrow(ConflictException);
+        await expect(attempt).rejects.toMatchObject({
+          response: { error: PaymentErrorCode.CHECKOUT_RESERVATION_EXPIRED },
+        });
+        expect(repositoryMock.create).not.toHaveBeenCalled();
+        expect(providerMock.createCheckout).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still lets a refused card be retried before the deadline', async () => {
+      const deadline = new Date(NOW.getTime() + 60_000);
+      await buildService().createCheckout(
+        makeOrder({
+          paymentStatus: PaymentStatus.FAILED,
+          reservationExpiresAt: deadline.toISOString(),
+        }),
+      );
+
+      expect(repositoryMock.create).toHaveBeenCalledTimes(1);
+      expect(providerMock.createCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({ expiresAt: deadline }),
+      );
+    });
+
     it('sends no expiry for an order with no deadline', async () => {
       await buildService().createCheckout(makeOrder({ reservationExpiresAt: null }));
 

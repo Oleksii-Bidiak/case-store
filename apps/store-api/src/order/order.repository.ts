@@ -1674,7 +1674,8 @@ export class OrderRepository {
    *
    * The arbiter is the one {@link cancelAndRestock} uses — `restockedAt IS NULL`
    * — joined by the reconcile worker's own selection (deadline passed, still
-   * unpaid, pre-shipment, not deleted). It runs as the FIRST write, so it takes
+   * unpaid — PENDING, or FAILED after a refused card (TASK-2081) — pre-shipment,
+   * not deleted). It runs as the FIRST write, so it takes
    * the row lock: a payment committing first leaves nothing to match (it is PAID
    * and its deadline is lifted), and a second release matches nothing either. The
    * loser credits no stock and reports `false`.
@@ -1693,7 +1694,7 @@ export class OrderRepository {
           id: orderId,
           restockedAt: null,
           reservationExpiresAt: { not: null, lte: deadline },
-          paymentStatus: PaymentStatus.PENDING,
+          paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] },
           status: { in: [...PRE_SHIPMENT_STATUSES] },
           deletedAt: null,
         },

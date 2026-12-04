@@ -28,6 +28,7 @@ import { PAYMENT_CLOCK, type Clock } from './payment.clock';
 import {
   checkoutBankTransferError,
   checkoutPartlyPaidError,
+  checkoutReservationExpiredError,
   RefundOutcomeUnknownException,
 } from './payment.errors';
 import { PAYMENT_PROVIDER, type PaymentProvider } from './payment.port';
@@ -86,7 +87,8 @@ export class PaymentService implements ProviderRefundPort {
    * id. That is the retry mechanism, not a bug.
    *
    * @throws ServiceUnavailableException when the provider has no credentials.
-   * @throws ConflictException when the order is already paid or no longer payable.
+   * @throws ConflictException when the order is already paid or no longer payable,
+   *   or (`PAYMENT_CHECKOUT_RESERVATION_EXPIRED`) its reservation deadline has passed.
    * @throws BadRequestException (`DELIVERY_PAYMENT_NOT_ALLOWED`) when the order's
    *   delivery method admits no online payment (OTHER — shipping not quoted yet).
    */
@@ -118,6 +120,19 @@ export class PaymentService implements ProviderRefundPort {
     // be paid online here, because its total does not include shipping yet.
     if (!isPaymentAllowedForDelivery(order.deliveryMethod, PaymentMethod.ONLINE)) {
       throw deliveryPaymentNotAllowedError(order.deliveryMethod);
+    }
+
+    // TASK-2081: a retry after a refused card is allowed only before the
+    // deadline. After it the order is the TTL worker's to cancel (or release),
+    // and LiqPay must never get an `expired_date` in the past. Checked before
+    // the attempt row is written, so nothing is opened. Under
+    // ORDER_RESERVATION_EXPIRY=release the deadline is lifted by the release,
+    // so such an order stays payable (TASK-627).
+    if (
+      order.reservationExpiresAt &&
+      new Date(order.reservationExpiresAt).getTime() <= this.clock.now().getTime()
+    ) {
+      throw checkoutReservationExpiredError();
     }
 
     const payment = await this.paymentRepository.create({

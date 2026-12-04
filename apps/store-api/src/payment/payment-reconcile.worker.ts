@@ -70,8 +70,9 @@ export type ReservationExpiryMode = 'cancel' | 'release';
  *     actually succeeded gets applied (clearing the order's reservation
  *     deadline) before step 2 could consider cancelling it. That ordering is the
  *     protection against "order cancelled although the customer paid".
- *  2. **Expire** reservations whose deadline has passed with no payment:
- *     the attempts become EXPIRED and the order is cancelled through
+ *  2. **Expire** reservations whose deadline has passed with no payment
+ *     (PENDING, or FAILED after a refused card — TASK-2081): the open attempts
+ *     become EXPIRED (a refused one stays FAILED) and the order is cancelled through
  *     `OrderService`, which returns the reserved stock. Cash-on-delivery orders
  *     never have a deadline and so are never touched. With
  *     ORDER_RESERVATION_EXPIRY=release (TASK-627) only the stock goes back —

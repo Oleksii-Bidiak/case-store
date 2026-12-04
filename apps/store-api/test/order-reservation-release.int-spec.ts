@@ -195,6 +195,35 @@ describe('ORDER_RESERVATION_EXPIRY=release — stock under concurrent writes (in
     expect(await prisma.orderStatusHistory.count({ where: { orderId } })).toBe(0);
   });
 
+  // TASK-2081: a refused card (attempt FAILED → order FAILED) is as unpaid as a
+  // PENDING one and falls under the same deadline.
+  it('releases an overdue order whose card was refused (FAILED), once, lifting the deadline', async () => {
+    const orderId = await placeOverdueOrder();
+    const paymentId = await openAttempt(orderId);
+    // The state the ledger recompute derives after a LiqPay `failure`.
+    await prisma.payment.update({
+      where: { id: paymentId },
+      data: { status: PaymentAttemptStatus.FAILED },
+    });
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { paymentStatus: PaymentStatus.FAILED },
+    });
+
+    await expect(repo.releaseReservation(orderId, past())).resolves.toBe(true);
+    await expect(repo.releaseReservation(orderId, past())).resolves.toBe(false);
+
+    expect(await stockNow()).toBe(INITIAL_STOCK);
+    const order = await orderNow(orderId);
+    expect(order.status).toBe(OrderStatus.PENDING);
+    expect(order.paymentStatus).toBe(PaymentStatus.FAILED);
+    expect(order.restockedAt).not.toBeNull();
+    expect(order.reservationExpiresAt).toBeNull();
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).toMatchObject({
+      status: PaymentAttemptStatus.FAILED,
+    });
+  });
+
   it('credits the units only ONCE when two releases race', async () => {
     const orderId = await placeOverdueOrder();
 

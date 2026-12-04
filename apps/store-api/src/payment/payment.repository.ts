@@ -230,8 +230,9 @@ export class PaymentRepository {
    * deadline filter alone excludes cash-on-delivery (whose reservation is
    * indefinite by owner decision, docs §8). The remaining filters are what keeps
    * this from cancelling something it must not:
-   *  - `paymentStatus: PENDING` — a paid order is never touched, even if a
-   *    callback landed a second after the deadline;
+   *  - `paymentStatus` PENDING or FAILED — a paid order is never touched, even
+   *    if a callback landed a second after the deadline; a refused card
+   *    (FAILED, TASK-2081) is as unpaid as no answer and gets the same deadline;
    *  - pre-shipment statuses only — nothing already CONFIRMED-and-shipped,
    *    CANCELLED or REFUNDED;
    *  - `deletedAt: null` — soft-deleted orders are out of scope.
@@ -243,7 +244,7 @@ export class PaymentRepository {
     return this.prisma.order.findMany({
       where: {
         reservationExpiresAt: { not: null, lte: now },
-        paymentStatus: PaymentStatus.PENDING,
+        paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] },
         paymentMethod: { in: [PaymentMethod.ONLINE, PaymentMethod.INSTALLMENTS] },
         status: { in: [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.PROCESSING] },
         deletedAt: null,
