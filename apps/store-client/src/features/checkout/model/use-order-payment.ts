@@ -1,6 +1,12 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  getGetGuestOrderQueryKey,
+  getGetOrderQueryKey,
+  getGetOrdersQueryKey,
+} from "@/entities/order";
 import {
   usePaymentControllerCreateCheckout,
   usePaymentControllerCreateGuestCheckout,
@@ -79,6 +85,7 @@ function classify(error: unknown): PaymentStartFailure {
  */
 export function useOrderPayment(): UseOrderPaymentResult {
   const [failure, setFailure] = useState<PaymentStartFailure | null>(null);
+  const queryClient = useQueryClient();
   const account = usePaymentControllerCreateCheckout();
   const guest = usePaymentControllerCreateGuestCheckout();
 
@@ -104,10 +111,26 @@ export function useOrderPayment(): UseOrderPaymentResult {
       } catch (error) {
         const reason = classify(error);
         setFailure(reason);
+        // The server knows something this page does not (the deadline passed,
+        // the money landed): read the order again so the buttons follow it.
+        if (reason === "expired" || reason === "conflict") {
+          void (door.guestToken
+            ? queryClient.invalidateQueries({
+                queryKey: getGetGuestOrderQueryKey(door.guestToken),
+              })
+            : Promise.all([
+                queryClient.invalidateQueries({
+                  queryKey: getGetOrderQueryKey(door.orderId),
+                }),
+                queryClient.invalidateQueries({
+                  queryKey: getGetOrdersQueryKey(),
+                }),
+              ]));
+        }
         return reason;
       }
     },
-    [account, guest],
+    [account, guest, queryClient],
   );
 
   return {

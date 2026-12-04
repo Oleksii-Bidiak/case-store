@@ -440,6 +440,36 @@ describe("OrderPaymentPanel — the unpaid order (TASK-2082)", () => {
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
+    it("reads the order again when «Оплатити» is refused past the deadline", async () => {
+      const state = { switched: false, reads: 0 };
+      serveOrder(state);
+      server.use(
+        http.post("*/api/payments/orders/:orderId/checkout", () =>
+          HttpResponse.json(
+            {
+              statusCode: 409,
+              error: "PAYMENT_CHECKOUT_RESERVATION_EXPIRED",
+              message: "expired",
+            },
+            { status: 409 },
+          ),
+        ),
+      );
+      const user = userEvent.setup();
+      renderHarness();
+
+      await user.click(
+        await screen.findByRole("button", {
+          name: dict.orderHistory.pay(formatMoney("998.00")),
+        }),
+      );
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        copy.deadlinePassed,
+      );
+      await waitFor(() => expect(state.reads).toBeGreaterThanOrEqual(2));
+    });
+
     it("switches a guest order by its link token", async () => {
       let token: string | null = null;
       server.use(
@@ -469,6 +499,38 @@ describe("OrderPaymentPanel — an attempt in flight", () => {
     });
 
     expect(screen.getByText(copy.pendingTitle)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("gives the full unpaid panel back once the wait is over and the deadline still runs", async () => {
+    renderPanel({
+      order: unpaidOrder(),
+      hasRecentAttempt: true,
+      isAwaitingCallback: false,
+    });
+
+    expect(
+      screen.getByRole("heading", {
+        name: dict.orderHistory.awaitingPayment(23),
+      }),
+    ).toBeInTheDocument();
+    expect(payButton()).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: copy.payOnDelivery }),
+    ).toBeInTheDocument();
+    expect(retryButton()).toBeNull();
+  });
+
+  it("offers nothing to press once the deadline has passed, wait over or not", () => {
+    renderPanel({
+      order: unpaidOrder({
+        reservationExpiresAt: new Date(Date.now() - 1_000).toISOString(),
+      }),
+      hasRecentAttempt: true,
+      isAwaitingCallback: false,
+    });
+
+    expect(screen.getByText(copy.deadlinePassed)).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 

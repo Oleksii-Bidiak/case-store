@@ -669,8 +669,9 @@ describe("OrderConfirmationView", () => {
       });
     });
 
-    it("says plainly when the callback never arrived", async () => {
-      // An attempt older than the wait window: no more spinner, no pretending.
+    it("offers «Оплатити» again when the callback never arrived", async () => {
+      // An attempt older than the wait window (the shopper came back from the
+      // bank without paying): no more spinner, the unpaid panel is back.
       sessionStorage.setItem(
         "checkout:payment-attempt:order-1",
         JSON.stringify({
@@ -687,10 +688,11 @@ describe("OrderConfirmationView", () => {
       renderWithProviders(<OrderConfirmationView orderId="order-1" />, authed);
 
       expect(
-        await screen.findByRole("heading", {
-          name: dict.order.payment.slowTitle,
-        }),
+        await screen.findByRole("button", { name: payLabel }),
       ).toBeInTheDocument();
+      expect(
+        screen.queryByText(dict.order.payment.pendingTitle),
+      ).not.toBeInTheDocument();
       expect(
         screen.queryByText(dict.order.payment.paidTitle),
       ).not.toBeInTheDocument();

@@ -127,12 +127,10 @@ function resolvePanelState({
     return { kind: "none" };
   }
 
-  // This browser went off to pay: say we are confirming, or — once the wait
-  // window is over — that the confirmation is late. A refused card is an
-  // answer already, so it skips this.
-  if (paymentStatus === "PENDING" && hasRecentAttempt) {
-    return { kind: isAwaitingCallback ? "confirming" : "slow" };
-  }
+  // This browser went off to pay and the wait window is still open: say we are
+  // confirming. A refused card is an answer already, so it skips this.
+  const wentToPay = paymentStatus === "PENDING" && hasRecentAttempt;
+  if (wentToPay && isAwaitingCallback) return { kind: "confirming" };
 
   const reason: UnpaidReason = handoffFailed
     ? "handoff"
@@ -141,7 +139,9 @@ function resolvePanelState({
       : "awaiting";
 
   // The countdown: a deadline on an order nobody has moved past PENDING
-  // (`isUnpaidOnlineOrder`, the history's rule).
+  // (`isUnpaidOnlineOrder`, the history's rule). A payment left unfinished at
+  // the bank lands here too once the wait is over — the full unpaid face, and
+  // nothing to press past the deadline (TASK-2083).
   if (isUnpaidOnlineOrder(order) && order.reservationExpiresAt) {
     const minutes = reservationMinutesLeft(order.reservationExpiresAt, now);
     return minutes > 0
@@ -151,10 +151,10 @@ function resolvePanelState({
 
   // No deadline to count (auto-cancel off, the reservation released, or an
   // order an operator confirmed): a refused card or a broken handoff still
-  // gets its «Оплатити»; a quiet PENDING stays quiet, as it always has.
-  return reason === "awaiting"
-    ? { kind: "none" }
-    : { kind: "unpaid", reason, minutes: null };
+  // gets its «Оплатити»; a late confirmation gets its outline retry; a quiet
+  // PENDING stays quiet, as it always has.
+  if (reason !== "awaiting") return { kind: "unpaid", reason, minutes: null };
+  return { kind: wentToPay ? "slow" : "none" };
 }
 
 /**
