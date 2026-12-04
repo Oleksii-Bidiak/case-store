@@ -32,6 +32,7 @@ import {
 import { CustomerNotifier } from '../src/notification/customer-notifier.service';
 import { ShopNotifier } from '../src/notification/shop-notifier.service';
 import { CheckoutAccountService } from '../src/auth/checkout-account.service';
+import { PermissionService } from '../src/auth/permissions';
 import { NotificationOutboxRepository } from '../src/notification-outbox/notification-outbox.repository';
 import { NotificationOutboxService } from '../src/notification-outbox/notification-outbox.service';
 import { NOTIFICATION_OUTBOX_CLOCK } from '../src/notification-outbox/notification-outbox.clock';
@@ -138,6 +139,8 @@ describe('CustomerNotifier (integration, TASK-680)', () => {
         { provide: ShopNotifier, useValue: { enqueueNewOrder: jest.fn().mockResolvedValue(0) } },
         // TASK-2010: only an order whose guest ticked «Створити акаунт» reaches it.
         { provide: CheckoutAccountService, useValue: {} },
+        // TASK-2375: only an admin delivery edit asks it.
+        { provide: PermissionService, useValue: {} },
         { provide: CacheService, useValue: { del: jest.fn(), delByPrefix: jest.fn() } },
         {
           provide: ProductIndexer,

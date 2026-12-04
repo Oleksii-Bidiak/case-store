@@ -16,6 +16,8 @@ import {
   type OrderEntity,
 } from "@/entities/order";
 import {
+  ORDER_CONFLICT_CODE,
+  ORDER_PRICE_CHANGE_FORBIDDEN,
   ORDER_STALE_REVIEW_LABELS,
   isStaleWriteConflict,
   orderConflictMessage,
@@ -33,9 +35,23 @@ import {
 } from "@/entities/delivery";
 import { PERM } from "@/entities/permission";
 import { useAuth } from "@/entities/session";
-import { Button, Input, Label, PillGroup, StaleDraftPanel } from "@/shared/ui";
+import {
+  Button,
+  Input,
+  Label,
+  PillGroup,
+  StaleDraftPanel,
+  useConfirmDialog,
+} from "@/shared/ui";
 import { PhoneInput } from "@/shared/ui/phone-input";
-import { apiErrorCode, apiErrorMessage, apiErrorStatus } from "@/shared/lib";
+import {
+  apiErrorBalanceChange,
+  apiErrorCode,
+  apiErrorMessage,
+  apiErrorStatus,
+  formatKop,
+} from "@/shared/lib";
+import type { UpdateOrderDetailsDto } from "@/shared/api/generated/models";
 import { applyServerFieldErrors } from "@/shared/lib/form-errors";
 import { dict } from "@/shared/config";
 import { useUnsavedChangesGuard } from "@/shared/lib/unsaved-changes";
@@ -49,6 +65,7 @@ import {
   orderAddressSchema,
   type OrderAddressFormValues,
 } from "../model/address-schema";
+import { balanceChangeSentence } from "../model/balance-change";
 
 interface OrderAddressFormProps {
   order: OrderEntity;
@@ -156,6 +173,25 @@ function deliveryRefusalOf(error: unknown): string | null {
 }
 
 /**
+ * The re-price of an order with money received, refused for want of
+ * `payments:correct` (TASK-2375) — its own line under the form, naming the right.
+ */
+function priceChangeRefusalOf(error: unknown): string | null {
+  return apiErrorStatus(error) === 403 &&
+    apiErrorCode(error) === ORDER_PRICE_CHANGE_FORBIDDEN
+    ? dict.orders.priceChangeForbidden
+    : null;
+}
+
+/** The numbers of an unconfirmed re-price (TASK-2375), when the 409 is one. */
+function unconfirmedBalanceChangeOf(error: unknown) {
+  return apiErrorStatus(error) === 409 &&
+    apiErrorCode(error) === ORDER_CONFLICT_CODE.BALANCE_CHANGE_UNCONFIRMED
+    ? apiErrorBalanceChange(error)
+    : undefined;
+}
+
+/**
  * Correct the delivery address before the parcel ships (TASK-341).
  *
  * Once the order has SHIPPED the control is not merely disabled, it is replaced
@@ -181,6 +217,7 @@ function OrderAddressEditor({ order }: OrderAddressFormProps) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const updateDetails = useAdminOrderControllerUpdateDetails();
+  const { confirm, confirmDialog } = useConfirmDialog();
 
   const editable = isPreShipmentStatus(order.status);
   const seeded = mapOrderToAddressValues(order);
@@ -244,6 +281,7 @@ function OrderAddressEditor({ order }: OrderAddressFormProps) {
   const conflict = review.fetchFailed
     ? dict.orderStatus.staleReviewFetchFailed
     : (deliveryRefusalOf(updateDetails.error) ??
+      priceChangeRefusalOf(updateDetails.error) ??
       orderWriteErrorMessage(updateDetails.error as ApiErrorLike));
 
   // TASK-1973: what the shop offers — read once the form opens. The order's
@@ -304,16 +342,49 @@ function OrderAddressEditor({ order }: OrderAddressFormProps) {
   const onSubmit = (values: OrderAddressFormValues) => {
     // A new attempt: drop a «could not fetch» line left by the previous one.
     review.close();
+    send(values, {
+      // TASK-1973: the address, plus the method / point / agreed cost
+      // when they change — the server rebuilds the snapshot (TASK-1020).
+      ...deliveryEditToDto(values, order, pickedPoint),
+      expectedUpdatedAt: lock.token,
+    });
+  };
+
+  /**
+   * TASK-2375: the edit re-prices an order with money received. Name the
+   * balance it leaves; on «Змінити вартість» send the SAME payload confirmed,
+   * on cancel send nothing and leave the draft as typed.
+   */
+  const confirmBalanceChange = async (
+    values: OrderAddressFormValues,
+    data: UpdateOrderDetailsDto,
+    change: NonNullable<ReturnType<typeof unconfirmedBalanceChangeOf>>,
+  ) => {
+    const confirmed = await confirm({
+      title: dict.orders.balanceChangeConfirmTitle,
+      description: (
+        <>
+          <span className="block">
+            {dict.orders.balanceChangeTotal(
+              formatKop(change.totalBeforeKop),
+              formatKop(change.totalAfterKop),
+            )}
+          </span>
+          <span className="block">{balanceChangeSentence(change)}</span>
+        </>
+      ),
+      confirmLabel: dict.orders.balanceChangeConfirm,
+    });
+    if (!confirmed) return;
+    send(values, { ...data, confirmBalanceChange: true });
+  };
+
+  const send = (
+    values: OrderAddressFormValues,
+    data: UpdateOrderDetailsDto,
+  ) => {
     updateDetails.mutate(
-      {
-        orderId: order.id,
-        data: {
-          // TASK-1973: the address, plus the method / point / agreed cost
-          // when they change — the server rebuilds the snapshot (TASK-1020).
-          ...deliveryEditToDto(values, order, pickedPoint),
-          expectedUpdatedAt: lock.token,
-        },
-      },
+      { orderId: order.id, data },
       {
         onSuccess: (response) => {
           // Drop the dirty flags (and with them the held lock token), so the
@@ -346,6 +417,17 @@ function OrderAddressEditor({ order }: OrderAddressFormProps) {
           toast.success(dict.orders.addressSaved);
         },
         onError: (error) => {
+          // TASK-2375: not a conflict — the server asks before it moves the
+          // balance. Answered by the dialog alone: no toast, no reload, no
+          // inline line (`reset` clears the error the line would read).
+          const change = unconfirmedBalanceChangeOf(error);
+          if (change) {
+            updateDetails.reset();
+            void confirmBalanceChange(values, data, change);
+            return;
+          }
+          // Shown under the form, where `conflict` reads it.
+          if (priceChangeRefusalOf(error)) return;
           const message = orderConflictMessage(error as ApiErrorLike);
           if (isStaleWriteConflict(error as ApiErrorLike)) {
             // TASK-1972: fetch the colleague's version and review it next to
@@ -514,6 +596,8 @@ function OrderAddressEditor({ order }: OrderAddressFormProps) {
           {dict.orderStatus.staleReviewSaveHint}
         </p>
       ) : null}
+      {/* TASK-2375: the balance-change question (portalled out of the form). */}
+      {confirmDialog}
     </form>
   );
 }

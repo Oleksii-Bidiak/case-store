@@ -3,8 +3,10 @@
 import { Check, Lock } from "lucide-react";
 import { ApplyDiscount } from "@/features/apply-discount";
 import {
+  DEFAULT_PAYMENT_METHOD,
   centsToMoney,
   deliveryMethodShortTitle,
+  deliveryQuoteText,
   type CheckoutDeliveryMethod,
   type DeliveryQuote,
 } from "@/features/checkout";
@@ -17,7 +19,8 @@ import { useCheckoutTotal } from "../model/use-checkout-total";
  * The shipping cell (CheckoutDelivery.dc.html, «Ваше замовлення»): a sum in
  * mono; «Безкоштовно» with a success tick (the word stays foreground — green
  * text at this size is below 4.5:1); «Уточнить оператор» in muted italic and
- * NOT mono, because it is a sentence, not a number.
+ * NOT mono, because it is a sentence, not a number. Nova Poshta reads
+ * «≈ 95 ₴, оплата у відділенні» (TASK-2054): paid at the branch, not added.
  */
 function ShippingValue({ quote }: { quote: DeliveryQuote }) {
   switch (quote.kind) {
@@ -25,6 +28,14 @@ function ShippingValue({ quote }: { quote: DeliveryQuote }) {
       return (
         <span className="font-mono text-foreground">
           {centsToMoney(quote.cents)}
+        </span>
+      );
+    case "carrier-estimate":
+      // Paid at the branch (TASK-2054): a reference, not a figure of the bill —
+      // muted like the other sentences, never mono.
+      return (
+        <span className="text-right text-muted-foreground">
+          {deliveryQuoteText(quote)}
         </span>
       );
     case "free":
@@ -65,6 +76,12 @@ interface CheckoutOrderSummaryProps {
   npManual?: boolean;
   /** NP city ref of the selected city; drives the live shipping estimate. */
   npCityRef?: string;
+  /**
+   * The chosen payment method (TASK-2054): with cash on delivery the Nova
+   * Poshta branch collects the order AND the delivery, otherwise the delivery
+   * alone — the note under «До сплати» says which.
+   */
+  paymentMethod?: string;
 }
 
 /**
@@ -79,6 +96,7 @@ export function CheckoutOrderSummary({
   method = "NOVA_POSHTA",
   npManual = false,
   npCityRef,
+  paymentMethod = DEFAULT_PAYMENT_METHOD,
 }: CheckoutOrderSummaryProps) {
   // The total's arithmetic is shared with the mobile «До сплати» bar
   // (TASK-864) — see `useCheckoutTotal` for the delivery / coupon rules.
@@ -86,6 +104,7 @@ export function CheckoutOrderSummary({
     cartQuery: { data, isLoading, isError },
     quote,
     excludesShipping,
+    paidAtBranch,
     addonsCents,
     totalText = formatMoney("0.00"),
   } = useCheckoutTotal({ method, npManual, npCityRef });
@@ -176,14 +195,16 @@ export function CheckoutOrderSummary({
 
         {/* An ETA belongs to Nova Poshta proper — never to a pickup, a courier
             or an address typed by hand. */}
-        {isNovaPoshta && quote.kind === "amount" && quote.etaDays != null && (
-          <div className="flex justify-between py-1.5 text-sm text-muted-foreground">
-            <span>{dict.checkout.deliveryEstimateLabel}</span>
-            <span className="text-foreground">
-              {dict.checkout.etaValue(quote.etaDays)}
-            </span>
-          </div>
-        )}
+        {isNovaPoshta &&
+          quote.kind === "carrier-estimate" &&
+          quote.etaDays != null && (
+            <div className="flex justify-between py-1.5 text-sm text-muted-foreground">
+              <span>{dict.checkout.deliveryEstimateLabel}</span>
+              <span className="text-foreground">
+                {dict.checkout.etaValue(quote.etaDays)}
+              </span>
+            </div>
+          )}
 
         {addonsCents > 0 && (
           <div className="flex justify-between py-1.5 text-sm text-muted-foreground">
@@ -207,6 +228,19 @@ export function CheckoutOrderSummary({
         {excludesShipping && (
           <p className="mt-1 text-right text-xs text-muted-foreground">
             {dict.checkout.delivery.summaryWithoutShipping}
+          </p>
+        )}
+        {/* TASK-2054 (B-13): «До сплати» is what the shop takes; Nova Poshta is
+            paid at the branch on top of it — say so in so many words. */}
+        {paidAtBranch && (
+          <p className="mt-1 text-right text-xs text-muted-foreground">
+            {dict.checkout.delivery.npAtBranch.note(
+              paymentMethod,
+              totalText,
+              quote.kind === "carrier-estimate" && quote.cents !== null
+                ? centsToMoney(quote.cents)
+                : null,
+            )}
           </p>
         )}
       </div>

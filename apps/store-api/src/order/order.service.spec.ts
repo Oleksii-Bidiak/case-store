@@ -20,7 +20,7 @@ import {
 import { OrderRepository } from './order.repository';
 import { OrderLookupRepository } from './order-lookup.repository';
 import { OrderService } from './order.service';
-import { ParcelReturnRefusedError } from './order.errors';
+import { OrderLinesRefusedException, ParcelReturnRefusedError } from './order.errors';
 import { confirmsPaymentOfLiveOrder } from './shop-order-ping';
 import { OrderEntity, PublicOrderEntity, type PublicOrderRow } from './entities';
 import { CartService, type CartWithItems } from '../cart';
@@ -38,6 +38,7 @@ import { DiscountService } from '../discount';
 import { AddonApplicabilityResolver } from '../addon-service';
 import { CheckoutAccountService } from '../auth/checkout-account.service';
 import { accountExistsError } from '../auth/checkout-account.errors';
+import { PermissionService, type PermissionActor } from '../auth/permissions';
 import type { User } from '@prisma/client';
 import type {
   OrderActor,
@@ -321,6 +322,20 @@ const checkoutAccountsMock = {
   startSession: jest.fn(),
 };
 
+// TASK-2375: whether the operator may re-price an order with money received.
+const permissionServiceMock = {
+  actorHasPermission: jest.fn().mockReturnValue(false),
+};
+
+/** The operator behind an admin edit, as `PermissionGuard` resolved them. */
+const staffActor: PermissionActor = {
+  id: 'manager-1',
+  email: 'manager@example.com',
+  role: 'MANAGER',
+  isOwner: false,
+  permissions: new Set(['orders:read', 'orders:write']),
+};
+
 // TASK-483: the public lookup's own repository — one method, deliberately.
 const orderLookupRepositoryMock = {
   findByNumberAndPhone: jest.fn(),
@@ -381,6 +396,7 @@ describe('OrderService', () => {
         { provide: ShopNotifier, useValue: shopNotifierMock },
         { provide: CustomerNotifier, useValue: customerNotifierMock },
         { provide: CheckoutAccountService, useValue: checkoutAccountsMock },
+        { provide: PermissionService, useValue: permissionServiceMock },
       ],
     }).compile();
 
@@ -518,7 +534,13 @@ describe('OrderService', () => {
       });
     });
 
-    it('estimates and forwards the NP shipping cost when npCityRef is present', async () => {
+    // ── TASK-2054 (owner decision B-13): the NP estimate is a reference only ──
+    // The recipient pays Nova Poshta at the branch, at NP's tariff. Booking the
+    // estimate as `shippingCost` put it into `total` — the amount LiqPay signs
+    // and the cash-on-delivery the operator collects — so the buyer paid for
+    // delivery twice. The estimate now lives in the snapshot, and only there.
+
+    it('books Nova Poshta at 0 and keeps the estimate in the snapshot', async () => {
       const npDto: CreateOrderDto = {
         shippingAddress: { ...address, npCityRef: 'city-ref-1', npWarehouseRef: 'wh-ref-1' },
       };
@@ -529,40 +551,14 @@ describe('OrderService', () => {
       await service.createOrder(userActor, npDto);
 
       expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-1');
-      expect(orderRepositoryMock.createFromCart).toHaveBeenCalledWith(
-        expect.objectContaining({ shippingCost: 60 }),
-        expect.any(Function),
-      );
+      const [params] = orderRepositoryMock.createFromCart.mock.calls[0] as [
+        { shippingCost: number; shippingAddress: Record<string, unknown> },
+      ];
+      expect(params.shippingCost).toBe(0);
+      expect(params.shippingAddress).toMatchObject({ npShippingEstimate: '60.00' });
     });
 
-    it('falls back to 0 shipping when the estimate throws (order still created)', async () => {
-      const npDto: CreateOrderDto = {
-        shippingAddress: { ...address, npCityRef: 'city-ref-1' },
-      };
-      cartServiceMock.loadForCheckout.mockResolvedValue(cartWithItems);
-      orderRepositoryMock.createFromCart.mockResolvedValue(makeOrder());
-      deliveryServiceMock.estimateShipping.mockRejectedValue(new Error('NP down'));
-
-      await service.createOrder(userActor, npDto);
-
-      expect(orderRepositoryMock.createFromCart).toHaveBeenCalledWith(
-        expect.objectContaining({ shippingCost: 0 }),
-        expect.any(Function),
-      );
-    });
-
-    // ── TASK-337 (WT-D seam): "not configured" must NOT use that fallback ──────
-    // A bad minute at Nova Poshta and a missing NP_API_KEY arrive at the same
-    // catch block, and treating them alike means every production order silently
-    // books 0.00 shipping — the shop paying for delivery out of its own pocket
-    // with nothing louder than a warning to show for it.
-
-    describe('a delivery module that was never configured', () => {
-      // Written against the delivery module's REAL exception since integration
-      // (plan 167). While the branches were parallel this used a locally-declared
-      // look-alike matched by name, because the base class WT-D would pick was not
-      // yet known. A name-shaped stand-in is exactly the kind of test that keeps
-      // passing after the thing it stands in for changes, so it is gone.
+    describe('when the estimate is not available — the order goes through without it', () => {
       const npDto: CreateOrderDto = {
         shippingAddress: { ...address, npCityRef: 'city-ref-1' },
       };
@@ -572,36 +568,41 @@ describe('OrderService', () => {
         orderRepositoryMock.createFromCart.mockResolvedValue(makeOrder());
       });
 
-      it('lets the error out instead of booking a 0.00 shipping cost', async () => {
-        deliveryServiceMock.estimateShipping.mockRejectedValue(
-          new DeliveryNotConfiguredException(),
-        );
-
-        await expect(service.createOrder(userActor, npDto)).rejects.toThrow(
-          'Nova Poshta delivery is not configured',
-        );
-        // The order must not exist at all — a half-priced order is worse than none.
-        expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
-      });
-
-      it('recognises it by its code even when instanceof fails', async () => {
-        // isDeliveryNotConfigured also accepts a duck-typed object carrying the
-        // discriminator, and that branch is not decoration: a second copy of the
-        // delivery module in the graph (a stray relative import, a
-        // differently-resolved package) produces a DIFFERENT class object, and
-        // `instanceof` then answers false for an error that is genuinely ours.
-        // The consequence of getting that wrong is silent and expensive — a real
-        // "not configured" error swallowed back into a 0.00 shipping cost.
-        deliveryServiceMock.estimateShipping.mockRejectedValue(
+      // TASK-337 used to let "not configured" out: a 0 then meant the shop paying
+      // for delivery from its own pocket. No money depends on the estimate any
+      // more, so a missing key costs the buyer a hint, not the shop a parcel.
+      it.each([
+        ['Nova Poshta is down', new Error('NP down')],
+        ['the delivery module was never configured', new DeliveryNotConfiguredException()],
+        [
+          'the not-configured error arrives duck-typed',
           Object.assign(new Error('Nova Poshta delivery is not configured'), {
             code: DELIVERY_NOT_CONFIGURED,
           }),
-        );
+        ],
+      ])('%s', async (_case, error) => {
+        deliveryServiceMock.estimateShipping.mockRejectedValue(error);
 
-        await expect(service.createOrder(userActor, npDto)).rejects.toThrow(
-          'Nova Poshta delivery is not configured',
-        );
-        expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+        await service.createOrder(userActor, npDto);
+
+        const [params] = orderRepositoryMock.createFromCart.mock.calls[0] as [
+          { shippingCost: number; shippingAddress: Record<string, unknown> },
+        ];
+        expect(params.shippingCost).toBe(0);
+        expect(params.shippingAddress).not.toHaveProperty('npShippingEstimate');
+      });
+
+      // DeliveryService degrades to '0.00' outside production and on a courier
+      // hiccup — that is "no estimate", not "delivery costs 0 ₴".
+      it('a 0.00 estimate', async () => {
+        deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '0.00', etaDays: null });
+
+        await service.createOrder(userActor, npDto);
+
+        const [params] = orderRepositoryMock.createFromCart.mock.calls[0] as [
+          { shippingAddress: Record<string, unknown> },
+        ];
+        expect(params.shippingAddress).not.toHaveProperty('npShippingEstimate');
       });
     });
 
@@ -754,7 +755,9 @@ describe('OrderService', () => {
     it('should throw BadRequestException when a position has insufficient stock', async () => {
       cartServiceMock.loadForCheckout.mockResolvedValue(cartWithLowStock);
 
-      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
     });
 
@@ -776,7 +779,9 @@ describe('OrderService', () => {
       };
       cartServiceMock.loadForCheckout.mockResolvedValue(cartWithInactiveProduct);
 
-      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
     });
 
@@ -797,7 +802,9 @@ describe('OrderService', () => {
       };
       cartServiceMock.loadForCheckout.mockResolvedValue(cartWithWithdrawnCategory);
 
-      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
     });
 
@@ -818,8 +825,90 @@ describe('OrderService', () => {
       };
       cartServiceMock.loadForCheckout.mockResolvedValue(cartUnderWithdrawnParent);
 
-      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(userActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+    });
+
+    // ─── TASK-2442: coded line refusals ─────────────────────────────────────────
+
+    it('refuses a short line with INSUFFICIENT_STOCK, the line and a Ukrainian sentence', async () => {
+      cartServiceMock.loadForCheckout.mockResolvedValue(cartWithLowStock);
+
+      const error = (await service
+        .createOrder(userActor, createDto)
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error).toBeInstanceOf(OrderLinesRefusedException);
+      expect(error.getStatus()).toBe(400);
+      expect(error.getResponse()).toEqual({
+        error: 'INSUFFICIENT_STOCK',
+        message: 'Товару «iPhone 15 Pro Case» лишилось лише 1 шт. — зменште кількість',
+      });
+      expect(error.lines).toEqual([
+        {
+          productId: 'product-uuid-1',
+          name: 'iPhone 15 Pro Case',
+          reason: 'INSUFFICIENT_STOCK',
+          available: 1,
+        },
+      ]);
+    });
+
+    it('reports every failing line at once — any withdrawn line makes it PRODUCT_UNAVAILABLE', async () => {
+      const [first, second] = cartWithItems.items;
+      cartServiceMock.loadForCheckout.mockResolvedValue({
+        ...cartWithItems,
+        items: [
+          { ...first, quantity: 5, product: { ...first.product, stock: 2 } },
+          { ...second, product: { ...second.product, isActive: false } },
+        ],
+      });
+
+      const error = (await service
+        .createOrder(userActor, createDto)
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error).toBeInstanceOf(OrderLinesRefusedException);
+      expect(error.getResponse()).toEqual({
+        error: 'PRODUCT_UNAVAILABLE',
+        message:
+          'Змінилась наявність товарів у кошику («iPhone 15 Pro Case» — лише 2 шт., ' +
+          '«Screen Protector» — не продається) — перегляньте кошик',
+      });
+      expect(error.lines).toEqual([
+        {
+          productId: 'product-uuid-1',
+          name: 'iPhone 15 Pro Case',
+          reason: 'INSUFFICIENT_STOCK',
+          available: 2,
+        },
+        { productId: 'product-uuid-2', name: 'Screen Protector', reason: 'UNAVAILABLE' },
+      ]);
+      expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+    });
+
+    it('reports a withdrawn line as UNAVAILABLE even when it is also short', async () => {
+      const [first] = cartWithItems.items;
+      cartServiceMock.loadForCheckout.mockResolvedValue({
+        ...cartWithItems,
+        items: [
+          { ...first, quantity: 5, product: { ...first.product, stock: 0, isActive: false } },
+        ],
+      });
+
+      const error = (await service
+        .createOrder(userActor, createDto)
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error.getResponse()).toEqual({
+        error: 'PRODUCT_UNAVAILABLE',
+        message: 'Товар «iPhone 15 Pro Case» більше не продається — приберіть його з кошика',
+      });
+      expect(error.lines).toEqual([
+        { productId: 'product-uuid-1', name: 'iPhone 15 Pro Case', reason: 'UNAVAILABLE' },
+      ]);
     });
   });
 
@@ -900,7 +989,7 @@ describe('OrderService', () => {
         await service.createOrder(userActor, { shippingAddress: npAddress });
 
         expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-1');
-        expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 60 });
+        expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
         expect(created()).not.toHaveProperty('pickupPointId');
       });
 
@@ -918,13 +1007,14 @@ describe('OrderService', () => {
         expect(created()).toMatchObject({ deliveryMethod: 'OTHER' });
       });
 
-      it('uses an explicit NOVA_POSHTA as is and prices it with the NP estimate', async () => {
+      it('uses an explicit NOVA_POSHTA as is: 0 in the total, the estimate in the snapshot', async () => {
         await service.createOrder(userActor, {
           shippingAddress: npAddress,
           deliveryMethod: 'NOVA_POSHTA',
         });
 
-        expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 60 });
+        expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
+        expect(created().shippingAddress).toMatchObject({ npShippingEstimate: '60.00' });
       });
 
       it('refuses an explicit NOVA_POSHTA without an NP city instead of booking a silent 0', async () => {
@@ -1269,6 +1359,7 @@ describe('OrderService', () => {
           ...npAddress,
           deliveryMethod: 'NOVA_POSHTA',
           carrier: 'NOVA_POSHTA',
+          npShippingEstimate: '60.00',
         });
       });
 
@@ -2544,6 +2635,7 @@ describe('OrderService', () => {
       stock: 10,
       isActive: true,
       category: { isActive: true, ancestorsActive: true },
+      deletedAt: null as Date | null,
     };
 
     const dto = {
@@ -2630,10 +2722,9 @@ describe('OrderService', () => {
       );
 
       expect(orderRepositoryMock.createManual).toHaveBeenCalledWith(
-        expect.objectContaining({ deliveryMethod: 'NOVA_POSHTA' }),
+        expect.objectContaining({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 }),
         ADMIN_ID,
       );
-      expect(deliveryServiceMock.estimateShipping).not.toHaveBeenCalled();
     });
 
     // TASK-1021: the delivery × payment matrix holds for a phone order too — the
@@ -2836,20 +2927,38 @@ describe('OrderService', () => {
       });
 
       // B-13 / TASK-2054: the buyer pays Nova Poshta at the branch, so its
-      // estimate is not part of what they owe the shop.
-      it('keeps Nova Poshta out of the total — no estimate is asked for', async () => {
+      // estimate is not part of what they owe the shop — only a reference the
+      // snapshot keeps for the letter and the order pages.
+      it('keeps Nova Poshta out of the total and its estimate in the snapshot', async () => {
+        deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '95.00', etaDays: 2 });
+
         await service.adminCreateOrder(
           { ...dto, shippingAddress: npAddress, deliveryMethod: 'NOVA_POSHTA' },
           ADMIN_ID,
         );
 
-        expect(deliveryServiceMock.estimateShipping).not.toHaveBeenCalled();
+        expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-1');
         expect(params().shippingCost).toBe(0);
         expect(params().shippingAddress).toMatchObject({
           deliveryMethod: 'NOVA_POSHTA',
           carrier: 'NOVA_POSHTA',
           npCityRef: 'city-ref-1',
+          npShippingEstimate: '95.00',
         });
+      });
+
+      it('takes the phone order without the estimate when Nova Poshta fails', async () => {
+        deliveryServiceMock.estimateShipping.mockRejectedValue(
+          new DeliveryNotConfiguredException(),
+        );
+
+        await service.adminCreateOrder(
+          { ...dto, shippingAddress: npAddress, deliveryMethod: 'NOVA_POSHTA' },
+          ADMIN_ID,
+        );
+
+        expect(params().shippingCost).toBe(0);
+        expect(params().shippingAddress).not.toHaveProperty('npShippingEstimate');
       });
 
       it('prices an enabled courier at the shop’s flat rate', async () => {
@@ -2965,7 +3074,9 @@ describe('OrderService', () => {
         { ...catalogueProduct, isActive: false },
       ]);
 
-      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(BadRequestException);
+      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
       expect(orderRepositoryMock.createManual).not.toHaveBeenCalled();
     });
 
@@ -2974,7 +3085,9 @@ describe('OrderService', () => {
         { ...catalogueProduct, category: { isActive: false, ancestorsActive: true } },
       ]);
 
-      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(BadRequestException);
+      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
     });
 
     it('refuses to oversell — an operator is not an exemption', async () => {
@@ -2982,7 +3095,92 @@ describe('OrderService', () => {
         { ...catalogueProduct, stock: 1 },
       ]);
 
-      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(BadRequestException);
+      await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
+      expect(orderRepositoryMock.createManual).not.toHaveBeenCalled();
+    });
+
+    // TASK-2442: the same coded refusal checkout gives, every failing line at once.
+    it('reports every refused line together, a withdrawn one as UNAVAILABLE first', async () => {
+      orderRepositoryMock.findOrderableProducts.mockResolvedValue([
+        { ...catalogueProduct, stock: 1 },
+        // Withdrawn AND short: withdrawal is what the operator can act on.
+        {
+          ...catalogueProduct,
+          id: 'product-uuid-2',
+          name: 'Screen Protector',
+          stock: 0,
+          isActive: false,
+        },
+      ]);
+
+      const error = (await service
+        .adminCreateOrder(
+          {
+            ...dto,
+            items: [
+              { productId: 'product-uuid-1', quantity: 2 },
+              { productId: 'product-uuid-2', quantity: 1 },
+            ],
+          },
+          ADMIN_ID,
+        )
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error).toBeInstanceOf(OrderLinesRefusedException);
+      expect(error.getStatus()).toBe(400);
+      expect(error.getResponse()).toMatchObject({ error: 'PRODUCT_UNAVAILABLE' });
+      expect(error.lines).toEqual([
+        {
+          productId: 'product-uuid-1',
+          name: 'iPhone 15 Pro Case',
+          reason: 'INSUFFICIENT_STOCK',
+          available: 1,
+        },
+        { productId: 'product-uuid-2', name: 'Screen Protector', reason: 'UNAVAILABLE' },
+      ]);
+      expect(orderRepositoryMock.createManual).not.toHaveBeenCalled();
+    });
+
+    // MX review of TASK-2442: a product deleted while the operator was building
+    // the order is a coded UNAVAILABLE line next to the other refusals, not an
+    // uncoded English 400 that hides them.
+    it('reports a product deleted since it was picked as an UNAVAILABLE line, with the rest', async () => {
+      orderRepositoryMock.findOrderableProducts.mockResolvedValue([
+        { ...catalogueProduct, stock: 1 },
+        {
+          ...catalogueProduct,
+          id: 'product-uuid-2',
+          name: 'Screen Protector',
+          deletedAt: new Date('2026-12-01T10:00:00Z'),
+        },
+      ]);
+
+      const error = (await service
+        .adminCreateOrder(
+          {
+            ...dto,
+            items: [
+              { productId: 'product-uuid-1', quantity: 2 },
+              { productId: 'product-uuid-2', quantity: 1 },
+            ],
+          },
+          ADMIN_ID,
+        )
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error).toBeInstanceOf(OrderLinesRefusedException);
+      expect(error.getResponse()).toMatchObject({ error: 'PRODUCT_UNAVAILABLE' });
+      expect(error.lines).toEqual([
+        {
+          productId: 'product-uuid-1',
+          name: 'iPhone 15 Pro Case',
+          reason: 'INSUFFICIENT_STOCK',
+          available: 1,
+        },
+        { productId: 'product-uuid-2', name: 'Screen Protector', reason: 'UNAVAILABLE' },
+      ]);
       expect(orderRepositoryMock.createManual).not.toHaveBeenCalled();
     });
 
@@ -3174,7 +3372,7 @@ describe('OrderService', () => {
         await service.adminUpdateDetails(
           'order-uuid-1',
           { shippingAddress: newAddress },
-          { expectedUpdatedAt: now },
+          { expectedUpdatedAt: now, actor: staffActor },
         );
 
         // TASK-1020: written as a delivery snapshot, never as a bare address —
@@ -3199,7 +3397,7 @@ describe('OrderService', () => {
           service.adminUpdateDetails(
             'order-uuid-1',
             { shippingAddress: newAddress, trackingNumber: '20450000000001' },
-            { expectedUpdatedAt: now },
+            { expectedUpdatedAt: now, actor: staffActor },
           ),
         ).rejects.toThrow(ConflictException);
         expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
@@ -3215,7 +3413,7 @@ describe('OrderService', () => {
       await service.adminUpdateDetails(
         'order-uuid-1',
         { shippingAddress: newAddress, trackingNumber: '20450000000001', internalNotes: 'x' },
-        { expectedUpdatedAt },
+        { expectedUpdatedAt, actor: staffActor },
       );
 
       // Was two calls — the address with the lock, then the waybill WITHOUT it,
@@ -3228,7 +3426,7 @@ describe('OrderService', () => {
           trackingNumber: '20450000000001',
           internalNotes: 'x',
         },
-        { expectedUpdatedAt },
+        { expectedUpdatedAt, mayCorrectPayments: false, confirmBalanceChange: false },
       );
     });
 
@@ -3241,7 +3439,7 @@ describe('OrderService', () => {
         service.adminUpdateDetails(
           'order-uuid-1',
           { shippingAddress: newAddress, trackingNumber: '20450000000001' },
-          { expectedUpdatedAt: new Date('2026-07-28T10:15:30.000Z') },
+          { expectedUpdatedAt: new Date('2026-07-28T10:15:30.000Z'), actor: staffActor },
         ),
       ).rejects.toMatchObject({ response: { error: 'ORDER_STALE' } });
 
@@ -3258,7 +3456,7 @@ describe('OrderService', () => {
         service.adminUpdateDetails(
           'order-uuid-1',
           { trackingNumber: '20450000000001' },
-          { expectedUpdatedAt: now },
+          { expectedUpdatedAt: now, actor: staffActor },
         ),
       ).rejects.toThrow(ConflictException);
       expect(mailOutboxServiceMock.enqueueOrderShipped).not.toHaveBeenCalled();
@@ -3305,8 +3503,13 @@ describe('OrderService', () => {
     // Every edit is guarded by the version it was decided on (TASK-2537).
     const edit = (
       fields: Parameters<OrderService['adminUpdateDetails']>[1],
-      options: { changedBy?: string } = {},
-    ) => service.adminUpdateDetails('order-uuid-1', fields, { expectedUpdatedAt: now, ...options });
+      options: { changedBy?: string; confirmBalanceChange?: boolean } = {},
+    ) =>
+      service.adminUpdateDetails('order-uuid-1', fields, {
+        expectedUpdatedAt: now,
+        actor: staffActor,
+        ...options,
+      });
 
     const seed = (current: Partial<OrderWithItems>) => {
       orderRepositoryMock.findById.mockResolvedValue(
@@ -3373,6 +3576,8 @@ describe('OrderService', () => {
 
     it('keeps an NP order’s carrier and refuses to drop its city ref (ref ⇔ not OTHER)', async () => {
       seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: npSnapshot as never });
+      // No estimate for the new city: the snapshot carries none (TASK-2054).
+      deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '0.00', etaDays: null });
 
       await refusedWith(edit({ shippingAddress: address }), 'DELIVERY_NP_CITY_REQUIRED');
 
@@ -3380,6 +3585,65 @@ describe('OrderService', () => {
         shippingAddress: { ...npAddress, npCityRef: 'city-ref-2' },
       });
       expect(written().shippingAddress).toEqual({ ...npSnapshot, npCityRef: 'city-ref-2' });
+    });
+
+    // TASK-2054: the NP estimate is a reference kept in the snapshot. The admin
+    // form sends a plain address, so the snapshot is rebuilt on every edit —
+    // the estimate must survive a contact edit and follow a new city.
+    describe('the Nova Poshta estimate (TASK-2054)', () => {
+      const estimated = { ...npSnapshot, npShippingEstimate: '95.00' };
+
+      it('carries the estimate over a contact edit without asking Nova Poshta again', async () => {
+        seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: estimated as never });
+
+        await edit({ shippingAddress: { ...npAddress, phone: '+380671112233' } });
+
+        expect(deliveryServiceMock.estimateShipping).not.toHaveBeenCalled();
+        expect(written().shippingAddress).toEqual({ ...estimated, phone: '+380671112233' });
+        expect(written()).not.toHaveProperty('shippingCost');
+      });
+
+      it('re-estimates when the city changes — the total is not touched', async () => {
+        seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: estimated as never });
+        deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '120.00', etaDays: 3 });
+
+        await edit({ shippingAddress: { ...npAddress, npCityRef: 'city-ref-2' } });
+
+        expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-2');
+        expect(written().shippingAddress).toMatchObject({
+          npCityRef: 'city-ref-2',
+          npShippingEstimate: '120.00',
+        });
+        expect(written()).not.toHaveProperty('shippingCost');
+      });
+
+      it('drops the old city’s estimate when the new one cannot be had', async () => {
+        seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: estimated as never });
+        deliveryServiceMock.estimateShipping.mockRejectedValue(new Error('NP down'));
+
+        await edit({ shippingAddress: { ...npAddress, npCityRef: 'city-ref-2' } });
+
+        expect(written().shippingAddress).not.toHaveProperty('npShippingEstimate');
+      });
+
+      it('estimates an order moved to Nova Poshta — still 0 in the total', async () => {
+        seed({ deliveryMethod: 'OTHER', shippingAddress: otherSnapshot as never });
+        deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '95.00', etaDays: 2 });
+
+        await edit({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: npAddress });
+
+        expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-1');
+        expect(written()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
+        expect(written().shippingAddress).toEqual(estimated);
+      });
+
+      it('drops the estimate when the order leaves Nova Poshta', async () => {
+        seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: estimated as never });
+
+        await edit({ deliveryMethod: 'OTHER', shippingAddress: address });
+
+        expect(written().shippingAddress).toEqual(otherSnapshot);
+      });
     });
 
     it('moves an NP order to pickup: point resolved and frozen, NP refs dropped, cost 0', async () => {
@@ -3430,6 +3694,7 @@ describe('OrderService', () => {
         pickupPointId: POINT_ID,
         shippingAddress: pickupSnapshot as never,
       } as Partial<OrderWithItems>);
+      deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '0.00', etaDays: null });
 
       await edit({
         deliveryMethod: 'NOVA_POSHTA',
@@ -3490,7 +3755,55 @@ describe('OrderService', () => {
       expect(w).not.toHaveProperty('deliveryMethod');
       expect(w.shippingAddress).toEqual({ ...address, deliveryMethod: 'OTHER', carrier: null });
       // The money write records who quoted it (the ledger's history row).
-      expect(options).toEqual({ expectedUpdatedAt: now, changedBy: ADMIN_ID });
+      expect(options).toEqual({
+        expectedUpdatedAt: now,
+        changedBy: ADMIN_ID,
+        mayCorrectPayments: false,
+        confirmBalanceChange: false,
+      });
+    });
+
+    // TASK-2375: the repository decides under the lock whether the price may
+    // move on a paid order; the service only says who is asking.
+    describe('the money gate (TASK-2375)', () => {
+      beforeEach(() => {
+        seed({ deliveryMethod: 'OTHER', shippingAddress: otherSnapshot as never });
+      });
+
+      it('asks the permission service about payments:correct for the acting operator', async () => {
+        await edit({ shippingCost: 180 });
+
+        expect(permissionServiceMock.actorHasPermission).toHaveBeenCalledWith(
+          staffActor,
+          'payments:correct',
+        );
+      });
+
+      it('forwards a granted permission and the operator’s confirmation', async () => {
+        permissionServiceMock.actorHasPermission.mockReturnValueOnce(true);
+
+        await edit({ shippingCost: 180 }, { confirmBalanceChange: true });
+
+        expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).toMatchObject({
+          mayCorrectPayments: true,
+          confirmBalanceChange: true,
+        });
+      });
+
+      it('forwards a missing permission as false, never as absent', async () => {
+        await edit({ shippingCost: 180 }, { confirmBalanceChange: true });
+
+        expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).toMatchObject({
+          mayCorrectPayments: false,
+          confirmBalanceChange: true,
+        });
+      });
+
+      it('does not hand the actor itself to the repository', async () => {
+        await edit({ shippingCost: 180 });
+
+        expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).not.toHaveProperty('actor');
+      });
     });
 
     it.each(['NOVA_POSHTA', 'PICKUP'] as const)(
@@ -3788,7 +4101,7 @@ describe('OrderService', () => {
       orderRepositoryMock.findRecipient.mockResolvedValue({ email: 'buyer@example.com' });
     };
     /** The version the seeded order carries (TASK-2537: every edit sends one). */
-    const fresh = { expectedUpdatedAt: now };
+    const fresh = { expectedUpdatedAt: now, actor: staffActor };
 
     it('forwards only the fields the caller supplied', async () => {
       seed({ status: OrderStatus.PROCESSING });
@@ -3872,7 +4185,7 @@ describe('OrderService', () => {
         service.adminUpdateDetails(
           'order-uuid-1',
           { trackingNumber: '1' },
-          { expectedUpdatedAt: new Date('2026-07-28T10:15:30.000Z') },
+          { expectedUpdatedAt: new Date('2026-07-28T10:15:30.000Z'), actor: staffActor },
         ),
       ).rejects.toMatchObject({ response: { error: 'ORDER_STALE' } });
 
@@ -4104,7 +4417,9 @@ describe('OrderService', () => {
         items: cartWithLowStock.items,
       });
 
-      await expect(service.createOrder(guestActor, createDto)).rejects.toThrow(BadRequestException);
+      await expect(service.createOrder(guestActor, createDto)).rejects.toThrow(
+        OrderLinesRefusedException,
+      );
     });
 
     it('mints no token at all for an account order', async () => {
@@ -4773,6 +5088,7 @@ describe('OrderService', () => {
         pickupPointName: null,
         pickupPointAddress: null,
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       expect(order.trackingNumber).toBe('20450000000001');
     });
@@ -4822,6 +5138,7 @@ describe('OrderService', () => {
         pickupPointName: null,
         pickupPointAddress: null,
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       expect(JSON.stringify(order)).not.toContain('Хрещатик');
     });
@@ -6274,7 +6591,7 @@ describe('OrderService', () => {
       it('refuses the last unit when the original stays live', async () => {
         await expect(
           service.adminCreateOrder({ ...dto, cancelOriginal: false }, ADMIN_ID),
-        ).rejects.toThrow(BadRequestException);
+        ).rejects.toThrow(OrderLinesRefusedException);
         expect(orderRepositoryMock.createManualCopy).not.toHaveBeenCalled();
       });
 

@@ -1,9 +1,11 @@
 import {
+  apiErrorBalanceChange,
   apiErrorBlockers,
   apiErrorCode,
   apiErrorCurrentStock,
   apiErrorFieldErrors,
   apiErrorMessage,
+  apiErrorRefusedLines,
   apiErrorStatus,
   isStaleWriteError,
 } from "./api-error-message";
@@ -154,6 +156,106 @@ describe("apiErrorCurrentStock", () => {
     expect(apiErrorCurrentStock(changed(-1))).toBeUndefined();
     expect(apiErrorCurrentStock(changed(1.5))).toBeUndefined();
     expect(apiErrorCurrentStock(new Error("Network Error"))).toBeUndefined();
+  });
+});
+
+/** TASK-2442: the refused lines of a PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK. */
+describe("apiErrorRefusedLines", () => {
+  const refused = (lines: unknown) =>
+    axiosError(400, {
+      statusCode: 400,
+      error: "INSUFFICIENT_STOCK",
+      message: "m",
+      lines,
+    });
+
+  it("returns the lines, keeping a valid count only", () => {
+    expect(
+      apiErrorRefusedLines(
+        refused([
+          { productId: "p1", name: "A", reason: "UNAVAILABLE" },
+          {
+            productId: "p2",
+            name: "B",
+            reason: "INSUFFICIENT_STOCK",
+            available: 2,
+          },
+          {
+            productId: "p3",
+            name: "C",
+            reason: "INSUFFICIENT_STOCK",
+            available: -1,
+          },
+        ]),
+      ),
+    ).toEqual([
+      { productId: "p1", name: "A", reason: "UNAVAILABLE" },
+      {
+        productId: "p2",
+        name: "B",
+        reason: "INSUFFICIENT_STOCK",
+        available: 2,
+      },
+      { productId: "p3", name: "C", reason: "INSUFFICIENT_STOCK" },
+    ]);
+  });
+
+  it("drops malformed entries and returns undefined when none is left", () => {
+    expect(
+      apiErrorRefusedLines(
+        refused([{ productId: 1, reason: "UNAVAILABLE" }, { reason: "GONE" }]),
+      ),
+    ).toBeUndefined();
+    expect(apiErrorRefusedLines(refused("p1"))).toBeUndefined();
+    expect(
+      apiErrorRefusedLines(axiosError(400, { error: "X" })),
+    ).toBeUndefined();
+    expect(apiErrorRefusedLines(new Error("Network Error"))).toBeUndefined();
+  });
+});
+
+describe("apiErrorBalanceChange (TASK-2375)", () => {
+  const unconfirmed = (balanceChange: unknown) =>
+    axiosError(409, {
+      statusCode: 409,
+      error: "ORDER_BALANCE_CHANGE_UNCONFIRMED",
+      message: "m",
+      balanceChange,
+    });
+  const valid = {
+    totalBeforeKop: 29_900,
+    totalAfterKop: 44_900,
+    balanceBeforeKop: 0,
+    balanceAfterKop: -15_000,
+  };
+
+  it("returns the four numbers, negatives included", () => {
+    expect(apiErrorBalanceChange(unconfirmed(valid))).toEqual(valid);
+  });
+
+  it("drops extra keys the body may carry", () => {
+    expect(
+      apiErrorBalanceChange(unconfirmed({ ...valid, extra: "x" })),
+    ).toEqual(valid);
+  });
+
+  it("is undefined when any number is missing or not a whole kopeck count", () => {
+    expect(
+      apiErrorBalanceChange(
+        unconfirmed({ ...valid, balanceAfterKop: undefined }),
+      ),
+    ).toBeUndefined();
+    expect(
+      apiErrorBalanceChange(unconfirmed({ ...valid, totalAfterKop: 1.5 })),
+    ).toBeUndefined();
+    expect(
+      apiErrorBalanceChange(unconfirmed({ ...valid, totalBeforeKop: "299" })),
+    ).toBeUndefined();
+    expect(apiErrorBalanceChange(unconfirmed(null))).toBeUndefined();
+    expect(apiErrorBalanceChange(axiosError(409, { error: "X" }))).toBe(
+      undefined,
+    );
+    expect(apiErrorBalanceChange(new Error("Network Error"))).toBeUndefined();
   });
 });
 

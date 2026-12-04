@@ -22,7 +22,12 @@
  * so callers fall back to their own copy with `?? dict…`.
  */
 
-import { PublishBlocker } from "@/shared/api/generated/models";
+import {
+  PublishBlocker,
+  RefusedOrderLineReason,
+  type OrderBalanceChangeEntity,
+  type RefusedOrderLineEntity,
+} from "@/shared/api/generated/models";
 
 interface ApiErrorBody {
   statusCode?: unknown;
@@ -113,6 +118,74 @@ export function apiErrorCurrentStock(error: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 0
     ? value
     : undefined;
+}
+
+/**
+ * The `lines` a PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK order refusal carries
+ * (TASK-2442) — each refused line by product. Validated per entry: an entry
+ * without a string `productId` or with an unknown `reason` is dropped, and
+ * `available` survives only as a whole number ≥ 0. `undefined` when nothing
+ * usable is left, so the caller falls back to its generic copy.
+ */
+export function apiErrorRefusedLines(
+  error: unknown,
+): RefusedOrderLineEntity[] | undefined {
+  const value = (errorBody(error) as { lines?: unknown } | undefined)?.lines;
+  if (!Array.isArray(value)) return undefined;
+  const reasons = Object.values(RefusedOrderLineReason) as unknown[];
+  const lines = value.flatMap((item): RefusedOrderLineEntity[] => {
+    if (!item || typeof item !== "object") return [];
+    const { productId, name, reason, available } = item as Record<
+      string,
+      unknown
+    >;
+    if (typeof productId !== "string" || !reasons.includes(reason)) return [];
+    return [
+      {
+        productId,
+        name: typeof name === "string" ? name : "",
+        reason: reason as RefusedOrderLineReason,
+        ...(typeof available === "number" &&
+        Number.isInteger(available) &&
+        available >= 0
+          ? { available }
+          : {}),
+      },
+    ];
+  });
+  return lines.length > 0 ? lines : undefined;
+}
+
+const BALANCE_CHANGE_KEYS = [
+  "totalBeforeKop",
+  "totalAfterKop",
+  "balanceBeforeKop",
+  "balanceAfterKop",
+] as const;
+
+/**
+ * The `balanceChange` an ORDER_BALANCE_CHANGE_UNCONFIRMED refusal carries
+ * (TASK-2375) — the totals and balances a re-price of an order with money
+ * received would leave, in kopecks. All four must be whole numbers (a balance
+ * may be negative: the shop owes the buyer); otherwise `undefined`, so the
+ * caller never asks the operator to confirm numbers it could not read.
+ */
+export function apiErrorBalanceChange(
+  error: unknown,
+): OrderBalanceChangeEntity | undefined {
+  const value = (errorBody(error) as { balanceChange?: unknown } | undefined)
+    ?.balanceChange;
+  if (!value || typeof value !== "object") return undefined;
+  const source = value as Record<string, unknown>;
+  if (!BALANCE_CHANGE_KEYS.every((key) => Number.isInteger(source[key]))) {
+    return undefined;
+  }
+  return {
+    totalBeforeKop: source.totalBeforeKop as number,
+    totalAfterKop: source.totalAfterKop as number,
+    balanceBeforeKop: source.balanceBeforeKop as number,
+    balanceAfterKop: source.balanceAfterKop as number,
+  };
 }
 
 /** HTTP status of a failed request, when there is one. */

@@ -75,13 +75,12 @@ describe("useCheckout — order-creation failures (TASK-402)", () => {
     mockPush.mockClear();
   });
 
-  // TASK-1984 (forms Rule 6b): `order.service.ts` writes its backstop refusals
-  // in English and without a code — the shopper reads the localized sentence,
-  // never the server's.
+  // TASK-1984 (forms Rule 6b): an uncoded 400 is English — the shopper reads
+  // the localized sentence, never the server's.
   it("never shows the API's English sentence on an uncoded 400", async () => {
     createOrderFails(
       400,
-      'Product "Чохол iPhone 15 Pro" is no longer available',
+      "Contact details (name, email, phone) are required to order without an account",
     );
     const user = userEvent.setup();
     renderWithProviders(<Harness />, authed);
@@ -89,9 +88,62 @@ describe("useCheckout — order-creation failures (TASK-402)", () => {
     await user.click(screen.getByRole("button", { name: "submit" }));
 
     expect(await screen.findByText(dict.checkout.error400)).toBeInTheDocument();
-    expect(screen.queryByText(/is no longer available/)).toBeNull();
+    expect(screen.queryByText(/Contact details/)).toBeNull();
     expect(mockPush).not.toHaveBeenCalled();
   });
+
+  // TASK-2442: a cart line refused at order time — the server's sentence names
+  // the product, and the cart is refetched to show the line as it is now. The
+  // 409 (a racing order took the last units) is the same refusal, not a failure.
+  it.each([
+    [
+      400,
+      "PRODUCT_UNAVAILABLE",
+      "Товар «Чохол iPhone 15 Pro» більше не продається — приберіть його з кошика",
+    ],
+    [
+      409,
+      "INSUFFICIENT_STOCK",
+      "Товар «Чохол iPhone 15 Pro» щойно закінчився — приберіть його з кошика",
+    ],
+  ])(
+    "shows the server's sentence on %i %s and refetches the cart",
+    async (status, error, message) => {
+      server.use(
+        http.post("*/api/orders", () =>
+          HttpResponse.json(
+            {
+              statusCode: status,
+              error,
+              message,
+              lines: [
+                {
+                  productId: "p1",
+                  name: "Чохол iPhone 15 Pro",
+                  reason:
+                    error === "PRODUCT_UNAVAILABLE" ? "UNAVAILABLE" : error,
+                },
+              ],
+            },
+            { status },
+          ),
+        ),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = renderWithProviders(<Harness />, authed);
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+
+      await user.click(screen.getByRole("button", { name: "submit" }));
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.queryByText(dict.common.genericError)).toBeNull();
+      expect(screen.queryByText(dict.checkout.error400)).toBeNull();
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: getGetCartQueryKey(),
+      });
+      expect(mockPush).not.toHaveBeenCalled();
+    },
+  );
 
   // The delivery refusals are written for the shopper (`order.errors.ts`).
   it("shows a DELIVERY_* refusal's own Ukrainian sentence", async () => {

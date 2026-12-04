@@ -57,9 +57,12 @@ import { PENDING_STALE_HOURS } from '../dashboard';
 import {
   cartAlreadyOrderedError,
   copyOriginalNotCancellableError,
+  OrderBalanceChangeUnconfirmedException,
   orderPaymentInProgressError,
+  orderPriceChangeForbiddenError,
   ParcelReturnRefusedError,
   staleOrderError,
+  stockTakenByRaceError,
 } from './order.errors';
 import { parcelReturnRefusal, type ParcelReturnFacts } from './parcel-return';
 import { centsToString, sumLineCents, toCents } from '../addon-service';
@@ -405,7 +408,8 @@ export class OrderRepository {
    * @throws ConflictException `CART_ALREADY_ORDERED` when a concurrent request
    *   (double click, two tabs) already turned these cart lines into an order —
    *   see {@link cartAlreadyOrderedError}.
-   * @throws ConflictException when a variant has insufficient stock at commit
+   * @throws OrderLinesRefusedException (409, `INSUFFICIENT_STOCK`, TASK-2442) when a
+   *   variant has insufficient stock at commit
    *   time. The service performs an early best-effort check, but that read is
    *   a TOCTOU window: two concurrent orders for the last unit could both pass
    *   it. The authoritative guard is the conditional `updateMany` below
@@ -597,9 +601,7 @@ export class OrderRepository {
       for (const item of cartItems) {
         const count = await takeStock(tx, item.productId, item.quantity);
         if (count === 0) {
-          throw new ConflictException(
-            `Insufficient stock for "${item.product.name}" — please review your cart`,
-          );
+          throw stockTakenByRaceError(item.productId, item.product.name);
         }
       }
 
@@ -638,16 +640,20 @@ export class OrderRepository {
       stock: number;
       isActive: boolean;
       category: { isActive: boolean; ancestorsActive: boolean };
+      deletedAt: Date | null;
     }>
   > {
+    // Deleted products are read too (MX review of TASK-2442): one deleted while
+    // the operator was building the order is refused as a named, coded line.
     return this.prisma.product.findMany({
-      where: { id: { in: productIds }, deletedAt: null },
+      where: { id: { in: productIds } },
       select: {
         id: true,
         name: true,
         price: true,
         stock: true,
         isActive: true,
+        deletedAt: true,
         category: { select: { isActive: true, ancestorsActive: true } },
       },
     });
@@ -668,7 +674,8 @@ export class OrderRepository {
    * `WHERE stock >= quantity` decrement, so an operator cannot oversell any more
    * than a shopper can.
    *
-   * @throws ConflictException when a line's stock is gone at commit time.
+   * @throws OrderLinesRefusedException (409, `INSUFFICIENT_STOCK`, TASK-2442) when a
+   *   line's stock is gone at commit time.
    */
   async createManual(params: ManualOrderParams, changedBy: string | null): Promise<OrderWithItems> {
     const order = await this.prisma.$transaction((tx) =>
@@ -773,9 +780,7 @@ export class OrderRepository {
     for (const item of params.items) {
       const count = await takeStock(tx, item.productId, item.quantity);
       if (count === 0) {
-        throw new ConflictException(
-          `Insufficient stock for "${item.name}" — please review the order`,
-        );
+        throw stockTakenByRaceError(item.productId, item.name);
       }
     }
 
@@ -1780,7 +1785,17 @@ export class OrderRepository {
       pickupPointId?: string | null;
       shippingCost?: number;
     },
-    options: { expectedUpdatedAt?: Date; changedBy?: string } = {},
+    options: {
+      expectedUpdatedAt?: Date;
+      changedBy?: string;
+      /**
+       * The operator holds `payments:correct` (TASK-2375) — decided by the
+       * caller; this class never looks permissions up.
+       */
+      mayCorrectPayments?: boolean;
+      /** The operator saw and accepted the balance change (TASK-2375). */
+      confirmBalanceChange?: boolean;
+    } = {},
   ): Promise<OrderWithItems> {
     const data: Prisma.OrderUncheckedUpdateManyInput = {};
     if (fields.shippingAddress !== undefined) {
@@ -1803,13 +1818,11 @@ export class OrderRepository {
     };
 
     if (fields.shippingCost !== undefined) {
-      return this.updateDetailsWithShipping(
-        orderId,
-        data,
-        guard,
-        fields.shippingCost,
-        options.changedBy ?? null,
-      );
+      return this.updateDetailsWithShipping(orderId, data, guard, fields.shippingCost, {
+        changedBy: options.changedBy ?? null,
+        mayCorrectPayments: options.mayCorrectPayments === true,
+        confirmBalanceChange: options.confirmBalanceChange === true,
+      });
     }
 
     // A request that changes none of these fields is a read, not a write — and a
@@ -1851,19 +1864,35 @@ export class OrderRepository {
    * {@link OrderMoneyRepository.recompute} re-derives `balanceKop` and the
    * payment status from the ledger: an order already paid for its goods now
    * owes the delivery, and the card shows it as a debt.
+   *
+   * ── Money received makes it a money correction (TASK-2375) ────────────────
+   * Once any money came in, a new total silently moves the balance (a debt, or
+   * «Винні покупцю») and the payment status. So a price change there needs
+   * `payments:correct` (403 otherwise) and the operator's explicit confirmation
+   * of the numbers (409 with `balanceChange` otherwise). Both are decided here,
+   * under the lock, from the row read under it — a receipt that lands between
+   * the panel's read and this write is still seen.
    */
   private async updateDetailsWithShipping(
     orderId: string,
     data: Prisma.OrderUncheckedUpdateManyInput,
     guard: Prisma.OrderWhereInput,
     shippingCost: number,
-    changedBy: string | null,
+    gate: { changedBy: string | null; mayCorrectPayments: boolean; confirmBalanceChange: boolean },
   ): Promise<OrderWithItems> {
     return this.prisma.$transaction(async (tx) => {
       await this.money.lockOrder(tx, orderId);
       const current = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
-        select: { total: true, shippingCost: true },
+        select: {
+          total: true,
+          shippingCost: true,
+          paidKop: true,
+          refundedKop: true,
+          returnCreditKop: true,
+          balanceKop: true,
+          status: true,
+        },
       });
       const shipping = new Prisma.Decimal(shippingCost.toString());
       const total = new Prisma.Decimal(current.total.toString())
@@ -1878,6 +1907,26 @@ export class OrderRepository {
           where: { orderId, status: PaymentAttemptStatus.PENDING },
         });
         if (live > 0) throw orderPaymentInProgressError();
+
+        if (current.paidKop > 0) {
+          if (!gate.mayCorrectPayments) throw orderPriceChangeForbiddenError();
+          if (!gate.confirmBalanceChange) {
+            const totalAfterKop = toCents(total);
+            throw new OrderBalanceChangeUnconfirmedException({
+              totalBeforeKop: toCents(current.total),
+              totalAfterKop,
+              balanceBeforeKop: current.balanceKop,
+              // The same derivation `recompute` writes after the update.
+              balanceAfterKop: deriveBalance({
+                totalKop: totalAfterKop,
+                returnCreditKop: current.returnCreditKop,
+                paidKop: current.paidKop,
+                refundedKop: current.refundedKop,
+                orderStatus: current.status,
+              }),
+            });
+          }
+        }
       }
 
       const { count } = await tx.order.updateMany({
@@ -1888,7 +1937,7 @@ export class OrderRepository {
         throw staleOrderError();
       }
 
-      await this.money.recompute(tx, orderId, changedBy);
+      await this.money.recompute(tx, orderId, gate.changedBy);
 
       return tx.order.findUniqueOrThrow({
         where: { id: orderId },

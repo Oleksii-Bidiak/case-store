@@ -28,6 +28,7 @@ import { CustomerNotifier, ShopNotifier } from '../notification';
 import { DeliveryService, isDeliveryNotConfigured, type DeliveryMethodSettings } from '../delivery';
 import { DiscountService } from '../discount';
 import { CheckoutAccountService, type IssuedSession } from '../auth';
+import { PermissionService, type PermissionActor } from '../auth/permissions';
 import { OrderEntity, OrderStatusHistoryEntity, PublicOrderEntity } from './entities';
 import { PRE_SHIPMENT_STATUSES } from './order.constants';
 import { allowedTransitions, canTransition, canTransitionPayment } from './order-state-machine';
@@ -68,6 +69,8 @@ import {
   cartEmptyError,
   ParcelReturnRefusedError,
   parcelReturnHttpError,
+  OrderLinesRefusedException,
+  type RefusedOrderLine,
 } from './order.errors';
 import { parcelReturnRefusal } from './parcel-return';
 import {
@@ -337,6 +340,8 @@ export class OrderService {
     private readonly customerNotifier: CustomerNotifier,
     // TASK-2010: the account a guest creates at checkout (auth module's side).
     private readonly checkoutAccounts: CheckoutAccountService,
+    // TASK-2375: may the operator re-price an order with money received?
+    private readonly permissionService: PermissionService,
   ) {
     this.logger.setContext(OrderService.name);
   }
@@ -443,17 +448,28 @@ export class OrderService {
     // decrement stock, and trigger a confirmation email. Checkout is where
     // "withdrawn from sale" is finally enforced. The active check runs before the
     // stock check so a withdrawn item reports "no longer available", not a stock
-    // figure the shopper can never act on.
+    // figure the shopper can never act on. TASK-2442: every failing line is
+    // collected and refused at once, so the shopper fixes the cart in one go.
+    const refusedLines: RefusedOrderLine[] = [];
     for (const item of cart.items) {
       // `isCategoryOnSale`: the category AND its ancestor chain (TASK-1032).
       if (!item.product.isActive || !isCategoryOnSale(item.product.category)) {
-        throw new BadRequestException(`Product "${item.product.name}" is no longer available`);
+        refusedLines.push({
+          productId: item.productId,
+          name: item.product.name,
+          reason: 'UNAVAILABLE',
+        });
+      } else if (item.quantity > item.product.stock) {
+        refusedLines.push({
+          productId: item.productId,
+          name: item.product.name,
+          reason: 'INSUFFICIENT_STOCK',
+          available: item.product.stock,
+        });
       }
-      if (item.quantity > item.product.stock) {
-        throw new BadRequestException(
-          `Insufficient stock for "${item.product.name}" — ${item.product.stock} available`,
-        );
-      }
+    }
+    if (refusedLines.length > 0) {
+      throw new OrderLinesRefusedException(refusedLines);
     }
 
     // `paymentMethod` (resolved at the top, TASK-2010): absent means cash on
@@ -753,11 +769,13 @@ export class OrderService {
    *
    *  1. **Resolve.** An explicit `dto.deliveryMethod` is used as is; absent, the
    *     address decides (`npCityRef` → NOVA_POSHTA, else OTHER). That keeps every
-   *     pre-TASK-643 client working, with the same NP total as before the wave.
+   *     pre-TASK-643 client working.
    *  2. **Validate** — {@link checkDeliveryChoice}, shared with the operator's
    *     phone order: enabled method (a derived OTHER excepted, TASK-1097), the
    *     storefront delivery × payment matrix, NP city ref, active pickup point.
-   *  3. **Price.** NOVA_POSHTA → the carrier estimate ({@link estimateNpShipping});
+   *  3. **Price.** NOVA_POSHTA → 0: the recipient pays the carrier at the branch
+   *     (owner decision B-13, TASK-2054), and the carrier's estimate goes into
+   *     the snapshot as a reference only ({@link estimateNpShipping});
    *     everything else → {@link flatShippingCost} on the PRODUCT subtotal.
    *  4. **Snapshot** ({@link buildDeliverySnapshot}). The method, the carrier
    *     and — for pickup — the point's
@@ -791,9 +809,13 @@ export class OrderService {
     if (deliveryMethod === DeliveryMethod.NOVA_POSHTA) {
       return {
         deliveryMethod,
-        // `checkDeliveryChoice` refused an NP order without a ref.
-        shippingCost: await this.estimateNpShipping(npCityRef!),
-        shippingAddress: buildDeliverySnapshot(dto.shippingAddress, deliveryMethod),
+        // B-13: the recipient pays Nova Poshta at the branch — nothing of it is
+        // owed to the shop, so nothing of it is in `total` (TASK-2054).
+        shippingCost: 0,
+        shippingAddress: buildDeliverySnapshot(dto.shippingAddress, deliveryMethod, {
+          // `checkDeliveryChoice` refused an NP order without a ref.
+          npShippingEstimate: await this.estimateNpShipping(npCityRef!),
+        }),
       };
     }
 
@@ -881,24 +903,36 @@ export class OrderService {
   }
 
   /**
-   * The Nova Poshta shipping cost for an order (TASK-080), unchanged by TASK-643.
-   * A transient courier failure must never block an order, so the fallback to 0
-   * stays — but it is a fallback for a BAD MINUTE, not for a bad deployment
-   * (TASK-337).
+   * The Nova Poshta estimate for the snapshot (TASK-2054), as a money string, or
+   * undefined when there is none to show.
+   *
+   * Best-effort on purpose. Since owner decision B-13 the estimate is only a
+   * reference for the buyer — «≈ 95 ₴, оплата у відділенні» — and the order's
+   * money never depends on it, so no failure may block an order. That includes
+   * a missing NP_API_KEY: TASK-337 let it out because a swallowed one booked
+   * 0.00 shipping and the shop paid the carrier from its own pocket; with NP
+   * paid at the branch that cost is gone, and refusing every NP order would be
+   * the larger harm. The log line stays loud enough for the deploy check.
+   *
+   * A 0 is "no estimate", not "delivery costs 0 ₴": `DeliveryService` degrades
+   * to '0.00' on a courier hiccup and outside production.
    */
-  private async estimateNpShipping(npCityRef: string): Promise<number> {
+  private async estimateNpShipping(npCityRef: string): Promise<string | undefined> {
     try {
       const estimate = await this.deliveryService.estimateShipping(npCityRef);
-      return Number(estimate.cost);
+      const cost = Number(estimate.cost);
+      if (Number.isFinite(cost) && cost > 0) return cost.toFixed(2);
+      this.logger.warn(
+        { npCityRef },
+        'Nova Poshta returned no estimate; the order goes without it',
+      );
     } catch (err) {
-      // A missing NP_API_KEY is a deployment defect, not a courier hiccup.
-      // Swallowing it here would book a 0.00 shipping cost on every real order
-      // — the shop paying for delivery out of its own pocket, silently, with
-      // nothing in the logs louder than a warning. Let it out.
-      if (isDeliveryNotConfigured(err)) throw err;
-      this.logger.warn({ err, npCityRef }, 'Shipping estimate failed at order creation; using 0');
-      return 0;
+      this.logger.warn(
+        { err, npCityRef, notConfigured: isDeliveryNotConfigured(err) },
+        'Nova Poshta estimate failed; the order goes without it',
+      );
     }
+    return undefined;
   }
 
   /**
@@ -1651,7 +1685,14 @@ export class OrderService {
       pickupPointId?: string;
       shippingCost?: number;
     },
-    options: { expectedUpdatedAt: Date; changedBy?: string },
+    options: {
+      expectedUpdatedAt: Date;
+      changedBy?: string;
+      /** The operator as `PermissionGuard` resolved them (TASK-2375). */
+      actor: PermissionActor;
+      /** The operator accepted the balance change a re-price makes (TASK-2375). */
+      confirmBalanceChange?: boolean;
+    },
   ): Promise<OrderEntity> {
     const existing = await this.orderRepository.findById(orderId);
 
@@ -1694,7 +1735,18 @@ export class OrderService {
       fields.trackingNumber !== null &&
       !existing.trackingNumber;
 
-    const order = await this.orderRepository.updateDetails(orderId, write, options);
+    // TASK-2375: whether a re-price of an order with money received may land is
+    // decided by the repository under the order lock; the service only says who
+    // is asking and whether they confirmed.
+    const order = await this.orderRepository.updateDetails(orderId, write, {
+      expectedUpdatedAt: options.expectedUpdatedAt,
+      changedBy: options.changedBy,
+      mayCorrectPayments: this.permissionService.actorHasPermission(
+        options.actor,
+        'payments:correct',
+      ),
+      confirmBalanceChange: options.confirmBalanceChange === true,
+    });
 
     if (gainedTracking && order.status === OrderStatus.SHIPPED) {
       await this.notifyShipped(order);
@@ -1821,11 +1873,32 @@ export class OrderService {
       shippingAddress: buildDeliverySnapshot(source, method, {
         point: pickup,
         shippingCostPending,
+        npShippingEstimate: await this.npEstimateForEdit(method, methodChanged, source, current),
       }),
       ...(methodChanged ? { deliveryMethod: method } : {}),
       ...(pickupPointId !== undefined ? { pickupPointId } : {}),
       ...(shippingCost !== undefined ? { shippingCost } : {}),
     };
+  }
+
+  /**
+   * The Nova Poshta estimate an edited snapshot keeps (TASK-2054). The snapshot
+   * is rebuilt from the plain address the form sends, so the estimate is
+   * decided here: carried over while the city stays, asked again (best-effort)
+   * when the order moves to NP or to another NP city — never the old city's
+   * figure for a new one. Money never moves with it: NP books 0 either way.
+   */
+  private async npEstimateForEdit(
+    method: DeliveryMethod,
+    methodChanged: boolean,
+    source: Partial<ShippingAddressData>,
+    current: Partial<ShippingAddressData>,
+  ): Promise<string | undefined> {
+    if (method !== DeliveryMethod.NOVA_POSHTA || !source.npCityRef) return undefined;
+    if (!methodChanged && source.npCityRef === current.npCityRef) {
+      return current.npShippingEstimate;
+    }
+    return this.estimateNpShipping(source.npCityRef);
   }
 
   /**
@@ -1910,20 +1983,34 @@ export class OrderService {
     const products = await this.orderRepository.findOrderableProducts(productIds);
     const byId = new Map(products.map((product) => [product.id, product]));
 
+    // TASK-2442: every refused line is collected and reported at once (by
+    // product, the first refusal of a product wins), the same refusal checkout
+    // gives — the panel marks each line from `lines`.
+    const refused = new Map<string, RefusedOrderLine>();
     const items = dto.items.map((line) => {
       const product = byId.get(line.productId);
 
       if (!product) {
         throw new BadRequestException('One of the selected products no longer exists');
       }
-      if (!product.isActive || !isCategoryOnSale(product.category)) {
-        throw new BadRequestException(`Product "${product.name}" is no longer available`);
-      }
-      const available = product.stock + (released.get(line.productId) ?? 0);
-      if (line.quantity > available) {
-        throw new BadRequestException(
-          `Insufficient stock for "${product.name}" — ${available} available`,
-        );
+      if (product.deletedAt || !product.isActive || !isCategoryOnSale(product.category)) {
+        if (!refused.has(line.productId)) {
+          refused.set(line.productId, {
+            productId: line.productId,
+            name: product.name,
+            reason: 'UNAVAILABLE',
+          });
+        }
+      } else {
+        const available = product.stock + (released.get(line.productId) ?? 0);
+        if (line.quantity > available && !refused.has(line.productId)) {
+          refused.set(line.productId, {
+            productId: line.productId,
+            name: product.name,
+            reason: 'INSUFFICIENT_STOCK',
+            available,
+          });
+        }
       }
 
       return {
@@ -1933,6 +2020,9 @@ export class OrderService {
         name: product.name,
       };
     });
+    if (refused.size > 0) {
+      throw new OrderLinesRefusedException([...refused.values()]);
+    }
 
     // TASK-484: minted here, hashed on the way to the database, returned raw to
     // the caller exactly once. Same two helpers guest checkout uses — "nothing
@@ -2140,7 +2230,8 @@ export class OrderService {
    * differs on purpose:
    *
    * - NOVA_POSHTA → 0. The buyer pays the carrier at the branch, so its
-   *   estimate is not part of what they owe the shop (owner decision B-13).
+   *   estimate is not part of what they owe the shop (owner decision B-13);
+   *   it goes into the snapshot as a reference, best-effort (TASK-2054).
    * - PICKUP → 0; COURIER → the flat courier price on the goods subtotal.
    * - OTHER → the cost the operator agreed with the customer, or 0 flagged
    *   «to be quoted» (`shippingCostPending`) when none was entered.
@@ -2174,12 +2265,18 @@ export class OrderService {
       paymentRefusal: () => manualOrderDeliveryPaymentNotAllowedError(deliveryMethod),
     });
 
+    const npShippingEstimate =
+      deliveryMethod === DeliveryMethod.NOVA_POSHTA
+        ? await this.estimateNpShipping(npCityRef!)
+        : undefined;
+
     return {
       deliveryMethod,
       ...(point ? { pickupPointId: point.id } : {}),
       shippingAddress: buildDeliverySnapshot(dto.shippingAddress, deliveryMethod, {
         point: point ? pickupPointSnapshot(point) : null,
         shippingCostPending: dto.shippingCost === undefined,
+        npShippingEstimate,
       }),
       price: (subtotalCents) =>
         this.operatorShippingCost(deliveryMethod, courier, subtotalCents, dto.shippingCost),

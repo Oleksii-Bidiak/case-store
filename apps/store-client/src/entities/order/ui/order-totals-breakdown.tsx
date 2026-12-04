@@ -20,6 +20,17 @@ interface OrderTotalsBreakdownProps {
    * «Разом» that the total leaves the delivery out.
    */
   shippingPending?: boolean;
+  /**
+   * A Nova Poshta order paid at the branch (TASK-2054, owner decision B-13) —
+   * `orderDeliveryDetails().paidAtBranch`. The booked 0 reads as the estimate
+   * («≈ 95 ₴, оплата у відділенні»), and the note under «Разом» says what the
+   * branch collects: the order AND the delivery with cash on delivery, the
+   * delivery alone otherwise. Ignored once a cost is booked (a legacy NP order).
+   */
+  npAtBranch?: {
+    estimate: string | null;
+    paymentMethod?: string | null;
+  } | null;
   tax: string;
   total: string;
   /** Merged over the card frame (`cn`), e.g. a roomier padding. */
@@ -65,7 +76,9 @@ function Row({
  * stays foreground — green text at this size is below 4.5:1) for a pickup or a
  * courier over its threshold; «Уточнить оператор» in muted italic when nobody
  * priced it — and then «Без доставки — її вартість уточнить оператор» under
- * «Разом».
+ * «Разом». A fourth (TASK-2054): a Nova Poshta order booked at 0 is paid at
+ * the branch — «≈ 95 ₴, оплата у відділенні», and under «Разом» what the
+ * branch collects. A legacy NP order with its estimate in the total stays a sum.
  *
  * Every figure is the server's pre-computed string — no client arithmetic:
  * `total = subtotal + shippingCost + addonsTotal − discount`.
@@ -77,6 +90,7 @@ export function OrderTotalsBreakdown({
   discountCode,
   shippingCost,
   shippingPending = false,
+  npAtBranch = null,
   tax,
   total,
   className,
@@ -84,11 +98,17 @@ export function OrderTotalsBreakdown({
 }: OrderTotalsBreakdownProps) {
   const priced = isNonZero(shippingCost);
   const pending = !priced && shippingPending;
+  const atBranch = !priced && !pending && npAtBranch ? npAtBranch : null;
+  const estimate = atBranch?.estimate ? formatMoney(atBranch.estimate) : null;
+  const npCopy = dict.order.deliveryBlock.npAtBranch;
 
   let shipping: ReactNode;
   let shippingClassName = "text-foreground";
   if (priced) {
     shipping = formatMoney(shippingCost);
+  } else if (atBranch) {
+    shipping = npCopy.value(estimate);
+    shippingClassName = "text-muted-foreground whitespace-normal";
   } else if (pending) {
     shipping = dict.order.shippingPending;
     shippingClassName = "text-muted-foreground italic";
@@ -153,6 +173,11 @@ export function OrderTotalsBreakdown({
         {pending && (
           <p className="text-right text-xs text-muted-foreground">
             {dict.order.deliveryBlock.totalWithoutShipping}
+          </p>
+        )}
+        {atBranch && (
+          <p className="text-right text-xs text-muted-foreground">
+            {npCopy.note(atBranch.paymentMethod, formatMoney(total), estimate)}
           </p>
         )}
       </div>

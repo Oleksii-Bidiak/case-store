@@ -5,7 +5,7 @@
  * that maps order data to `{ subject, html, text }`. Keeping it pure makes it
  * trivially unit-testable (no DI container) and free of any transport concern.
  */
-import type { DeliveryMethod } from '@prisma/client';
+import type { DeliveryMethod, PaymentMethod } from '@prisma/client';
 import type { MailRenderOptions } from './mail-render-options';
 import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
@@ -37,6 +37,8 @@ export interface OrderConfirmationAddress {
   carrier?: string | null;
   /** True for OTHER: the booked 0 is a placeholder the operator will replace. */
   shippingCostPending?: boolean;
+  /** NOVA_POSHTA only (TASK-2054): the carrier's estimate, a reference — not in the total. */
+  npShippingEstimate?: string;
   pickupPointName?: string | null;
   pickupPointAddress?: string | null;
   pickupPointHours?: string | null;
@@ -90,6 +92,13 @@ export interface OrderConfirmationParams {
      * fallback chain.
      */
     deliveryMethod?: DeliveryMethod;
+    /**
+     * How the buyer pays (TASK-2054): a Nova Poshta letter says whether the
+     * branch collects the order AND the delivery, or the delivery alone.
+     * Optional so outbox rows queued before it still render — they get the
+     * wording that is true either way.
+     */
+    paymentMethod?: PaymentMethod;
   };
 }
 
@@ -218,16 +227,19 @@ export function resolveDeliveryMethod(order: OrderConfirmationParams['order']): 
  *   flag: once there is an amount, it has been quoted;
  * - `free` — 0 and final. Only PICKUP (always free) and COURIER (above the free
  *   threshold) can be free, and only when the snapshot does not say pending;
+ * - `carrier-estimate` — NOVA_POSHTA at 0: the recipient pays the carrier at
+ *   the branch at NP's tariff (owner decision B-13, TASK-2054), so the row
+ *   shows the estimate the snapshot kept as a reference and a note under
+ *   «Разом» says what the branch collects. A Nova Poshta order placed before
+ *   TASK-2054 carries its estimate in `shippingCost` and reads as `amount`;
  * - `pending` — every other 0 is a placeholder, never «Безкоштовно»: the
- *   snapshot says so; or the order is OTHER (a backfilled pre-TASK-643 order
- *   carries no flag); or it is NOVA_POSHTA, where 0 is the fallback booked when
- *   the NP estimate failed (`OrderService.estimateNpShipping`, no flag) or the
- *   order was taken by phone (TASK-1019). TASK-647 acceptance: no path shows a
- *   0 / «free» where the cost was not computed.
+ *   snapshot says so, or the order is OTHER (a backfilled pre-TASK-643 order
+ *   carries no flag). TASK-647 acceptance: no path shows a 0 / «free» where
+ *   the cost was not computed.
  *
  * The public order lookup applies the same rule (`isShippingCostPending`).
  */
-type ShippingCostKind = 'amount' | 'pending' | 'free';
+type ShippingCostKind = 'amount' | 'pending' | 'free' | 'carrier-estimate';
 
 function shippingCostKind(
   order: OrderConfirmationParams['order'],
@@ -235,9 +247,39 @@ function shippingCostKind(
 ): ShippingCostKind {
   if (parseFloat(order.shippingCost) > 0) return 'amount';
   if (order.shippingAddress?.shippingCostPending === true) return 'pending';
+  if (method === 'NOVA_POSHTA') return 'carrier-estimate';
   return method === 'PICKUP' || method === 'COURIER' ? 'free' : 'pending';
 }
 
+/** «≈ 95 ₴» for the NP estimate the snapshot kept, or null without one (TASK-2054). */
+function npEstimate(order: OrderConfirmationParams['order']): string | null {
+  const estimate = order.shippingAddress?.npShippingEstimate;
+  return estimate && parseFloat(estimate) > 0 ? `≈ ${formatMoney(estimate)}` : null;
+}
+
+/** The «Доставка» value of a Nova Poshta order paid at the branch (TASK-2054). */
+function carrierEstimateValue(order: OrderConfirmationParams['order']): string {
+  const estimate = npEstimate(order);
+  return estimate ? `${estimate}, оплата у відділенні` : NP_TARIFF_VALUE;
+}
+
+/**
+ * The note under «Разом» of a Nova Poshta order paid at the branch (TASK-2054):
+ * the buyer must read, in so many words, that the branch collects the delivery
+ * on top of «Разом» — and, with cash on delivery, the order too.
+ */
+function carrierEstimateNote(order: OrderConfirmationParams['order']): string {
+  const estimate = npEstimate(order);
+  if (order.paymentMethod === 'ON_DELIVERY') {
+    const suffix = estimate ? ` (${estimate})` : '';
+    return `У відділенні сплатите замовлення ${formatMoney(order.total)} і доставку за тарифом Нової Пошти${suffix}.`;
+  }
+  return estimate
+    ? `Доставку (${estimate}) сплатите у відділенні Нової Пошти.`
+    : 'Доставку сплатите у відділенні Нової Пошти.';
+}
+
+const NP_TARIFF_VALUE = 'За тарифом Нової Пошти, оплата у відділенні';
 const PENDING_TOTAL_NOTE = 'Без доставки — її вартість уточнить оператор, коли зателефонує.';
 const PICKUP_NOTE =
   'Напишемо, коли замовлення буде готове до видачі. Візьміть із собою номер замовлення.';
@@ -338,21 +380,30 @@ function renderTotalsHtml(order: OrderConfirmationParams['order']): string {
 </tr>`;
 
   const kind = shippingCostKind(order, resolveDeliveryMethod(order));
+  const muted = 'color:#64748b;font-style:italic;';
   const shipping =
     kind === 'amount'
       ? row('Доставка', formatMoney(order.shippingCost))
       : kind === 'free'
         ? row('Доставка', 'Безкоштовно', 'color:#15803d;font-weight:bold;')
-        : row('Доставка', 'уточнить оператор', 'color:#64748b;font-style:italic;');
+        : kind === 'carrier-estimate'
+          ? row('Доставка', escapeHtml(carrierEstimateValue(order)), muted)
+          : row('Доставка', 'уточнить оператор', muted);
 
   const rows = [row('Сума', formatMoney(order.subtotal))];
   if (parseFloat(order.discount) > 0) rows.push(row('Знижка', formatMoney(`-${order.discount}`)));
   rows.push(shipping);
   if (parseFloat(order.tax) > 0) rows.push(row('Податок', formatMoney(order.tax)));
   rows.push(row('Разом', formatMoney(order.total), 'font-weight:bold;font-size:16px;'));
-  if (kind === 'pending') {
+  const note =
+    kind === 'pending'
+      ? PENDING_TOTAL_NOTE
+      : kind === 'carrier-estimate'
+        ? escapeHtml(carrierEstimateNote(order))
+        : null;
+  if (note) {
     rows.push(`<tr>
-  <td colspan="2" style="padding:4px 8px;text-align:right;color:#64748b;font-size:13px;">${PENDING_TOTAL_NOTE}</td>
+  <td colspan="2" style="padding:4px 8px;text-align:right;color:#64748b;font-size:13px;">${note}</td>
 </tr>`);
   }
   return rows.join('\n');
@@ -484,7 +535,9 @@ function renderTotalsText(order: OrderConfirmationParams['order']): string {
       ? formatMoney(order.shippingCost)
       : kind === 'free'
         ? 'Безкоштовно'
-        : 'уточнить оператор';
+        : kind === 'carrier-estimate'
+          ? carrierEstimateValue(order)
+          : 'уточнить оператор';
 
   const lines = [`Сума: ${formatMoney(order.subtotal)}`];
   if (parseFloat(order.discount) > 0) lines.push(`Знижка: -${formatMoney(order.discount)}`);
@@ -492,6 +545,7 @@ function renderTotalsText(order: OrderConfirmationParams['order']): string {
   if (parseFloat(order.tax) > 0) lines.push(`Податок: ${formatMoney(order.tax)}`);
   lines.push(`Разом: ${formatMoney(order.total)}`);
   if (kind === 'pending') lines.push(PENDING_TOTAL_NOTE);
+  if (kind === 'carrier-estimate') lines.push(carrierEstimateNote(order));
   return lines.join('\n');
 }
 

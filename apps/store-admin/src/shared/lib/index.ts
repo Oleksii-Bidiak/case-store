@@ -11,6 +11,8 @@ export {
   apiErrorCode,
   apiErrorBlockers,
   apiErrorCurrentStock,
+  apiErrorRefusedLines,
+  apiErrorBalanceChange,
   isStaleWriteError,
 } from "./api-error-message";
 export {

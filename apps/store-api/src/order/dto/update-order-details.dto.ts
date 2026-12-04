@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsNotEmpty,
@@ -124,8 +125,9 @@ export class UpdateOrderDetailsDto {
       'Agreed shipping cost, UAH (0–100000, at most 2 decimals) — OTHER orders only ' +
       '(400 DELIVERY_SHIPPING_COST_NOT_ALLOWED otherwise), pre-shipment only (AD-ORD-86). ' +
       "Replaces the order's shipping cost, recomputes total and balance in one transaction, and " +
-      'clears shippingAddress.shippingCostPending. Allowed on an order already paid: the balance ' +
-      'then shows what is still owed.',
+      'clears shippingAddress.shippingCostPending. On an order with money received a changed ' +
+      'total needs payments:correct and confirmBalanceChange (TASK-2375); the balance then ' +
+      'shows what is still owed, or what the shop owes back.',
     example: 150,
     minimum: 0,
     maximum: 100000,
@@ -135,6 +137,22 @@ export class UpdateOrderDetailsDto {
   @Min(0)
   @Max(100000)
   shippingCost?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'The operator saw and accepted the balance change (TASK-2375). Required when the edit ' +
+      'changes the total of an order with money received (paidKop > 0): without it the answer ' +
+      'is 409 ORDER_BALANCE_CHANGE_UNCONFIRMED carrying `balanceChange`, and nothing is ' +
+      'written. Such an edit also needs the payments:correct permission (403 ' +
+      'ORDER_PRICE_CHANGE_FORBIDDEN otherwise). Ignored when the total does not change.',
+    required: false,
+    example: true,
+  })
+  @IsOptional()
+  // The RAW value: implicit conversion would turn any non-empty string into true.
+  @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => obj[key])
+  @IsBoolean()
+  confirmBalanceChange?: boolean;
 
   /**
    * Optimistic-lock token — the same contract as

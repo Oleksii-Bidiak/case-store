@@ -180,6 +180,8 @@ function shippingAddressOf(
             npWarehouseName: branch.name,
           },
           'NOVA_POSHTA',
+          // TASK-2054: a reference for the buyer, never part of the total.
+          { npShippingEstimate: NP_SHIPPING_ESTIMATE.toFixed(2) },
         ),
       };
     }
@@ -334,9 +336,10 @@ export function planOrder(
     discountKop = discountAmountKop(rule, subtotalKop);
   }
 
+  // B-13 / TASK-2054: the recipient pays Nova Poshta at the branch — 0 here.
   const shippingKop =
     method === 'NOVA_POSHTA'
-      ? toCents(String(NP_SHIPPING_ESTIMATE))
+      ? 0
       : toCents(
           flatShippingCost(method, {
             subtotal: (subtotalKop / 100).toFixed(2),

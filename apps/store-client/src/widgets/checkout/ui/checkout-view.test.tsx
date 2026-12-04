@@ -354,6 +354,25 @@ describe("CheckoutView", () => {
     );
   });
 
+  // TASK-2054 (owner decision B-13): «До сплати» leaves Nova Poshta out — it is
+  // paid at the branch — and the mobile bar must not let it pass for the bill.
+  it("tells the mobile bar that Nova Poshta is paid at the branch on top of «До сплати»", async () => {
+    setupBlankProfile();
+    const user = userEvent.setup();
+    renderWithProviders(<CheckoutView />, authed);
+    await screen.findByRole("heading", { name: dict.checkout.title });
+
+    await fillDelivery(user);
+
+    const bar = screen.getByTestId("mobile-pay-bar");
+    await waitFor(() =>
+      expect(bar).toHaveTextContent(dict.checkout.delivery.payBarNpAtBranch),
+    );
+    expect(bar).not.toHaveTextContent(
+      dict.checkout.delivery.payBarWithoutShipping,
+    );
+  });
+
   it("shows 'Далі' on step 1 and 'Підтвердити замовлення' only on step 2", async () => {
     setupBlankProfile();
     const user = userEvent.setup();

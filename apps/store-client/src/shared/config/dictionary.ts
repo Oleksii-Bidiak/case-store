@@ -53,6 +53,39 @@ function orderStatusLabelFor(
   return ORDER_STATUS_LABELS[status] ?? status;
 }
 
+/**
+ * Nova Poshta paid at the branch (TASK-2054, owner decision B-13): the recipient
+ * pays NP at its tariff; the estimate is a reference, never part of the total.
+ * One wording for the checkout and every order page — the amounts arrive
+ * already formatted («95 ₴»), `null` when there is no estimate to show.
+ */
+const NP_AT_BRANCH = {
+  /** The bare estimate — «≈ 95 ₴». */
+  approx: (estimate: string) => `≈ ${estimate}`,
+  /** The «Доставка» value. */
+  value: (estimate: string | null) =>
+    estimate
+      ? `≈ ${estimate}, оплата у відділенні`
+      : "За тарифом Нової Пошти, оплата у відділенні",
+  /** Under «Разом», cash on delivery: the branch collects the order AND the delivery. */
+  onDeliveryNote: (total: string, estimate: string | null) =>
+    `У відділенні сплатите замовлення ${total} і доставку за тарифом Нової Пошти${estimate ? ` (≈ ${estimate})` : ""}`,
+  /** Under «Разом», paid by card / instalments / transfer: only the delivery is left. */
+  prepaidNote: (estimate: string | null) =>
+    estimate
+      ? `Доставку (≈ ${estimate}) сплатите у відділенні Нової Пошти`
+      : "Доставку сплатите у відділенні Нової Пошти",
+  /** Under «Разом»: the note for the order's payment method. */
+  note: (
+    paymentMethod: string | null | undefined,
+    total: string,
+    estimate: string | null,
+  ) =>
+    paymentMethod === "ON_DELIVERY"
+      ? NP_AT_BRANCH.onDeliveryNote(total, estimate)
+      : NP_AT_BRANCH.prepaidNote(estimate),
+};
+
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
   PENDING: "Очікує оплати",
   PAID: "Оплачено",
@@ -1803,7 +1836,9 @@ export const dict = {
         "Вартість доставки уточнить оператор, коли зателефонує підтвердити замовлення. Оплатити такий спосіб можна лише при отриманні.",
       // «Оплата при отриманні» — where the money changes hands, by method.
       onDeliveryNote: {
-        NOVA_POSHTA: "Готівкою або карткою у відділенні перевізника.",
+        // TASK-2054: the branch collects the order AND NP's delivery tariff.
+        NOVA_POSHTA:
+          "Готівкою або карткою у відділенні — за замовлення й доставку за тарифом Нової Пошти.",
         PICKUP: "Готівкою або карткою в магазині.",
         COURIER: "Готівкою або карткою кур'єру.",
         OTHER: "Готівкою або карткою при отриманні.",
@@ -1835,6 +1870,11 @@ export const dict = {
       // TASK-647: the mobile «До сплати» bar under a total that leaves the
       // delivery out — the short form of `summaryWithoutShipping`.
       payBarWithoutShipping: "без доставки",
+      // TASK-2054 (B-13): Nova Poshta is paid at the branch — the estimate row
+      // and the note under «До сплати», shared with the order pages.
+      npAtBranch: NP_AT_BRANCH,
+      // The mobile bar's short form: «До сплати» is the goods, NP comes on top.
+      payBarNpAtBranch: "+ доставка у відділенні НП",
     },
     // The title of the refusal alert at the top of step 1; the server's own
     // sentence follows it verbatim (CheckoutDelivery.dc.html #error).
@@ -2077,6 +2117,8 @@ export const dict = {
         "Вартість доставки уточнить оператор, коли зателефонує підтвердити замовлення. Її додадуть до суми при отриманні.",
       // Under «Разом» while the delivery is unpriced (shippingCostPending).
       totalWithoutShipping: "Без доставки — її вартість уточнить оператор",
+      // TASK-2054 (B-13): a Nova Poshta order booked at 0 — paid at the branch.
+      npAtBranch: NP_AT_BRANCH,
     },
 
     // TASK-2052 (B-12 topic 6): the status of a concrete order — a SHIPPED

@@ -7,6 +7,7 @@ import { RetryAfterException } from './retry-after.exception';
 import { ValidationFailedException } from './validation-failed.exception';
 import { redactUrlSecrets } from '../security';
 import { ProductNotReadyException, ProductStockChangedException } from '../../product';
+import { OrderBalanceChangeUnconfirmedException, OrderLinesRefusedException } from '../../order';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -119,6 +120,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
     // moved the stock: the panel shows the stock as it is now and re-bases on it.
     if (exception instanceof ProductStockChangedException) {
       responseBody.currentStock = exception.currentStock;
+    }
+
+    // TASK-2442: the fifth. An order refused over its lines names each refused
+    // line, so the storefront and the panel can point at the line, not parse text.
+    if (exception instanceof OrderLinesRefusedException) {
+      responseBody.lines = exception.lines;
+    }
+
+    // TASK-2375: the sixth. A re-price of an order with money received names the
+    // totals and balances it would leave, so the panel can ask before it lands.
+    if (exception instanceof OrderBalanceChangeUnconfirmedException) {
+      responseBody.balanceChange = exception.balanceChange;
     }
 
     response.status(status).json(responseBody);

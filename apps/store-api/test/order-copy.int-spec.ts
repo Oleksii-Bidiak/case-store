@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
@@ -13,6 +13,7 @@ import {
 import { randomUUID } from 'crypto';
 import { CacheService } from '../src/cache';
 import { OrderMoneyRepository } from '../src/order/order-money.repository';
+import { OrderLinesRefusedException } from '../src/order/order.errors';
 import { OrderRepository } from '../src/order/order.repository';
 import { OrderEntity } from '../src/order/entities';
 import { PrismaService } from '../src/prisma';
@@ -178,7 +179,7 @@ describe('OrderRepository.createManualCopy (integration, TASK-2048)', () => {
         { sourceOrderId: originalId, cancelOriginal: false },
         userId,
       ),
-    ).rejects.toThrow(ConflictException);
+    ).rejects.toThrow(OrderLinesRefusedException);
 
     const { order: copy } = await orders.createManualCopy(
       copyParams([{ productId, price: '1000.00' }]),
@@ -220,7 +221,7 @@ describe('OrderRepository.createManualCopy (integration, TASK-2048)', () => {
         { sourceOrderId: originalId, cancelOriginal: true },
         userId,
       ),
-    ).rejects.toThrow(ConflictException);
+    ).rejects.toThrow(OrderLinesRefusedException);
 
     const original = await prisma.order.findUniqueOrThrow({ where: { id: originalId } });
     expect(original.status).toBe(OrderStatus.PROCESSING);

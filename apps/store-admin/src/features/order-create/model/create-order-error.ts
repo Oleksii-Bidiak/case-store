@@ -1,6 +1,11 @@
 import type { DeliveryMethod } from "@/entities/delivery";
 import { dict } from "@/shared/config";
-import { apiErrorCode, apiErrorMessage, apiErrorStatus } from "@/shared/lib";
+import {
+  apiErrorCode,
+  apiErrorMessage,
+  apiErrorRefusedLines,
+  apiErrorStatus,
+} from "@/shared/lib";
 import type {
   AppliedServerFieldErrors,
   ServerFieldMap,
@@ -78,18 +83,23 @@ export const CREATE_ORDER_FIELD_MESSAGES: ServerFieldMessages = {
   internalNotes: t.internalNotesTooLong,
 };
 
+/** The line refusals of TASK-2442: 400 from the pre-check, 409 from a race. */
+const LINE_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "PRODUCT_UNAVAILABLE",
+  "INSUFFICIENT_STOCK",
+]);
+
 /**
- * Read a 400 from `POST /admin/orders` (TASK-957 / 958, wave 198 Н3) once its
+ * Read a refused `POST /admin/orders` (TASK-957 / 958, wave 198 Н3) once its
  * `fieldErrors` have been put under the fields (`placed`, from
  * `applyServerFieldErrors` with {@link createOrderFieldMap}).
  *
- * What is left is placed here: a product the server names (by the name the
- * operator picked, in quotes) gets its sentence under that line; a `DELIVERY_*`
- * refusal is shown in the server's own (Ukrainian) words; anything nobody could
- * place keeps the generic «перевірте клієнта, товари та наявність».
- *
- * The stock / unavailable refusals carry no code yet, so they are still read
- * off the message — an API tail of TASK-1047. Field refusals never are.
+ * What is left is placed here: a PRODUCT_UNAVAILABLE / INSUFFICIENT_STOCK
+ * refusal (TASK-2442 — a 400, or a 409 when a racing order took the last units)
+ * puts each of its `lines` under the form line with that `productId`; a
+ * `DELIVERY_*` refusal is shown in the server's own (Ukrainian) words; anything
+ * nobody could place keeps the generic «перевірте клієнта, товари та наявність».
+ * Nothing is read off the message text.
  */
 export function readCreateOrderRefusal(
   error: unknown,
@@ -112,36 +122,52 @@ export function readCreateOrderRefusal(
   ) {
     return { lines: {}, summary: t.copyCustomerChanged };
   }
-  if (apiErrorStatus(error) !== 400) return null;
+  const status = apiErrorStatus(error);
+  const code = apiErrorCode(error);
+  const isLineRefusal =
+    (status === 400 || status === 409) &&
+    code !== undefined &&
+    LINE_REFUSAL_CODES.has(code);
+  if (status !== 400 && !isLineRefusal) return null;
   const message = apiErrorMessage(error) ?? "";
 
   // TASK-1021: the delivery refusals are the exception to "never shown" — the
   // API words them in Ukrainian for the person on the phone («…оберіть оплату
   // при отриманні або вкажіть місто Нової Пошти»), under a stable `DELIVERY_*`
   // code, so the sentence is shown as it came.
-  if (apiErrorCode(error)?.startsWith("DELIVERY_") && message) {
+  if (code?.startsWith("DELIVERY_") && message) {
     return { lines: {}, summary: message };
   }
 
   const refusal: CreateOrderRefusal = { lines: {}, summary: null };
 
-  const byName = (name: string) =>
-    lines.find((line) => line.productName === name)?.productId;
-
-  const stock = /Insufficient stock for "(.+?)" — (\d+) available/.exec(
-    message,
-  );
-  const gone = /Product "(.+?)" is no longer available/.exec(message);
-  if (stock) {
-    const id = byName(stock[1]);
-    if (id) refusal.lines[id] = t.lineStockGone(Number(stock[2]));
-  } else if (gone) {
-    const id = byName(gone[1]);
-    if (id) refusal.lines[id] = t.lineUnavailable;
+  // A refused line the form does not hold (or a refusal without usable
+  // `lines`) cannot be pointed at — the summary keeps the generic sentence.
+  let unplacedLine = false;
+  if (isLineRefusal) {
+    const onForm = new Set(lines.map((line) => line.productId));
+    const refused = apiErrorRefusedLines(error) ?? [];
+    unplacedLine = refused.length === 0;
+    for (const line of refused) {
+      if (!onForm.has(line.productId)) {
+        unplacedLine = true;
+        continue;
+      }
+      refusal.lines[line.productId] =
+        line.reason === "UNAVAILABLE"
+          ? t.lineUnavailable
+          : line.available
+            ? t.lineStockGone(line.available)
+            : t.lineSoldOut;
+    }
   }
 
   const onLines = Object.keys(refusal.lines).length > 0;
-  if (placed.unmapped.length > 0 || (!onLines && placed.mapped.length === 0)) {
+  if (
+    unplacedLine ||
+    placed.unmapped.length > 0 ||
+    (!onLines && placed.mapped.length === 0)
+  ) {
     refusal.summary = t.failedBadRequest;
   } else if (onLines) {
     refusal.summary = t.serverErrorLine;

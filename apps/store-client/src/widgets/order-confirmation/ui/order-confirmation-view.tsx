@@ -8,6 +8,7 @@ import {
   OrderTotalsBreakdown,
   OrderDeliveryBlock,
   orderDeliveryDetails,
+  orderNpAtBranch,
   useGetOrder,
 } from "@/entities/order";
 import { OrderReturnHistory } from "@/entities/return";
@@ -233,6 +234,7 @@ export function OrderConfirmationView({ orderId }: OrderConfirmationViewProps) {
             discountCode={order.discountCode}
             shippingCost={order.shippingCost}
             shippingPending={orderDeliveryDetails(order).shippingCostPending}
+            npAtBranch={orderNpAtBranch(order)}
             tax={order.tax}
             total={order.total}
             className="p-6 shadow-none"
