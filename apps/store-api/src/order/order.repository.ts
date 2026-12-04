@@ -57,7 +57,9 @@ import { PENDING_STALE_HOURS } from '../dashboard';
 import {
   cartAlreadyOrderedError,
   copyOriginalNotCancellableError,
+  OrderBalanceChangeUnconfirmedException,
   orderPaymentInProgressError,
+  orderPriceChangeForbiddenError,
   ParcelReturnRefusedError,
   staleOrderError,
   stockTakenByRaceError,
@@ -1779,7 +1781,17 @@ export class OrderRepository {
       pickupPointId?: string | null;
       shippingCost?: number;
     },
-    options: { expectedUpdatedAt?: Date; changedBy?: string } = {},
+    options: {
+      expectedUpdatedAt?: Date;
+      changedBy?: string;
+      /**
+       * The operator holds `payments:correct` (TASK-2375) — decided by the
+       * caller; this class never looks permissions up.
+       */
+      mayCorrectPayments?: boolean;
+      /** The operator saw and accepted the balance change (TASK-2375). */
+      confirmBalanceChange?: boolean;
+    } = {},
   ): Promise<OrderWithItems> {
     const data: Prisma.OrderUncheckedUpdateManyInput = {};
     if (fields.shippingAddress !== undefined) {
@@ -1802,13 +1814,11 @@ export class OrderRepository {
     };
 
     if (fields.shippingCost !== undefined) {
-      return this.updateDetailsWithShipping(
-        orderId,
-        data,
-        guard,
-        fields.shippingCost,
-        options.changedBy ?? null,
-      );
+      return this.updateDetailsWithShipping(orderId, data, guard, fields.shippingCost, {
+        changedBy: options.changedBy ?? null,
+        mayCorrectPayments: options.mayCorrectPayments === true,
+        confirmBalanceChange: options.confirmBalanceChange === true,
+      });
     }
 
     // A request that changes none of these fields is a read, not a write — and a
@@ -1850,19 +1860,35 @@ export class OrderRepository {
    * {@link OrderMoneyRepository.recompute} re-derives `balanceKop` and the
    * payment status from the ledger: an order already paid for its goods now
    * owes the delivery, and the card shows it as a debt.
+   *
+   * ── Money received makes it a money correction (TASK-2375) ────────────────
+   * Once any money came in, a new total silently moves the balance (a debt, or
+   * «Винні покупцю») and the payment status. So a price change there needs
+   * `payments:correct` (403 otherwise) and the operator's explicit confirmation
+   * of the numbers (409 with `balanceChange` otherwise). Both are decided here,
+   * under the lock, from the row read under it — a receipt that lands between
+   * the panel's read and this write is still seen.
    */
   private async updateDetailsWithShipping(
     orderId: string,
     data: Prisma.OrderUncheckedUpdateManyInput,
     guard: Prisma.OrderWhereInput,
     shippingCost: number,
-    changedBy: string | null,
+    gate: { changedBy: string | null; mayCorrectPayments: boolean; confirmBalanceChange: boolean },
   ): Promise<OrderWithItems> {
     return this.prisma.$transaction(async (tx) => {
       await this.money.lockOrder(tx, orderId);
       const current = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
-        select: { total: true, shippingCost: true },
+        select: {
+          total: true,
+          shippingCost: true,
+          paidKop: true,
+          refundedKop: true,
+          returnCreditKop: true,
+          balanceKop: true,
+          status: true,
+        },
       });
       const shipping = new Prisma.Decimal(shippingCost.toString());
       const total = new Prisma.Decimal(current.total.toString())
@@ -1877,6 +1903,26 @@ export class OrderRepository {
           where: { orderId, status: PaymentAttemptStatus.PENDING },
         });
         if (live > 0) throw orderPaymentInProgressError();
+
+        if (current.paidKop > 0) {
+          if (!gate.mayCorrectPayments) throw orderPriceChangeForbiddenError();
+          if (!gate.confirmBalanceChange) {
+            const totalAfterKop = toCents(total);
+            throw new OrderBalanceChangeUnconfirmedException({
+              totalBeforeKop: toCents(current.total),
+              totalAfterKop,
+              balanceBeforeKop: current.balanceKop,
+              // The same derivation `recompute` writes after the update.
+              balanceAfterKop: deriveBalance({
+                totalKop: totalAfterKop,
+                returnCreditKop: current.returnCreditKop,
+                paidKop: current.paidKop,
+                refundedKop: current.refundedKop,
+                orderStatus: current.status,
+              }),
+            });
+          }
+        }
       }
 
       const { count } = await tx.order.updateMany({
@@ -1887,7 +1933,7 @@ export class OrderRepository {
         throw staleOrderError();
       }
 
-      await this.money.recompute(tx, orderId, changedBy);
+      await this.money.recompute(tx, orderId, gate.changedBy);
 
       return tx.order.findUniqueOrThrow({
         where: { id: orderId },

@@ -12,7 +12,7 @@ import { HttpExceptionFilter } from './http-exception.filter';
 import { RetryAfterException } from './retry-after.exception';
 import { ValidationFailedException } from './validation-failed.exception';
 import { ProductNotReadyException, ProductStockChangedException } from '../../product';
-import { OrderLinesRefusedException } from '../../order';
+import { OrderBalanceChangeUnconfirmedException, OrderLinesRefusedException } from '../../order';
 
 // Sentry is stubbed so the spec asserts capture behaviour without any DSN/network.
 jest.mock('@sentry/nestjs', () => ({
@@ -272,6 +272,43 @@ describe('HttpExceptionFilter', () => {
       );
 
       expect(jsonMock.mock.calls[0][0]).not.toHaveProperty('lines');
+    });
+  });
+
+  describe('OrderBalanceChangeUnconfirmedException', () => {
+    const balanceChange = {
+      totalBeforeKop: 29_900,
+      totalAfterKop: 44_900,
+      balanceBeforeKop: 0,
+      balanceAfterKop: 15_000,
+    };
+
+    it('passes balanceChange through with the 409 code', () => {
+      filter.catch(
+        new OrderBalanceChangeUnconfirmedException(balanceChange),
+        createHost('/api/admin/orders/o1', 'PATCH'),
+      );
+
+      expect(statusMock).toHaveBeenCalledWith(HttpStatus.CONFLICT);
+      expect(jsonMock.mock.calls[0][0]).toMatchObject({
+        statusCode: 409,
+        error: 'ORDER_BALANCE_CHANGE_UNCONFIRMED',
+        message: expect.any(String),
+        balanceChange,
+      });
+    });
+
+    it('drops a balanceChange key carried by any other exception body', () => {
+      filter.catch(
+        new ConflictException({
+          error: 'ORDER_BALANCE_CHANGE_UNCONFIRMED',
+          message: 'm',
+          balanceChange,
+        }),
+        createHost(),
+      );
+
+      expect(jsonMock.mock.calls[0][0]).not.toHaveProperty('balanceChange');
     });
   });
 });

@@ -40,6 +40,8 @@ export {
   // TASK-2442: the filter passes `lines` through for this class only.
   CheckoutLineErrorCode,
   OrderLinesRefusedException,
+  // TASK-2375: the filter passes `balanceChange` through for this class only.
+  OrderBalanceChangeUnconfirmedException,
 } from './order.errors';
 // Statuses whose stock is still in the warehouse — the product module derives
 // reserved quantities from the same set the auto-restock guard uses (TASK-254).

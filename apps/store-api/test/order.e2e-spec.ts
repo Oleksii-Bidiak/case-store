@@ -27,7 +27,12 @@ import { MailService } from '../src/mail/mail.service';
 import { NotificationOutboxService } from '../src/notification-outbox';
 import { ShopNotifier } from '../src/notification/shop-notifier.service';
 import { NovaPoshtaClient } from '../src/delivery';
-import { orderPaymentInProgressError, stockTakenByRaceError } from '../src/order/order.errors';
+import {
+  OrderBalanceChangeUnconfirmedException,
+  orderPaymentInProgressError,
+  orderPriceChangeForbiddenError,
+  stockTakenByRaceError,
+} from '../src/order/order.errors';
 import type { OrderWithItems } from '../src/order/order.types';
 import { PrismaService } from '../src/prisma';
 import { PermissionRepository } from '../src/auth/permissions';
@@ -3906,7 +3911,13 @@ describe('OrderController (e2e)', () => {
             shippingAddress: { ...validAddress, deliveryMethod: 'OTHER', carrier: null },
             shippingCost: 180,
           },
-          { expectedUpdatedAt: new Date(VERSION), changedBy: admin.id },
+          {
+            expectedUpdatedAt: new Date(VERSION),
+            changedBy: admin.id,
+            // The owner holds every key by level (TASK-2375).
+            mayCorrectPayments: true,
+            confirmBalanceChange: false,
+          },
         );
       });
 
@@ -3955,6 +3966,78 @@ describe('OrderController (e2e)', () => {
 
         expect(res.body.error).toBe('ORDER_PAYMENT_IN_PROGRESS');
       });
+
+      // TASK-2375: re-pricing an order with money received is a money correction.
+      describe('on an order with money received (TASK-2375)', () => {
+        const manager = { id: 'manager-price-1', role: 'MANAGER' as const };
+        const asManager = (payload: Record<string, unknown>) =>
+          request(app.getHttpServer())
+            .patch('/api/admin/orders/order-e2e-1')
+            .set('Authorization', `Bearer ${generateAccessToken(manager.id, manager.role)}`)
+            .send({ expectedUpdatedAt: VERSION, ...payload });
+
+        beforeEach(() => {
+          orderRepositoryMock.findById.mockResolvedValue(makeOrder({ deliveryMethod: 'OTHER' }));
+        });
+
+        afterEach(() => {
+          permissionRepositoryMock.setGrants('MANAGER', []);
+        });
+
+        it('refuses a staff member with orders:write but without payments:correct (403)', async () => {
+          permissionRepositoryMock.setGrants('MANAGER', ['orders:read', 'orders:write']);
+          orderRepositoryMock.updateDetails.mockRejectedValue(orderPriceChangeForbiddenError());
+
+          const res = await asManager({ shippingCost: 180, confirmBalanceChange: true }).expect(
+            403,
+          );
+
+          expect(res.body.error).toBe('ORDER_PRICE_CHANGE_FORBIDDEN');
+          expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).toMatchObject({
+            mayCorrectPayments: false,
+            confirmBalanceChange: true,
+          });
+        });
+
+        it('passes the confirmed edit of a staff member holding payments:correct (200)', async () => {
+          permissionRepositoryMock.setGrants('MANAGER', [
+            'orders:read',
+            'orders:write',
+            'payments:correct',
+          ]);
+
+          await asManager({ shippingCost: 180, confirmBalanceChange: true }).expect(200);
+
+          expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).toMatchObject({
+            changedBy: manager.id,
+            mayCorrectPayments: true,
+            confirmBalanceChange: true,
+          });
+        });
+
+        it('answers an unconfirmed re-price with 409 and the four numbers', async () => {
+          const balanceChange = {
+            totalBeforeKop: 53_000,
+            totalAfterKop: 68_000,
+            balanceBeforeKop: 0,
+            balanceAfterKop: 15_000,
+          };
+          orderRepositoryMock.updateDetails.mockRejectedValue(
+            new OrderBalanceChangeUnconfirmedException(balanceChange),
+          );
+
+          const res = await patch({ shippingCost: 180 }).expect(409);
+
+          expect(res.body.error).toBe('ORDER_BALANCE_CHANGE_UNCONFIRMED');
+          expect(res.body.balanceChange).toEqual(balanceChange);
+        });
+
+        it('refuses a non-boolean confirmBalanceChange (400)', async () => {
+          await patch({ shippingCost: 180, confirmBalanceChange: 'yes' }).expect(400);
+
+          expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
+        });
+      });
     });
   });
 
@@ -3983,7 +4066,10 @@ describe('OrderController (e2e)', () => {
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-e2e-1',
         { trackingNumber: '20450000000001' },
-        { expectedUpdatedAt: new Date(ORDER_VERSION), changedBy: admin.id },
+        expect.objectContaining({
+          expectedUpdatedAt: new Date(ORDER_VERSION),
+          changedBy: admin.id,
+        }),
       );
     });
 
@@ -4042,7 +4128,10 @@ describe('OrderController (e2e)', () => {
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-e2e-1',
         { internalNotes: 'Передзвонити' },
-        { expectedUpdatedAt: new Date(ORDER_VERSION), changedBy: admin.id },
+        expect.objectContaining({
+          expectedUpdatedAt: new Date(ORDER_VERSION),
+          changedBy: admin.id,
+        }),
       );
       // Not `{ trackingNumber: 'ТТН уточнюється', … }`: the legacy value is not
       // re-sent, so it is never judged — and never rewritten either.
@@ -4068,7 +4157,10 @@ describe('OrderController (e2e)', () => {
       expect(orderRepositoryMock.updateDetails).toHaveBeenCalledWith(
         'order-e2e-1',
         { trackingNumber: null },
-        { expectedUpdatedAt: new Date(ORDER_VERSION), changedBy: admin.id },
+        expect.objectContaining({
+          expectedUpdatedAt: new Date(ORDER_VERSION),
+          changedBy: admin.id,
+        }),
       );
     });
 
@@ -4109,7 +4201,7 @@ describe('OrderController (e2e)', () => {
           shippingAddress: expect.objectContaining({ city: 'Львів' }),
           trackingNumber: '20450000000001',
         }),
-        { expectedUpdatedAt: version, changedBy: admin.id },
+        expect.objectContaining({ expectedUpdatedAt: version, changedBy: admin.id }),
       );
     });
 

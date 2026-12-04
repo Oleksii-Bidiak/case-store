@@ -4364,6 +4364,24 @@ export const dict = {
     deliveryCostNpAtBranch: "За тарифом НП, оплата у відділенні",
     deliveryNpWaybillHint: (codAmount: string) =>
       `Для ТТН: платник доставки — отримувач, накладений платіж — ${codAmount} (лише товари)`,
+    // --- Нова вартість доставки оплаченого замовлення (TASK-2375) ------------
+    // Гроші вже надходили: нова сума рухає баланс — спершу питаємо, а
+    // змінити її може лише той, хто має право коригувати оплати.
+    balanceChangeConfirmTitle:
+      "Змінити вартість доставки оплаченого замовлення?",
+    balanceChangeTotal: (before: string, after: string) =>
+      `Сума замовлення: ${before} → ${after}`,
+    balanceChangeDebtGrows: (delta: string, after: string) =>
+      `Борг покупця зросте на ${delta} — стане ${after}`,
+    balanceChangeDebtShrinks: (delta: string, after: string) =>
+      `Борг покупця зменшиться на ${delta} — стане ${after}`,
+    balanceChangeOwed: (amount: string) => `Будемо винні покупцю ${amount}`,
+    balanceChangeSettled:
+      "Баланс зійдеться: покупець нічого не винен і ми нічого не винні",
+    balanceChangeConfirm: "Змінити вартість",
+    // Назва права — як у каталозі прав (permission.catalog.ts, payments:correct).
+    priceChangeForbidden:
+      "Змінити вартість доставки оплаченого замовлення може лише співробітник із правом «Сторнувати й анулювати записи оплати»",
   },
 
   reviews: {

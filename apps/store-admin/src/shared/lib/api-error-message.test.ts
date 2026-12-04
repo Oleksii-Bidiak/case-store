@@ -1,4 +1,5 @@
 import {
+  apiErrorBalanceChange,
   apiErrorBlockers,
   apiErrorCode,
   apiErrorCurrentStock,
@@ -210,6 +211,51 @@ describe("apiErrorRefusedLines", () => {
       apiErrorRefusedLines(axiosError(400, { error: "X" })),
     ).toBeUndefined();
     expect(apiErrorRefusedLines(new Error("Network Error"))).toBeUndefined();
+  });
+});
+
+describe("apiErrorBalanceChange (TASK-2375)", () => {
+  const unconfirmed = (balanceChange: unknown) =>
+    axiosError(409, {
+      statusCode: 409,
+      error: "ORDER_BALANCE_CHANGE_UNCONFIRMED",
+      message: "m",
+      balanceChange,
+    });
+  const valid = {
+    totalBeforeKop: 29_900,
+    totalAfterKop: 44_900,
+    balanceBeforeKop: 0,
+    balanceAfterKop: -15_000,
+  };
+
+  it("returns the four numbers, negatives included", () => {
+    expect(apiErrorBalanceChange(unconfirmed(valid))).toEqual(valid);
+  });
+
+  it("drops extra keys the body may carry", () => {
+    expect(
+      apiErrorBalanceChange(unconfirmed({ ...valid, extra: "x" })),
+    ).toEqual(valid);
+  });
+
+  it("is undefined when any number is missing or not a whole kopeck count", () => {
+    expect(
+      apiErrorBalanceChange(
+        unconfirmed({ ...valid, balanceAfterKop: undefined }),
+      ),
+    ).toBeUndefined();
+    expect(
+      apiErrorBalanceChange(unconfirmed({ ...valid, totalAfterKop: 1.5 })),
+    ).toBeUndefined();
+    expect(
+      apiErrorBalanceChange(unconfirmed({ ...valid, totalBeforeKop: "299" })),
+    ).toBeUndefined();
+    expect(apiErrorBalanceChange(unconfirmed(null))).toBeUndefined();
+    expect(apiErrorBalanceChange(axiosError(409, { error: "X" }))).toBe(
+      undefined,
+    );
+    expect(apiErrorBalanceChange(new Error("Network Error"))).toBeUndefined();
   });
 });
 

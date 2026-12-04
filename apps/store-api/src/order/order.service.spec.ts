@@ -38,6 +38,7 @@ import { DiscountService } from '../discount';
 import { AddonApplicabilityResolver } from '../addon-service';
 import { CheckoutAccountService } from '../auth/checkout-account.service';
 import { accountExistsError } from '../auth/checkout-account.errors';
+import { PermissionService, type PermissionActor } from '../auth/permissions';
 import type { User } from '@prisma/client';
 import type {
   OrderActor,
@@ -321,6 +322,20 @@ const checkoutAccountsMock = {
   startSession: jest.fn(),
 };
 
+// TASK-2375: whether the operator may re-price an order with money received.
+const permissionServiceMock = {
+  actorHasPermission: jest.fn().mockReturnValue(false),
+};
+
+/** The operator behind an admin edit, as `PermissionGuard` resolved them. */
+const staffActor: PermissionActor = {
+  id: 'manager-1',
+  email: 'manager@example.com',
+  role: 'MANAGER',
+  isOwner: false,
+  permissions: new Set(['orders:read', 'orders:write']),
+};
+
 // TASK-483: the public lookup's own repository — one method, deliberately.
 const orderLookupRepositoryMock = {
   findByNumberAndPhone: jest.fn(),
@@ -381,6 +396,7 @@ describe('OrderService', () => {
         { provide: ShopNotifier, useValue: shopNotifierMock },
         { provide: CustomerNotifier, useValue: customerNotifierMock },
         { provide: CheckoutAccountService, useValue: checkoutAccountsMock },
+        { provide: PermissionService, useValue: permissionServiceMock },
       ],
     }).compile();
 
@@ -3314,7 +3330,7 @@ describe('OrderService', () => {
         await service.adminUpdateDetails(
           'order-uuid-1',
           { shippingAddress: newAddress },
-          { expectedUpdatedAt: now },
+          { expectedUpdatedAt: now, actor: staffActor },
         );
 
         // TASK-1020: written as a delivery snapshot, never as a bare address —
@@ -3339,7 +3355,7 @@ describe('OrderService', () => {
           service.adminUpdateDetails(
             'order-uuid-1',
             { shippingAddress: newAddress, trackingNumber: '20450000000001' },
-            { expectedUpdatedAt: now },
+            { expectedUpdatedAt: now, actor: staffActor },
           ),
         ).rejects.toThrow(ConflictException);
         expect(orderRepositoryMock.updateDetails).not.toHaveBeenCalled();
@@ -3355,7 +3371,7 @@ describe('OrderService', () => {
       await service.adminUpdateDetails(
         'order-uuid-1',
         { shippingAddress: newAddress, trackingNumber: '20450000000001', internalNotes: 'x' },
-        { expectedUpdatedAt },
+        { expectedUpdatedAt, actor: staffActor },
       );
 
       // Was two calls — the address with the lock, then the waybill WITHOUT it,
@@ -3368,7 +3384,7 @@ describe('OrderService', () => {
           trackingNumber: '20450000000001',
           internalNotes: 'x',
         },
-        { expectedUpdatedAt },
+        { expectedUpdatedAt, mayCorrectPayments: false, confirmBalanceChange: false },
       );
     });
 
@@ -3381,7 +3397,7 @@ describe('OrderService', () => {
         service.adminUpdateDetails(
           'order-uuid-1',
           { shippingAddress: newAddress, trackingNumber: '20450000000001' },
-          { expectedUpdatedAt: new Date('2026-07-28T10:15:30.000Z') },
+          { expectedUpdatedAt: new Date('2026-07-28T10:15:30.000Z'), actor: staffActor },
         ),
       ).rejects.toMatchObject({ response: { error: 'ORDER_STALE' } });
 
@@ -3398,7 +3414,7 @@ describe('OrderService', () => {
         service.adminUpdateDetails(
           'order-uuid-1',
           { trackingNumber: '20450000000001' },
-          { expectedUpdatedAt: now },
+          { expectedUpdatedAt: now, actor: staffActor },
         ),
       ).rejects.toThrow(ConflictException);
       expect(mailOutboxServiceMock.enqueueOrderShipped).not.toHaveBeenCalled();
@@ -3445,8 +3461,13 @@ describe('OrderService', () => {
     // Every edit is guarded by the version it was decided on (TASK-2537).
     const edit = (
       fields: Parameters<OrderService['adminUpdateDetails']>[1],
-      options: { changedBy?: string } = {},
-    ) => service.adminUpdateDetails('order-uuid-1', fields, { expectedUpdatedAt: now, ...options });
+      options: { changedBy?: string; confirmBalanceChange?: boolean } = {},
+    ) =>
+      service.adminUpdateDetails('order-uuid-1', fields, {
+        expectedUpdatedAt: now,
+        actor: staffActor,
+        ...options,
+      });
 
     const seed = (current: Partial<OrderWithItems>) => {
       orderRepositoryMock.findById.mockResolvedValue(
@@ -3692,7 +3713,55 @@ describe('OrderService', () => {
       expect(w).not.toHaveProperty('deliveryMethod');
       expect(w.shippingAddress).toEqual({ ...address, deliveryMethod: 'OTHER', carrier: null });
       // The money write records who quoted it (the ledger's history row).
-      expect(options).toEqual({ expectedUpdatedAt: now, changedBy: ADMIN_ID });
+      expect(options).toEqual({
+        expectedUpdatedAt: now,
+        changedBy: ADMIN_ID,
+        mayCorrectPayments: false,
+        confirmBalanceChange: false,
+      });
+    });
+
+    // TASK-2375: the repository decides under the lock whether the price may
+    // move on a paid order; the service only says who is asking.
+    describe('the money gate (TASK-2375)', () => {
+      beforeEach(() => {
+        seed({ deliveryMethod: 'OTHER', shippingAddress: otherSnapshot as never });
+      });
+
+      it('asks the permission service about payments:correct for the acting operator', async () => {
+        await edit({ shippingCost: 180 });
+
+        expect(permissionServiceMock.actorHasPermission).toHaveBeenCalledWith(
+          staffActor,
+          'payments:correct',
+        );
+      });
+
+      it('forwards a granted permission and the operator’s confirmation', async () => {
+        permissionServiceMock.actorHasPermission.mockReturnValueOnce(true);
+
+        await edit({ shippingCost: 180 }, { confirmBalanceChange: true });
+
+        expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).toMatchObject({
+          mayCorrectPayments: true,
+          confirmBalanceChange: true,
+        });
+      });
+
+      it('forwards a missing permission as false, never as absent', async () => {
+        await edit({ shippingCost: 180 }, { confirmBalanceChange: true });
+
+        expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).toMatchObject({
+          mayCorrectPayments: false,
+          confirmBalanceChange: true,
+        });
+      });
+
+      it('does not hand the actor itself to the repository', async () => {
+        await edit({ shippingCost: 180 });
+
+        expect(orderRepositoryMock.updateDetails.mock.calls[0][2]).not.toHaveProperty('actor');
+      });
     });
 
     it.each(['NOVA_POSHTA', 'PICKUP'] as const)(
@@ -3990,7 +4059,7 @@ describe('OrderService', () => {
       orderRepositoryMock.findRecipient.mockResolvedValue({ email: 'buyer@example.com' });
     };
     /** The version the seeded order carries (TASK-2537: every edit sends one). */
-    const fresh = { expectedUpdatedAt: now };
+    const fresh = { expectedUpdatedAt: now, actor: staffActor };
 
     it('forwards only the fields the caller supplied', async () => {
       seed({ status: OrderStatus.PROCESSING });
@@ -4074,7 +4143,7 @@ describe('OrderService', () => {
         service.adminUpdateDetails(
           'order-uuid-1',
           { trackingNumber: '1' },
-          { expectedUpdatedAt: new Date('2026-07-28T10:15:30.000Z') },
+          { expectedUpdatedAt: new Date('2026-07-28T10:15:30.000Z'), actor: staffActor },
         ),
       ).rejects.toMatchObject({ response: { error: 'ORDER_STALE' } });
 

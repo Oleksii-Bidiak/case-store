@@ -154,25 +154,161 @@ describe('Agreed OTHER shipping cost on an existing order (integration, AD-ORD-8
     expect(order.shippingAddress).not.toHaveProperty('shippingCostPending');
   });
 
-  it('turns an order whose goods were paid in full into one that owes the delivery', async () => {
-    const orderId = await otherOrder(PaymentMethod.BANK_TRANSFER);
+  /** A bank transfer of `amountKop` recorded against the order, totals recomputed. */
+  async function receive(orderId: string, amountKop: number): Promise<void> {
     await money.transaction(orderId, async (tx) => {
       await money.insertEntry(tx, {
         orderId,
         kind: MoneyEntryKind.BANK_TRANSFER,
-        amountKop: GOODS_KOP,
+        amountKop,
         actorId: null,
       });
       await money.recompute(tx, orderId, null);
     });
+  }
+
+  /** What a refused edit must leave alone. */
+  const moneyOf = async (orderId: string) => {
+    const order = await read(orderId);
+    return {
+      shippingCost: order.shippingCost.toString(),
+      total: order.total.toString(),
+      balanceKop: order.balanceKop,
+      paymentStatus: order.paymentStatus,
+      updatedAt: order.updatedAt,
+    };
+  };
+
+  /** The operator holds `payments:correct` and confirmed the numbers (TASK-2375). */
+  const confirmed = { mayCorrectPayments: true, confirmBalanceChange: true };
+
+  it('turns an order whose goods were paid in full into one that owes the delivery', async () => {
+    const orderId = await otherOrder(PaymentMethod.BANK_TRANSFER);
+    await receive(orderId, GOODS_KOP);
     expect((await read(orderId)).paymentStatus).toBe(PaymentStatus.PAID);
 
-    await orders.updateDetails(orderId, { shippingCost: 120.5 }, { changedBy: adminId });
+    await orders.updateDetails(
+      orderId,
+      { shippingCost: 120.5 },
+      { changedBy: adminId, ...confirmed },
+    );
 
     const order = await read(orderId);
     expect(order.total.toString()).toBe('419.5');
     expect(order.balanceKop).toBe(12_050);
-    expect(order.paymentStatus).not.toBe(PaymentStatus.PAID);
+    expect(order.paymentStatus).toBe(PaymentStatus.PARTIALLY_PAID);
+  });
+
+  // TASK-2375: money already received makes a re-price a money correction.
+  describe('on an order with money received (TASK-2375)', () => {
+    it('asks for confirmation with the four numbers, and writes nothing', async () => {
+      const orderId = await otherOrder(PaymentMethod.BANK_TRANSFER);
+      await receive(orderId, GOODS_KOP);
+      const before = await moneyOf(orderId);
+
+      await expect(
+        orders.updateDetails(
+          orderId,
+          { shippingCost: 150 },
+          { changedBy: adminId, mayCorrectPayments: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { error: 'ORDER_BALANCE_CHANGE_UNCONFIRMED' },
+        balanceChange: {
+          totalBeforeKop: GOODS_KOP,
+          totalAfterKop: GOODS_KOP + 15_000,
+          balanceBeforeKop: 0,
+          balanceAfterKop: 15_000,
+        },
+      });
+
+      expect(await moneyOf(orderId)).toEqual(before);
+    });
+
+    it('writes once confirmed, and the balance lands where the confirmation said', async () => {
+      const orderId = await otherOrder(PaymentMethod.BANK_TRANSFER);
+      await receive(orderId, GOODS_KOP);
+      let promised: unknown;
+      await orders
+        .updateDetails(orderId, { shippingCost: 150 }, { mayCorrectPayments: true })
+        .catch((err: { balanceChange?: unknown }) => {
+          promised = err.balanceChange;
+        });
+
+      await orders.updateDetails(
+        orderId,
+        { shippingCost: 150 },
+        { changedBy: adminId, ...confirmed },
+      );
+
+      const order = await read(orderId);
+      expect(order.total.toString()).toBe('449');
+      expect(order.balanceKop).toBe((promised as { balanceAfterKop: number }).balanceAfterKop);
+      expect(order.paymentStatus).toBe(PaymentStatus.PARTIALLY_PAID);
+    });
+
+    it('refuses an operator without payments:correct (403), confirmed or not, and writes nothing', async () => {
+      const orderId = await otherOrder(PaymentMethod.BANK_TRANSFER);
+      await receive(orderId, GOODS_KOP);
+      const before = await moneyOf(orderId);
+
+      await expect(
+        orders.updateDetails(
+          orderId,
+          { shippingCost: 150 },
+          { changedBy: adminId, mayCorrectPayments: false, confirmBalanceChange: true },
+        ),
+      ).rejects.toMatchObject({ status: 403, response: { error: 'ORDER_PRICE_CHANGE_FORBIDDEN' } });
+
+      expect(await moneyOf(orderId)).toEqual(before);
+    });
+
+    it('asks on a partially paid order too', async () => {
+      const orderId = await otherOrder(PaymentMethod.BANK_TRANSFER);
+      await receive(orderId, 10_000);
+      expect((await read(orderId)).paymentStatus).toBe(PaymentStatus.PARTIALLY_PAID);
+
+      await expect(
+        orders.updateDetails(orderId, { shippingCost: 150 }, { mayCorrectPayments: true }),
+      ).rejects.toMatchObject({
+        balanceChange: {
+          totalBeforeKop: GOODS_KOP,
+          totalAfterKop: GOODS_KOP + 15_000,
+          balanceBeforeKop: GOODS_KOP - 10_000,
+          balanceAfterKop: GOODS_KOP + 15_000 - 10_000,
+        },
+      });
+    });
+
+    it('names what the shop owes back when the delivery gets cheaper', async () => {
+      const orderId = await otherOrder(PaymentMethod.BANK_TRANSFER);
+      await orders.updateDetails(orderId, { shippingCost: 150 }, {});
+      await receive(orderId, GOODS_KOP + 15_000);
+
+      await expect(
+        orders.updateDetails(orderId, { shippingCost: 0 }, { mayCorrectPayments: true }),
+      ).rejects.toMatchObject({
+        balanceChange: { balanceBeforeKop: 0, balanceAfterKop: -15_000 },
+      });
+
+      await orders.updateDetails(orderId, { shippingCost: 0 }, confirmed);
+      expect((await read(orderId)).balanceKop).toBe(-15_000);
+    });
+
+    it('lets a same-price delivery edit through without permission or confirmation', async () => {
+      const orderId = await otherOrder(PaymentMethod.BANK_TRANSFER);
+      await orders.updateDetails(orderId, { shippingCost: 150 }, {});
+      await receive(orderId, GOODS_KOP + 15_000);
+      const quoted = { ...address, phone: '+380671112233', shippingCostPending: undefined };
+
+      await orders.updateDetails(orderId, { shippingAddress: quoted, shippingCost: 150 }, {});
+
+      const order = await read(orderId);
+      expect(order.total.toString()).toBe('449');
+      expect(order.balanceKop).toBe(0);
+      expect(order.shippingAddress).toMatchObject({ phone: '+380671112233' });
+    });
   });
 
   it('re-quoting replaces the old cost rather than adding to it', async () => {

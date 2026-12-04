@@ -9,6 +9,7 @@ import {
 } from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
+import { formatKop } from "@/shared/lib";
 import {
   useAdminOrderControllerFindById,
   type OrderEntity,
@@ -823,6 +824,222 @@ describe("OrderAddressForm — the delivery (TASK-1973)", () => {
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ shippingCost: 180 });
     expect(bodies[0]).not.toHaveProperty("deliveryMethod");
+  });
+
+  // TASK-2375: re-pricing an order the shop already took money for moves its
+  // balance — the server asks first (409 with the numbers), and only an operator
+  // with «payments:correct» may do it at all (403).
+  describe("on an order with money received (TASK-2375)", () => {
+    const balanceChange = {
+      totalBeforeKop: 29_900,
+      totalAfterKop: 47_900,
+      balanceBeforeKop: 0,
+      balanceAfterKop: 18_000,
+    };
+
+    /** 409 until the request carries the confirmation, then 200. */
+    function stubUnconfirmed(change: typeof balanceChange = balanceChange) {
+      server.use(
+        http.patch("*/api/admin/orders/:orderId", async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          bodies.push(body);
+          if (body.confirmBalanceChange !== true) {
+            return HttpResponse.json(
+              {
+                statusCode: 409,
+                error: "ORDER_BALANCE_CHANGE_UNCONFIRMED",
+                message: "server prose",
+                balanceChange: change,
+              },
+              { status: 409 },
+            );
+          }
+          return HttpResponse.json({
+            data: {
+              ...makeOrder("PENDING"),
+              updatedAt: "2026-06-01T10:05:00.000Z",
+            },
+          });
+        }),
+      );
+    }
+
+    async function quote(cost: string) {
+      renderWithProviders(<OrderAddressForm order={otherOrder()} />, WRITER);
+      await open();
+      await userEvent.type(
+        screen.getByLabelText(dict.orderCreate.shippingCostLabel),
+        cost,
+      );
+      await save();
+    }
+
+    beforeEach(() => {
+      jest.mocked(sonnerToast.error).mockClear();
+      jest.mocked(sonnerToast.success).mockClear();
+    });
+
+    it("asks with the new debt, then resends the same edit confirmed", async () => {
+      stubUnconfirmed();
+      await quote("180");
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(
+        within(dialog).getByText(dict.orders.balanceChangeConfirmTitle),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByText(
+          dict.orders.balanceChangeTotal(formatKop(29_900), formatKop(47_900)),
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByText(
+          dict.orders.balanceChangeDebtGrows(
+            formatKop(18_000),
+            formatKop(18_000),
+          ),
+        ),
+      ).toBeInTheDocument();
+      // Not the generic «замовлення змінилося» — nothing is out of date.
+      expect(sonnerToast.error).not.toHaveBeenCalled();
+      expect(
+        screen.queryByText(dict.orderStatus.conflictUnknown),
+      ).not.toBeInTheDocument();
+
+      await userEvent.click(
+        within(dialog).getByRole("button", {
+          name: dict.orders.balanceChangeConfirm,
+        }),
+      );
+
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      const { confirmBalanceChange, ...resent } = bodies[1];
+      expect(confirmBalanceChange).toBe(true);
+      expect(resent).toEqual(bodies[0]);
+      await waitFor(() =>
+        expect(jest.mocked(sonnerToast.success).mock.calls[0]?.[0]).toBe(
+          dict.orders.addressSaved,
+        ),
+      );
+    });
+
+    it("sends nothing on cancel and keeps the draft in the form", async () => {
+      stubUnconfirmed();
+      await quote("180");
+
+      const dialog = await screen.findByRole("alertdialog");
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: dict.common.cancel }),
+      );
+
+      await waitFor(() =>
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+      );
+      expect(bodies).toHaveLength(1);
+      expect(
+        screen.getByLabelText(dict.orderCreate.shippingCostLabel),
+      ).toHaveValue("180");
+      expect(sonnerToast.error).not.toHaveBeenCalled();
+      expect(
+        screen.queryByText(dict.orderStatus.conflictUnknown),
+      ).not.toBeInTheDocument();
+    });
+
+    it("says what the shop will owe the buyer when the balance goes negative", async () => {
+      stubUnconfirmed({
+        totalBeforeKop: 47_900,
+        totalAfterKop: 29_900,
+        balanceBeforeKop: 0,
+        balanceAfterKop: -18_000,
+      });
+      await quote("0");
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(
+        within(dialog).getByText(
+          dict.orders.balanceChangeOwed(formatKop(18_000)),
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("says how much smaller a remaining debt gets", async () => {
+      stubUnconfirmed({
+        totalBeforeKop: 47_900,
+        totalAfterKop: 42_900,
+        balanceBeforeKop: 10_000,
+        balanceAfterKop: 5_000,
+      });
+      await quote("130");
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(
+        within(dialog).getByText(
+          dict.orders.balanceChangeDebtShrinks(
+            formatKop(5_000),
+            formatKop(5_000),
+          ),
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("is worded as agreed", () => {
+      expect(dict.orders.balanceChangeConfirmTitle).toBe(
+        "Змінити вартість доставки оплаченого замовлення?",
+      );
+      expect(dict.orders.balanceChangeDebtGrows("150 ₴", "180 ₴")).toBe(
+        "Борг покупця зросте на 150 ₴ — стане 180 ₴",
+      );
+      expect(dict.orders.balanceChangeOwed("180 ₴")).toBe(
+        "Будемо винні покупцю 180 ₴",
+      );
+      expect(dict.orders.balanceChangeSettled).toBe(
+        "Баланс зійдеться: покупець нічого не винен і ми нічого не винні",
+      );
+      expect(dict.orders.priceChangeForbidden).toBe(
+        "Змінити вартість доставки оплаченого замовлення може лише співробітник із правом «Сторнувати й анулювати записи оплати»",
+      );
+    });
+
+    it("says the balance settles when it lands on zero", async () => {
+      stubUnconfirmed({
+        totalBeforeKop: 29_900,
+        totalAfterKop: 47_900,
+        balanceBeforeKop: -18_000,
+        balanceAfterKop: 0,
+      });
+      await quote("180");
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(
+        within(dialog).getByText(dict.orders.balanceChangeSettled),
+      ).toBeInTheDocument();
+    });
+
+    it("names the missing right under the form on a 403, not the generic «немає права»", async () => {
+      server.use(
+        http.patch("*/api/admin/orders/:orderId", async ({ request }) => {
+          bodies.push((await request.json()) as Record<string, unknown>);
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              error: "ORDER_PRICE_CHANGE_FORBIDDEN",
+              message: "server prose",
+            },
+            { status: 403 },
+          );
+        }),
+      );
+      await quote("180");
+
+      expect(
+        await screen.findByText(dict.orders.priceChangeForbidden),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(dict.orderStatus.forbidden),
+      ).not.toBeInTheDocument();
+      expect(sonnerToast.error).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
   });
 
   it("shows the server's delivery refusal under the form", async () => {

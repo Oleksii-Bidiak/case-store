@@ -7,6 +7,11 @@ export {
   OrderLinesRefusedErrorBody,
   RefusedOrderLineEntity,
 } from './order-lines-refused.entity';
+export {
+  ORDER_BALANCE_CHANGE_UNCONFIRMED_409,
+  OrderBalanceChangeEntity,
+  OrderBalanceChangeErrorBody,
+} from './order-balance-change.entity';
 export { OrderItemEntity, OrderItemAddonEntity } from './order-item.entity';
 export { OrderStatusHistoryEntity, OrderHistoryActorEntity } from './order-status-history.entity';
 // TASK-483: the public "check my order" projection. Deliberately a sibling of

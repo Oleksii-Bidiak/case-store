@@ -25,6 +25,7 @@
 import {
   PublishBlocker,
   RefusedOrderLineReason,
+  type OrderBalanceChangeEntity,
   type RefusedOrderLineEntity,
 } from "@/shared/api/generated/models";
 
@@ -153,6 +154,38 @@ export function apiErrorRefusedLines(
     ];
   });
   return lines.length > 0 ? lines : undefined;
+}
+
+const BALANCE_CHANGE_KEYS = [
+  "totalBeforeKop",
+  "totalAfterKop",
+  "balanceBeforeKop",
+  "balanceAfterKop",
+] as const;
+
+/**
+ * The `balanceChange` an ORDER_BALANCE_CHANGE_UNCONFIRMED refusal carries
+ * (TASK-2375) — the totals and balances a re-price of an order with money
+ * received would leave, in kopecks. All four must be whole numbers (a balance
+ * may be negative: the shop owes the buyer); otherwise `undefined`, so the
+ * caller never asks the operator to confirm numbers it could not read.
+ */
+export function apiErrorBalanceChange(
+  error: unknown,
+): OrderBalanceChangeEntity | undefined {
+  const value = (errorBody(error) as { balanceChange?: unknown } | undefined)
+    ?.balanceChange;
+  if (!value || typeof value !== "object") return undefined;
+  const source = value as Record<string, unknown>;
+  if (!BALANCE_CHANGE_KEYS.every((key) => Number.isInteger(source[key]))) {
+    return undefined;
+  }
+  return {
+    totalBeforeKop: source.totalBeforeKop as number,
+    totalAfterKop: source.totalAfterKop as number,
+    balanceBeforeKop: source.balanceBeforeKop as number,
+    balanceAfterKop: source.balanceAfterKop as number,
+  };
 }
 
 /** HTTP status of a failed request, when there is one. */

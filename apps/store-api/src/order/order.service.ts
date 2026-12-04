@@ -28,6 +28,7 @@ import { CustomerNotifier, ShopNotifier } from '../notification';
 import { DeliveryService, isDeliveryNotConfigured, type DeliveryMethodSettings } from '../delivery';
 import { DiscountService } from '../discount';
 import { CheckoutAccountService, type IssuedSession } from '../auth';
+import { PermissionService, type PermissionActor } from '../auth/permissions';
 import { OrderEntity, OrderStatusHistoryEntity, PublicOrderEntity } from './entities';
 import { PRE_SHIPMENT_STATUSES } from './order.constants';
 import { allowedTransitions, canTransition, canTransitionPayment } from './order-state-machine';
@@ -339,6 +340,8 @@ export class OrderService {
     private readonly customerNotifier: CustomerNotifier,
     // TASK-2010: the account a guest creates at checkout (auth module's side).
     private readonly checkoutAccounts: CheckoutAccountService,
+    // TASK-2375: may the operator re-price an order with money received?
+    private readonly permissionService: PermissionService,
   ) {
     this.logger.setContext(OrderService.name);
   }
@@ -1682,7 +1685,14 @@ export class OrderService {
       pickupPointId?: string;
       shippingCost?: number;
     },
-    options: { expectedUpdatedAt: Date; changedBy?: string },
+    options: {
+      expectedUpdatedAt: Date;
+      changedBy?: string;
+      /** The operator as `PermissionGuard` resolved them (TASK-2375). */
+      actor: PermissionActor;
+      /** The operator accepted the balance change a re-price makes (TASK-2375). */
+      confirmBalanceChange?: boolean;
+    },
   ): Promise<OrderEntity> {
     const existing = await this.orderRepository.findById(orderId);
 
@@ -1725,7 +1735,18 @@ export class OrderService {
       fields.trackingNumber !== null &&
       !existing.trackingNumber;
 
-    const order = await this.orderRepository.updateDetails(orderId, write, options);
+    // TASK-2375: whether a re-price of an order with money received may land is
+    // decided by the repository under the order lock; the service only says who
+    // is asking and whether they confirmed.
+    const order = await this.orderRepository.updateDetails(orderId, write, {
+      expectedUpdatedAt: options.expectedUpdatedAt,
+      changedBy: options.changedBy,
+      mayCorrectPayments: this.permissionService.actorHasPermission(
+        options.actor,
+        'payments:correct',
+      ),
+      confirmBalanceChange: options.confirmBalanceChange === true,
+    });
 
     if (gainedTracking && order.status === OrderStatus.SHIPPED) {
       await this.notifyShipped(order);

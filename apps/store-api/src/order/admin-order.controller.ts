@@ -36,6 +36,8 @@ import {
   ORDER_LINES_REFUSED_400,
   ORDER_LINES_REFUSED_409,
   OrderLinesRefusedErrorBody,
+  ORDER_BALANCE_CHANGE_UNCONFIRMED_409,
+  OrderBalanceChangeErrorBody,
 } from './entities';
 import {
   AdminOrderListQueryDto,
@@ -46,7 +48,12 @@ import {
 // The export query narrows the list query and is declared beside it; it is not
 // part of the module's DTO barrel because only this route ever names it.
 import { AdminOrderExportQueryDto } from './dto/admin-order-list-query.dto';
-import { PermissionGuard, RequirePermission } from '../auth/permissions';
+import {
+  CurrentActor,
+  PermissionGuard,
+  RequirePermission,
+  type PermissionActor,
+} from '../auth/permissions';
 
 /**
  * Pagination metadata for paginated admin order lists.
@@ -698,14 +705,28 @@ export class AdminOrderController {
       'error (expectedUpdatedAt is required for every edit — TASK-2537)',
   })
   @ApiResponse({ status: 404, description: 'Order not found' })
-  @ApiResponse({ status: 409, description: 'ORDER_STALE — another admin changed this order first' })
-  @ApiResponse({ status: 403, description: 'Forbidden — admin access required' })
+  @ApiResponse({
+    status: 409,
+    type: OrderBalanceChangeErrorBody,
+    description:
+      'ORDER_STALE — another admin changed this order first; ORDER_DELIVERY_LOCKED — the order ' +
+      'has shipped; ORDER_PAYMENT_IN_PROGRESS — a live LiqPay link blocks a re-price; ' +
+      ORDER_BALANCE_CHANGE_UNCONFIRMED_409,
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Forbidden — orders:write required; or ORDER_PRICE_CHANGE_FORBIDDEN (TASK-2375) — the ' +
+      'edit changes the total of an order with money received, which needs payments:correct',
+  })
   async updateDetails(
     @Param('orderId') orderId: string,
     @Body() dto: UpdateOrderDetailsDto,
     // TASK-1973: a shipping-cost change recomputes the balance, and a payment
     // status it moves is recorded against the operator who quoted it.
     @CurrentUser('id') adminUserId: string,
+    // TASK-2375: re-pricing an order with money received needs payments:correct.
+    @CurrentActor() actor: PermissionActor,
   ): Promise<AdminOrderResponseEnvelope> {
     // TASK-786: one service call — address, delivery, waybill and notes are one
     // edit with one version check and one write, so it lands whole or not at all.
@@ -724,6 +745,10 @@ export class AdminOrderController {
       {
         expectedUpdatedAt: new Date(dto.expectedUpdatedAt),
         changedBy: adminUserId,
+        actor,
+        ...(dto.confirmBalanceChange !== undefined
+          ? { confirmBalanceChange: dto.confirmBalanceChange }
+          : {}),
       },
     );
 

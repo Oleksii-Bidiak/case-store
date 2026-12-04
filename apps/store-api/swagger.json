@@ -15069,13 +15069,20 @@
             "description": "DELIVERY_* — method switched off, payment not admitted, NP without city ref, pickup point missing or inactive, or a shipping cost on a method other than OTHER; or a validation error (expectedUpdatedAt is required for every edit — TASK-2537)"
           },
           "403": {
-            "description": "Forbidden — admin access required"
+            "description": "Forbidden — orders:write required; or ORDER_PRICE_CHANGE_FORBIDDEN (TASK-2375) — the edit changes the total of an order with money received, which needs payments:correct"
           },
           "404": {
             "description": "Order not found"
           },
           "409": {
-            "description": "ORDER_STALE — another admin changed this order first"
+            "description": "ORDER_STALE — another admin changed this order first; ORDER_DELIVERY_LOCKED — the order has shipped; ORDER_PAYMENT_IN_PROGRESS — a live LiqPay link blocks a re-price; ORDER_BALANCE_CHANGE_UNCONFIRMED (TASK-2375) — the edit changes the total of an order with money received; `balanceChange` holds the totals and balances it would leave. Nothing was written: resend the same payload with confirmBalanceChange: true to apply it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderBalanceChangeErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -34272,10 +34279,15 @@
           },
           "shippingCost": {
             "type": "number",
-            "description": "Agreed shipping cost, UAH (0–100000, at most 2 decimals) — OTHER orders only (400 DELIVERY_SHIPPING_COST_NOT_ALLOWED otherwise), pre-shipment only (AD-ORD-86). Replaces the order's shipping cost, recomputes total and balance in one transaction, and clears shippingAddress.shippingCostPending. Allowed on an order already paid: the balance then shows what is still owed.",
+            "description": "Agreed shipping cost, UAH (0–100000, at most 2 decimals) — OTHER orders only (400 DELIVERY_SHIPPING_COST_NOT_ALLOWED otherwise), pre-shipment only (AD-ORD-86). Replaces the order's shipping cost, recomputes total and balance in one transaction, and clears shippingAddress.shippingCostPending. On an order with money received a changed total needs payments:correct and confirmBalanceChange (TASK-2375); the balance then shows what is still owed, or what the shop owes back.",
             "example": 150,
             "minimum": 0,
             "maximum": 100000
+          },
+          "confirmBalanceChange": {
+            "type": "boolean",
+            "description": "The operator saw and accepted the balance change (TASK-2375). Required when the edit changes the total of an order with money received (paidKop > 0): without it the answer is 409 ORDER_BALANCE_CHANGE_UNCONFIRMED carrying `balanceChange`, and nothing is written. Such an edit also needs the payments:correct permission (403 ORDER_PRICE_CHANGE_FORBIDDEN otherwise). Ignored when the total does not change.",
+            "example": true
           },
           "expectedUpdatedAt": {
             "type": "string",
@@ -34286,6 +34298,62 @@
         },
         "required": [
           "expectedUpdatedAt"
+        ]
+      },
+      "OrderBalanceChangeEntity": {
+        "type": "object",
+        "properties": {
+          "totalBeforeKop": {
+            "type": "number",
+            "description": "The order total now, kopecks"
+          },
+          "totalAfterKop": {
+            "type": "number",
+            "description": "The order total after the edit, kopecks"
+          },
+          "balanceBeforeKop": {
+            "type": "number",
+            "description": "The balance now, kopecks: > 0 the buyer owes, < 0 the shop owes the buyer"
+          },
+          "balanceAfterKop": {
+            "type": "number",
+            "description": "The balance after the edit, kopecks — what the money recompute will write: > 0 the buyer owes, < 0 the shop owes the buyer, 0 settled"
+          }
+        },
+        "required": [
+          "totalBeforeKop",
+          "totalAfterKop",
+          "balanceBeforeKop",
+          "balanceAfterKop"
+        ]
+      },
+      "OrderBalanceChangeErrorBody": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "example": 409
+          },
+          "error": {
+            "type": "string",
+            "example": "ORDER_BALANCE_CHANGE_UNCONFIRMED"
+          },
+          "message": {
+            "type": "string"
+          },
+          "balanceChange": {
+            "description": "Present for ORDER_BALANCE_CHANGE_UNCONFIRMED only",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderBalanceChangeEntity"
+              }
+            ]
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
         ]
       },
       "PaymentStatus": {

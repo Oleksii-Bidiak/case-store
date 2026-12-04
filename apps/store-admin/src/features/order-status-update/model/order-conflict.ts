@@ -29,6 +29,11 @@ export const ORDER_CONFLICT_CODE = {
   PAYMENT_IN_PROGRESS: "ORDER_PAYMENT_IN_PROGRESS",
   /** A delivery edit after the order shipped or closed (review R3). */
   DELIVERY_LOCKED: "ORDER_DELIVERY_LOCKED",
+  /**
+   * A re-price of an order with money received, not yet confirmed (TASK-2375).
+   * The body carries `balanceChange`; the address form asks the operator.
+   */
+  BALANCE_CHANGE_UNCONFIRMED: "ORDER_BALANCE_CHANGE_UNCONFIRMED",
   /*
    * AD-ORD-51 (TASK-1966) — reviving a cancelled order re-claims the promo slot
    * its cancel released (TASK-771). `OrderRepository.reclaimRedemption` refuses
@@ -42,6 +47,13 @@ export const ORDER_CONFLICT_CODE = {
   /** The code was deleted after the order was cancelled. */
   PROMO_GONE: "DISCOUNT_NOT_FOUND",
 } as const;
+
+/**
+ * The 403 of a re-price of an order with money received by an operator without
+ * `payments:correct` (TASK-2375) — answered with its own line, not the generic
+ * «немає права»: the operator holds `orders:write`, only this edit is refused.
+ */
+export const ORDER_PRICE_CHANGE_FORBIDDEN = "ORDER_PRICE_CHANGE_FORBIDDEN";
 
 export type OrderConflictCode =
   (typeof ORDER_CONFLICT_CODE)[keyof typeof ORDER_CONFLICT_CODE];
@@ -195,6 +207,7 @@ const NO_RELOAD_CODES: readonly string[] = [
   ORDER_CONFLICT_CODE.REVIVE_REFUNDED_PAYMENT,
   ORDER_CONFLICT_CODE.PAYMENT_IN_PROGRESS,
   ORDER_CONFLICT_CODE.DELIVERY_LOCKED,
+  ORDER_CONFLICT_CODE.BALANCE_CHANGE_UNCONFIRMED,
   ORDER_CONFLICT_CODE.PROMO_EXHAUSTED,
   ORDER_CONFLICT_CODE.PROMO_USER_LIMIT,
   ORDER_CONFLICT_CODE.PROMO_GONE,

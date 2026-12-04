@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   NotFoundException,
@@ -116,6 +117,20 @@ export const OrderErrorCode = {
    * the same units, so the parcel return is refused — the return is the way.
    */
   HAS_RETURN: 'ORDER_HAS_RETURN',
+  /**
+   * A delivery edit that would change the total of an order the shop already
+   * took money for, by an operator without `payments:correct` (TASK-2375): it
+   * moves the balance — a debt appears or the shop ends up owing the buyer —
+   * which is a money correction, not a delivery edit. 403, nothing written.
+   */
+  PRICE_CHANGE_FORBIDDEN: 'ORDER_PRICE_CHANGE_FORBIDDEN',
+  /**
+   * The same edit by an operator who may make it, but without
+   * `confirmBalanceChange` (TASK-2375): the 409 carries `balanceChange` (see
+   * {@link OrderBalanceChangeUnconfirmedException}) so the panel can name the
+   * new balance before the operator agrees. Nothing written.
+   */
+  BALANCE_CHANGE_UNCONFIRMED: 'ORDER_BALANCE_CHANGE_UNCONFIRMED',
 } as const;
 
 export type OrderErrorCode = (typeof OrderErrorCode)[keyof typeof OrderErrorCode];
@@ -205,6 +220,49 @@ export function orderPaymentInProgressError(): ConflictException {
     message:
       'The buyer has a live payment link for the current total — the delivery price cannot change until it is paid or expires',
   });
+}
+
+/**
+ * 403 for a delivery edit that would re-price an order with money received,
+ * asked by an operator without `payments:correct` (TASK-2375).
+ */
+export function orderPriceChangeForbiddenError(): ForbiddenException {
+  return new ForbiddenException({
+    error: OrderErrorCode.PRICE_CHANGE_FORBIDDEN,
+    message:
+      'Money has been received for this order — changing its delivery price requires the payments:correct permission',
+  });
+}
+
+/** What a re-price of an order with money received does to it (TASK-2375), in kopecks. */
+export interface OrderBalanceChange {
+  totalBeforeKop: number;
+  totalAfterKop: number;
+  /** > 0 the buyer owes, < 0 the shop owes the buyer — as `deriveBalance` reads it. */
+  balanceBeforeKop: number;
+  balanceAfterKop: number;
+}
+
+/**
+ * 409 for that re-price without `confirmBalanceChange` (TASK-2375). `balanceChange`
+ * reaches the client because `HttpExceptionFilter` passes it through for an
+ * instance of THIS class only — the same by-class terms as `lines`.
+ */
+export class OrderBalanceChangeUnconfirmedException extends HttpException {
+  readonly balanceChange: OrderBalanceChange;
+
+  constructor(balanceChange: OrderBalanceChange) {
+    super(
+      {
+        error: OrderErrorCode.BALANCE_CHANGE_UNCONFIRMED,
+        message:
+          'Money has been received for this order — the new delivery price moves its balance; ' +
+          'resend with confirmBalanceChange to apply it',
+      },
+      HttpStatus.CONFLICT,
+    );
+    this.balanceChange = balanceChange;
+  }
 }
 
 /** 409 for a copy that would cancel an original no longer pre-shipment (TASK-2048). */

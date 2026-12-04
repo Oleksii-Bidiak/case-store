@@ -3431,6 +3431,163 @@ describe('OrderRepository', () => {
         expect(tx.payment.count).not.toHaveBeenCalled();
         expect(tx.order.updateMany).toHaveBeenCalled();
       });
+
+      // TASK-2375: re-pricing an order the shop already took money for moves the
+      // balance — only with `payments:correct`, and only once the operator saw
+      // the numbers. Both decided under the lock, from the row it read.
+      describe('on an order with money received (TASK-2375)', () => {
+        const paid = (overrides: Record<string, unknown> = {}) => ({
+          total: new Prisma.Decimal('530.00'),
+          shippingCost: new Prisma.Decimal('30.00'),
+          paidKop: 53_000,
+          refundedKop: 0,
+          returnCreditKop: 0,
+          balanceKop: 0,
+          status: OrderStatus.CONFIRMED,
+          ...overrides,
+        });
+
+        beforeEach(() => {
+          tx.order.findUniqueOrThrow
+            .mockReset()
+            .mockResolvedValueOnce(paid())
+            .mockResolvedValueOnce({ id: 'order-1', total: new Prisma.Decimal('680.00') });
+          tx.order.updateMany.mockResolvedValue({ count: 1 });
+        });
+
+        it('reads the money columns under the lock', async () => {
+          await repository.updateDetails(
+            'order-1',
+            { shippingCost: 180 },
+            { mayCorrectPayments: true, confirmBalanceChange: true },
+          );
+
+          expect(tx.order.findUniqueOrThrow.mock.calls[0][0].select).toMatchObject({
+            paidKop: true,
+            refundedKop: true,
+            returnCreditKop: true,
+            balanceKop: true,
+            status: true,
+          });
+        });
+
+        it('refuses without payments:correct (403) and writes nothing', async () => {
+          await expect(
+            repository.updateDetails(
+              'order-1',
+              { shippingCost: 180 },
+              { mayCorrectPayments: false, confirmBalanceChange: true },
+            ),
+          ).rejects.toMatchObject({
+            status: 403,
+            response: { error: 'ORDER_PRICE_CHANGE_FORBIDDEN' },
+          });
+          expect(tx.order.updateMany).not.toHaveBeenCalled();
+          expect(moneyMock.recompute).not.toHaveBeenCalled();
+        });
+
+        it('asks for confirmation (409) with the totals and balances, and writes nothing', async () => {
+          await expect(
+            repository.updateDetails(
+              'order-1',
+              { shippingCost: 180 },
+              { mayCorrectPayments: true },
+            ),
+          ).rejects.toMatchObject({
+            status: 409,
+            response: { error: 'ORDER_BALANCE_CHANGE_UNCONFIRMED' },
+            // 530 → 680; paid 530, so the buyer now owes the 150 of delivery.
+            balanceChange: {
+              totalBeforeKop: 53_000,
+              totalAfterKop: 68_000,
+              balanceBeforeKop: 0,
+              balanceAfterKop: 15_000,
+            },
+          });
+          expect(tx.order.updateMany).not.toHaveBeenCalled();
+          expect(moneyMock.recompute).not.toHaveBeenCalled();
+        });
+
+        it('names a balance the shop owes back when the price drops', async () => {
+          await expect(
+            repository.updateDetails('order-1', { shippingCost: 0 }, { mayCorrectPayments: true }),
+          ).rejects.toMatchObject({
+            balanceChange: {
+              totalBeforeKop: 53_000,
+              totalAfterKop: 50_000,
+              balanceBeforeKop: 0,
+              balanceAfterKop: -3_000,
+            },
+          });
+        });
+
+        it('derives the balance after the way recompute does — net of refunds and credits', async () => {
+          tx.order.findUniqueOrThrow.mockReset().mockResolvedValueOnce(
+            paid({
+              paidKop: 40_000,
+              refundedKop: 5_000,
+              returnCreditKop: 2_000,
+              balanceKop: 16_000,
+            }),
+          );
+
+          await expect(
+            repository.updateDetails(
+              'order-1',
+              { shippingCost: 180 },
+              { mayCorrectPayments: true },
+            ),
+          ).rejects.toMatchObject({
+            // due 68 000 − 2 000 credit, − 40 000 paid + 5 000 refunded.
+            balanceChange: { balanceBeforeKop: 16_000, balanceAfterKop: 31_000 },
+          });
+        });
+
+        it('writes and recomputes once confirmed by an operator holding payments:correct', async () => {
+          await repository.updateDetails(
+            'order-1',
+            { shippingCost: 180 },
+            { changedBy: 'admin-1', mayCorrectPayments: true, confirmBalanceChange: true },
+          );
+
+          expect(tx.order.updateMany.mock.calls[0][0].data.total.toString()).toBe('680');
+          expect(moneyMock.recompute).toHaveBeenCalledWith(tx, 'order-1', 'admin-1');
+        });
+
+        it('lets a same-price edit through without permission or confirmation', async () => {
+          await repository.updateDetails('order-1', { shippingCost: 30 }, {});
+
+          expect(tx.order.updateMany).toHaveBeenCalled();
+        });
+
+        it('still answers a live LiqPay link first — the money is not settled yet', async () => {
+          tx.payment.count.mockResolvedValue(1);
+
+          await expect(
+            repository.updateDetails('order-1', { shippingCost: 180 }, {}),
+          ).rejects.toMatchObject({ response: { error: 'ORDER_PAYMENT_IN_PROGRESS' } });
+        });
+      });
+
+      it('re-prices an unpaid order without permission or confirmation (TASK-2375)', async () => {
+        tx.order.findUniqueOrThrow
+          .mockReset()
+          .mockResolvedValueOnce({
+            total: new Prisma.Decimal('530.00'),
+            shippingCost: new Prisma.Decimal('30.00'),
+            paidKop: 0,
+            refundedKop: 0,
+            returnCreditKop: 0,
+            balanceKop: 53_000,
+            status: OrderStatus.PENDING,
+          })
+          .mockResolvedValueOnce({ id: 'order-1' });
+        tx.order.updateMany.mockResolvedValue({ count: 1 });
+
+        await repository.updateDetails('order-1', { shippingCost: 180 }, {});
+
+        expect(tx.order.updateMany).toHaveBeenCalled();
+      });
     });
   });
 

@@ -66,6 +66,16 @@ describe("orderConflictMessage (TASK-332)", () => {
     expect(requiresReload(error)).toBe(false);
   });
 
+  // TASK-2375: the server asks the operator to confirm a balance change — the
+  // form answers it with a dialog; nothing on screen is out of date.
+  it("does not demand a reload for an unconfirmed balance change", () => {
+    expect(
+      requiresReload(
+        rejection(409, ORDER_CONFLICT_CODE.BALANCE_CHANGE_UNCONFIRMED),
+      ),
+    ).toBe(false);
+  });
+
   // AD-ORD-51 (TASK-1966): reviving a cancelled order re-claims its promo slot
   // (TASK-771); `OrderRepository.reclaimRedemption` refuses with a DISCOUNT_*
   // 409 and the order stays CANCELLED. These used to fall into conflictUnknown —
