@@ -41,6 +41,11 @@ export function isOwnUploadUrl(value: unknown): boolean {
   // lands back under `/uploads/` would pass. Judge the RAW input instead.
   if (value.includes('..') || /%2e/i.test(value)) return false;
 
+  // `new URL` also trims surrounding whitespace, drops tabs and newlines and reads
+  // `\` as `/` — the parsed URL would be ours while the RAW string is what gets
+  // stored. Refuse anything it would have to clean up.
+  if (value !== value.trim() || /[\u0000-\u001f\u007f\\]/.test(value)) return false;
+
   const origin = uploadsOrigin();
   if (!origin) return false;
 

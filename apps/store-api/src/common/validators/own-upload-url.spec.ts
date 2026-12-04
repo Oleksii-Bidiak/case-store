@@ -70,6 +70,17 @@ describe('IsOwnUploadUrl', () => {
     [`${BASE}/uploads/../admin`, 'dot-dot traversal'],
     [`${BASE}/uploads/%2e%2e/x`, 'encoded traversal'],
     [`${BASE}/uploads/%2E%2E/x`, 'encoded traversal, upper case'],
+    [`${BASE}/uploads%2fx.png`, 'an encoded slash after uploads'],
+    ['https://x@api.shop.test/uploads/a.png', 'userinfo before our host'],
+    ['https://user:pw@api.shop.test/uploads/a.png', 'user and password before our host'],
+    ['https://api.shop.test@evil.test/uploads/a.png', 'our host as userinfo of another'],
+    // `new URL` would normalise these into one of ours, but the raw string is
+    // what gets stored — so they must be refused, not cleaned up.
+    [` ${BASE}/uploads/x.png`, 'a leading space'],
+    [`${BASE}/uploads/x.png `, 'a trailing space'],
+    [`${BASE}/uploads/x\n.png`, 'an embedded newline'],
+    [`${BASE}/uploads/x\t.png`, 'an embedded tab'],
+    [`${BASE}\\uploads\\x.png`, 'backslashes for slashes'],
     ['api.shop.test/uploads/x.png', 'no scheme'],
     ['javascript:alert(1)', 'a javascript: URL'],
     ['/uploads/x.png', 'a relative path'],

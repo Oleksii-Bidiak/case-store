@@ -1,4 +1,5 @@
 import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { normalizeSiteVerificationValue, UpdateSeoSettingsDto } from './update-seo-settings.dto';
 
 describe('normalizeSiteVerificationValue (TASK-280)', () => {
@@ -56,5 +57,34 @@ describe('UpdateSeoSettingsDto @Transform normalization (TASK-280)', () => {
 
     expect(dto.googleSiteVerification).toBe('BARE-TOKEN');
     expect(dto.bingSiteVerification).toBe(42);
+  });
+});
+
+describe('UpdateSeoSettingsDto defaultOgImage (TASK-2477)', () => {
+  const ORIGINAL_BASE = process.env.PUBLIC_BASE_URL;
+  beforeAll(() => {
+    delete process.env.PUBLIC_BASE_URL;
+  });
+  afterAll(() => {
+    if (ORIGINAL_BASE !== undefined) process.env.PUBLIC_BASE_URL = ORIGINAL_BASE;
+  });
+
+  async function ogErrors(defaultOgImage: unknown): Promise<string[]> {
+    const errors = await validate(plainToInstance(UpdateSeoSettingsDto, { defaultOgImage }));
+    return Object.keys(errors.find((e) => e.property === 'defaultOgImage')?.constraints ?? {});
+  }
+
+  it('accepts our own upload and clears with null', async () => {
+    expect(await ogErrors('http://localhost:3001/uploads/content/og.webp')).toEqual([]);
+    expect(await ogErrors(null)).toEqual([]);
+  });
+
+  it.each([
+    'https://cdn.example.com/og.webp',
+    'https://cdn.example.com/uploads/og.webp',
+    '/uploads/content/og.webp',
+    '',
+  ])('refuses %p', async (defaultOgImage) => {
+    expect(await ogErrors(defaultOgImage)).toContain('isOwnUploadUrl');
   });
 });
