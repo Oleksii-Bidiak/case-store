@@ -194,6 +194,17 @@ describe('MailService', () => {
 
       expect(payload.order.deliveryMethod).toBe('PICKUP');
     });
+
+    // TASK-2054: a Nova Poshta letter says what is paid at the branch — the
+    // order and the delivery (cash on delivery) or the delivery alone.
+    it('carries the payment method into the outbox payload', () => {
+      const payload = MailService.toOrderConfirmationPayload({
+        to: 'c@example.com',
+        order: { ...order, paymentMethod: 'ON_DELIVERY' } as OrderEntity,
+      });
+
+      expect(payload.order.paymentMethod).toBe('ON_DELIVERY');
+    });
   });
 });
 

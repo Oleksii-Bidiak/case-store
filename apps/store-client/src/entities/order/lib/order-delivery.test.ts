@@ -27,6 +27,8 @@ describe("orderDeliveryDetails (TASK-217)", () => {
       street: "typed text",
       pickup: null,
       shippingCostPending: false,
+      paidAtBranch: false,
+      npShippingEstimate: null,
     });
   });
 
@@ -88,6 +90,8 @@ describe("orderDeliveryDetails (TASK-217)", () => {
       street: null,
       pickup: null,
       shippingCostPending: false,
+      paidAtBranch: false,
+      npShippingEstimate: null,
     });
   });
 });
@@ -131,7 +135,8 @@ describe("orderDeliveryDetails — after checkout (TASK-647)", () => {
 
   it.each([
     // [method, cost, snapshot flag, pending]
-    ["NOVA_POSHTA", "0.00", false, true], // legacy: the estimate never came
+    // TASK-2054 (B-13): NP is paid at the branch — a 0 is final, not unpriced.
+    ["NOVA_POSHTA", "0.00", false, false],
     ["OTHER", "0.00", false, true], // backfilled free-text city
     ["OTHER", "0.00", true, true],
     ["PICKUP", "0.00", false, false],
@@ -150,6 +155,56 @@ describe("orderDeliveryDetails — after checkout (TASK-647)", () => {
       ).toBe(pending);
     },
   );
+
+  // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the
+  // branch; the estimate kept in the snapshot is a reference only.
+  describe("Nova Poshta paid at the branch (TASK-2054)", () => {
+    it("reads the estimate of an NP order booked at 0", () => {
+      const details = orderDeliveryDetails({
+        deliveryMethod: "NOVA_POSHTA",
+        shippingCost: "0.00",
+        shippingAddress: { npShippingEstimate: "95.00" },
+      });
+
+      expect(details.paidAtBranch).toBe(true);
+      expect(details.npShippingEstimate).toBe("95.00");
+    });
+
+    it("is paid at the branch without an estimate too", () => {
+      const details = orderDeliveryDetails({
+        deliveryMethod: "NOVA_POSHTA",
+        shippingCost: "0",
+        shippingAddress: {},
+      });
+
+      expect(details.paidAtBranch).toBe(true);
+      expect(details.npShippingEstimate).toBeNull();
+    });
+
+    it("leaves a legacy NP order priced into the total as it was", () => {
+      const details = orderDeliveryDetails({
+        deliveryMethod: "NOVA_POSHTA",
+        shippingCost: "70.00",
+        shippingAddress: {},
+      });
+
+      expect(details.paidAtBranch).toBe(false);
+    });
+
+    it.each(["PICKUP", "COURIER", "OTHER"] as const)(
+      "never applies to %s, whatever the snapshot carries",
+      (deliveryMethod) => {
+        const details = orderDeliveryDetails({
+          deliveryMethod,
+          shippingCost: "0.00",
+          shippingAddress: { npShippingEstimate: "95.00" },
+        });
+
+        expect(details.paidAtBranch).toBe(false);
+        expect(details.npShippingEstimate).toBeNull();
+      },
+    );
+  });
 });
 
 describe("orderUnitCount (TASK-217)", () => {

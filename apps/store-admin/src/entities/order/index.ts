@@ -139,6 +139,7 @@ export {
   deliveryMethodLabel,
   deliverySnapshot,
   isShippingCostPending,
+  npPaidAtBranch,
   orderDeliveryMethod,
 } from "./lib/order-delivery";
 

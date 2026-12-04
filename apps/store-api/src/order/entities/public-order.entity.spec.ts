@@ -54,6 +54,7 @@ describe('PublicOrderEntity.fromRow — delivery (TASK-1023 / TASK-1030)', () =>
       pickupPointName: null,
       pickupPointAddress: null,
       shippingCostPending: false,
+      npShippingEstimate: null,
     });
   });
 
@@ -85,6 +86,7 @@ describe('PublicOrderEntity.fromRow — delivery (TASK-1023 / TASK-1030)', () =>
       pickupPointName: 'Магазин на Хрещатику',
       pickupPointAddress: 'вул. Хрещатик, 22',
       shippingCostPending: false,
+      npShippingEstimate: null,
     });
     expect(JSON.stringify(entity)).not.toContain('Коваль');
   });
@@ -110,6 +112,7 @@ describe('PublicOrderEntity.fromRow — delivery (TASK-1023 / TASK-1030)', () =>
       pickupPointName: null,
       pickupPointAddress: null,
       shippingCostPending: false,
+      npShippingEstimate: null,
     });
     expect(JSON.stringify(entity)).not.toContain('Січових');
   });
@@ -158,6 +161,7 @@ describe('PublicOrderEntity.fromRow — delivery (TASK-1023 / TASK-1030)', () =>
       pickupPointName: null,
       pickupPointAddress: null,
       shippingCostPending: true,
+      npShippingEstimate: null,
     });
     expect(JSON.stringify(entity)).not.toContain('Корзо');
   });
@@ -174,12 +178,41 @@ describe('PublicOrderEntity.fromRow — delivery (TASK-1023 / TASK-1030)', () =>
     expect(entity.delivery.shippingCostPending).toBe(true);
   });
 
-  // TASK-647: a Nova Poshta 0 is the fallback booked when the NP estimate failed
-  // (or a phone order) — never "free".
-  it('treats a Nova Poshta order at cost 0 with no flag as pending, not free', () => {
+  // TASK-2054 (B-13): a Nova Poshta order books 0 by design — the recipient pays
+  // the carrier at the branch. Nothing is left for the operator to quote; the
+  // page shows the estimate the snapshot kept instead.
+  it('does not mark a Nova Poshta order at 0 as pending and exposes its estimate', () => {
+    const row = makeRow({ shippingCost: money('0.00'), total: money('598.00') });
+    row.shippingAddress = { ...row.shippingAddress!, npShippingEstimate: '95.00' };
+
+    const entity = PublicOrderEntity.fromRow(row);
+
+    expect(entity.delivery.shippingCostPending).toBe(false);
+    expect(entity.delivery.npShippingEstimate).toBe('95.00');
+  });
+
+  it('exposes no estimate when the snapshot kept none', () => {
     const entity = PublicOrderEntity.fromRow(makeRow({ shippingCost: money('0.00') }));
 
-    expect(entity.delivery.shippingCostPending).toBe(true);
+    expect(entity.delivery.shippingCostPending).toBe(false);
+    expect(entity.delivery.npShippingEstimate).toBeNull();
+  });
+
+  it('never exposes an estimate on a non-NP order', () => {
+    const entity = PublicOrderEntity.fromRow(
+      makeRow({
+        deliveryMethod: DeliveryMethod.COURIER,
+        shippingAddress: {
+          firstName: 'A',
+          lastName: 'B',
+          address1: 'x',
+          city: 'Київ',
+          npShippingEstimate: '95.00',
+        },
+      }),
+    );
+
+    expect(entity.delivery.npShippingEstimate).toBeNull();
   });
 
   it('defaults to NOVA_POSHTA when the row carries no method (fixtures before TASK-1023)', () => {
@@ -198,6 +231,7 @@ describe('PublicOrderEntity.fromRow — delivery (TASK-1023 / TASK-1030)', () =>
       pickupPointName: null,
       pickupPointAddress: null,
       shippingCostPending: false,
+      npShippingEstimate: null,
     });
   });
 });
@@ -218,10 +252,14 @@ describe('isShippingCostPending', () => {
     expect(isShippingCostPending(DeliveryMethod.COURIER, null, money('0'))).toBe(false);
   });
 
-  it('is true for a Nova Poshta or OTHER order at 0 with no snapshot flag', () => {
-    expect(isShippingCostPending(DeliveryMethod.NOVA_POSHTA, null, money('0.00'))).toBe(true);
-    expect(isShippingCostPending(DeliveryMethod.NOVA_POSHTA, {}, money('0'))).toBe(true);
+  it('is true for an OTHER order at 0 with no snapshot flag', () => {
     expect(isShippingCostPending(DeliveryMethod.OTHER, null, money('0.00'))).toBe(true);
+  });
+
+  // TASK-2054 (B-13): Nova Poshta is paid at the branch — a 0 is final.
+  it('is false for a Nova Poshta order at 0 with no snapshot flag', () => {
+    expect(isShippingCostPending(DeliveryMethod.NOVA_POSHTA, null, money('0.00'))).toBe(false);
+    expect(isShippingCostPending(DeliveryMethod.NOVA_POSHTA, {}, money('0'))).toBe(false);
   });
 
   it('follows the snapshot flag whatever the method', () => {

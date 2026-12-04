@@ -766,11 +766,13 @@ export class OrderService {
    *
    *  1. **Resolve.** An explicit `dto.deliveryMethod` is used as is; absent, the
    *     address decides (`npCityRef` → NOVA_POSHTA, else OTHER). That keeps every
-   *     pre-TASK-643 client working, with the same NP total as before the wave.
+   *     pre-TASK-643 client working.
    *  2. **Validate** — {@link checkDeliveryChoice}, shared with the operator's
    *     phone order: enabled method (a derived OTHER excepted, TASK-1097), the
    *     storefront delivery × payment matrix, NP city ref, active pickup point.
-   *  3. **Price.** NOVA_POSHTA → the carrier estimate ({@link estimateNpShipping});
+   *  3. **Price.** NOVA_POSHTA → 0: the recipient pays the carrier at the branch
+   *     (owner decision B-13, TASK-2054), and the carrier's estimate goes into
+   *     the snapshot as a reference only ({@link estimateNpShipping});
    *     everything else → {@link flatShippingCost} on the PRODUCT subtotal.
    *  4. **Snapshot** ({@link buildDeliverySnapshot}). The method, the carrier
    *     and — for pickup — the point's
@@ -804,9 +806,13 @@ export class OrderService {
     if (deliveryMethod === DeliveryMethod.NOVA_POSHTA) {
       return {
         deliveryMethod,
-        // `checkDeliveryChoice` refused an NP order without a ref.
-        shippingCost: await this.estimateNpShipping(npCityRef!),
-        shippingAddress: buildDeliverySnapshot(dto.shippingAddress, deliveryMethod),
+        // B-13: the recipient pays Nova Poshta at the branch — nothing of it is
+        // owed to the shop, so nothing of it is in `total` (TASK-2054).
+        shippingCost: 0,
+        shippingAddress: buildDeliverySnapshot(dto.shippingAddress, deliveryMethod, {
+          // `checkDeliveryChoice` refused an NP order without a ref.
+          npShippingEstimate: await this.estimateNpShipping(npCityRef!),
+        }),
       };
     }
 
@@ -894,24 +900,36 @@ export class OrderService {
   }
 
   /**
-   * The Nova Poshta shipping cost for an order (TASK-080), unchanged by TASK-643.
-   * A transient courier failure must never block an order, so the fallback to 0
-   * stays — but it is a fallback for a BAD MINUTE, not for a bad deployment
-   * (TASK-337).
+   * The Nova Poshta estimate for the snapshot (TASK-2054), as a money string, or
+   * undefined when there is none to show.
+   *
+   * Best-effort on purpose. Since owner decision B-13 the estimate is only a
+   * reference for the buyer — «≈ 95 ₴, оплата у відділенні» — and the order's
+   * money never depends on it, so no failure may block an order. That includes
+   * a missing NP_API_KEY: TASK-337 let it out because a swallowed one booked
+   * 0.00 shipping and the shop paid the carrier from its own pocket; with NP
+   * paid at the branch that cost is gone, and refusing every NP order would be
+   * the larger harm. The log line stays loud enough for the deploy check.
+   *
+   * A 0 is "no estimate", not "delivery costs 0 ₴": `DeliveryService` degrades
+   * to '0.00' on a courier hiccup and outside production.
    */
-  private async estimateNpShipping(npCityRef: string): Promise<number> {
+  private async estimateNpShipping(npCityRef: string): Promise<string | undefined> {
     try {
       const estimate = await this.deliveryService.estimateShipping(npCityRef);
-      return Number(estimate.cost);
+      const cost = Number(estimate.cost);
+      if (Number.isFinite(cost) && cost > 0) return cost.toFixed(2);
+      this.logger.warn(
+        { npCityRef },
+        'Nova Poshta returned no estimate; the order goes without it',
+      );
     } catch (err) {
-      // A missing NP_API_KEY is a deployment defect, not a courier hiccup.
-      // Swallowing it here would book a 0.00 shipping cost on every real order
-      // — the shop paying for delivery out of its own pocket, silently, with
-      // nothing in the logs louder than a warning. Let it out.
-      if (isDeliveryNotConfigured(err)) throw err;
-      this.logger.warn({ err, npCityRef }, 'Shipping estimate failed at order creation; using 0');
-      return 0;
+      this.logger.warn(
+        { err, npCityRef, notConfigured: isDeliveryNotConfigured(err) },
+        'Nova Poshta estimate failed; the order goes without it',
+      );
     }
+    return undefined;
   }
 
   /**
@@ -1834,11 +1852,32 @@ export class OrderService {
       shippingAddress: buildDeliverySnapshot(source, method, {
         point: pickup,
         shippingCostPending,
+        npShippingEstimate: await this.npEstimateForEdit(method, methodChanged, source, current),
       }),
       ...(methodChanged ? { deliveryMethod: method } : {}),
       ...(pickupPointId !== undefined ? { pickupPointId } : {}),
       ...(shippingCost !== undefined ? { shippingCost } : {}),
     };
+  }
+
+  /**
+   * The Nova Poshta estimate an edited snapshot keeps (TASK-2054). The snapshot
+   * is rebuilt from the plain address the form sends, so the estimate is
+   * decided here: carried over while the city stays, asked again (best-effort)
+   * when the order moves to NP or to another NP city — never the old city's
+   * figure for a new one. Money never moves with it: NP books 0 either way.
+   */
+  private async npEstimateForEdit(
+    method: DeliveryMethod,
+    methodChanged: boolean,
+    source: Partial<ShippingAddressData>,
+    current: Partial<ShippingAddressData>,
+  ): Promise<string | undefined> {
+    if (method !== DeliveryMethod.NOVA_POSHTA || !source.npCityRef) return undefined;
+    if (!methodChanged && source.npCityRef === current.npCityRef) {
+      return current.npShippingEstimate;
+    }
+    return this.estimateNpShipping(source.npCityRef);
   }
 
   /**
@@ -2170,7 +2209,8 @@ export class OrderService {
    * differs on purpose:
    *
    * - NOVA_POSHTA → 0. The buyer pays the carrier at the branch, so its
-   *   estimate is not part of what they owe the shop (owner decision B-13).
+   *   estimate is not part of what they owe the shop (owner decision B-13);
+   *   it goes into the snapshot as a reference, best-effort (TASK-2054).
    * - PICKUP → 0; COURIER → the flat courier price on the goods subtotal.
    * - OTHER → the cost the operator agreed with the customer, or 0 flagged
    *   «to be quoted» (`shippingCostPending`) when none was entered.
@@ -2204,12 +2244,18 @@ export class OrderService {
       paymentRefusal: () => manualOrderDeliveryPaymentNotAllowedError(deliveryMethod),
     });
 
+    const npShippingEstimate =
+      deliveryMethod === DeliveryMethod.NOVA_POSHTA
+        ? await this.estimateNpShipping(npCityRef!)
+        : undefined;
+
     return {
       deliveryMethod,
       ...(point ? { pickupPointId: point.id } : {}),
       shippingAddress: buildDeliverySnapshot(dto.shippingAddress, deliveryMethod, {
         point: point ? pickupPointSnapshot(point) : null,
         shippingCostPending: dto.shippingCost === undefined,
+        npShippingEstimate,
       }),
       price: (subtotalCents) =>
         this.operatorShippingCost(deliveryMethod, courier, subtotalCents, dto.shippingCost),

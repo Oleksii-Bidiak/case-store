@@ -8,6 +8,7 @@ import {
   formatOrderNumber,
   isPreShipmentStatus,
   isShippingCostPending,
+  npPaidAtBranch,
   orderDerivedMarks,
   orderStatusBadgeVariant,
   orderHeadlineStatusLabel,
@@ -57,7 +58,7 @@ import {
 import { OPERATIONAL_LIST_QUERY } from "@/shared/lib/query-freshness";
 import { useNow } from "@/shared/lib/use-now";
 import { orderPath } from "../model/order-path";
-import { OrderDeliverySection } from "./order-delivery-section";
+import { OrderDeliverySection, npAtBranchCost } from "./order-delivery-section";
 import { OrderDetailSkeleton } from "./order-detail-skeleton";
 import { OrderPaymentBlock } from "./order-payment-block";
 import { OrderReturnsSection } from "./order-returns-section";
@@ -236,6 +237,7 @@ export function OrderDetailView({ orderId, from }: OrderDetailViewProps) {
   // TASK-425: the add-ons are inside `total` and in none of the line rows.
   const hasAddons = order.items.some((item) => (item.addons?.length ?? 0) > 0);
   const addonsTotal = Number(order.addonsTotal ?? 0);
+  const npAtBranch = npPaidAtBranch(order);
 
   // Stock-hold badges (TASK-254).
   const holdsStock =
@@ -485,13 +487,16 @@ export function OrderDetailView({ orderId, from }: OrderDetailViewProps) {
                 value={formatCurrency(order.discount)}
               />
               {/* TASK-648: an OTHER order's 0 is a placeholder, not free; a
-                  booked cost is shown as booked — «Разом» includes it. */}
+                  booked cost is shown as booked — «Разом» includes it.
+                  TASK-2054: an NP order's 0 is paid at the branch. */}
               <SummaryRow
                 label={d.shipping}
                 value={
                   isShippingCostPending(order)
                     ? d.deliveryCostNotCalculated
-                    : formatCurrency(order.shippingCost)
+                    : npAtBranch
+                      ? npAtBranchCost(npAtBranch.estimate)
+                      : formatCurrency(order.shippingCost)
                 }
               />
               <SummaryRow label={d.tax} value={formatCurrency(order.tax)} />

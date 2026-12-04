@@ -480,7 +480,11 @@ describe('OrderController (e2e)', () => {
 
     // ── Legacy clients (no deliveryMethod) ──────────────────────────────────
 
-    it('LEGACY: an NP-picked city becomes NOVA_POSHTA at exactly the NP estimate', async () => {
+    // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the
+    // branch. The estimate the checkout summary showed is kept as a reference in
+    // the snapshot — never in `shippingCost`, so never in the total LiqPay signs
+    // or the cash-on-delivery the operator collects.
+    it('LEGACY: an NP-picked city becomes NOVA_POSHTA at 0, the NP estimate in the snapshot', async () => {
       const cityRef = 'city-ref-legacy';
       // What the storefront's checkout summary shows before submit.
       const estimate = await request(app.getHttpServer())
@@ -492,15 +496,15 @@ describe('OrderController (e2e)', () => {
         shippingAddress: { ...validAddress, npCityRef: cityRef, npWarehouseRef: 'wh-1' },
       }).expect(201);
 
-      expect(createdParams()).toMatchObject({
-        deliveryMethod: 'NOVA_POSHTA',
-        shippingCost: Number(estimate.body.data.cost),
-      });
-      expect(createdParams().shippingCost).toBe(NP_COST);
+      expect(createdParams()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
       expect(createdParams().shippingAddress).toMatchObject({
         npCityRef: cityRef,
         deliveryMethod: 'NOVA_POSHTA',
         carrier: 'NOVA_POSHTA',
+        npShippingEstimate: estimate.body.data.cost,
+      });
+      expect(createdParams().shippingAddress).toMatchObject({
+        npShippingEstimate: NP_COST.toFixed(2),
       });
     });
 
@@ -523,7 +527,7 @@ describe('OrderController (e2e)', () => {
         prismaServiceMock.deliverySetting.findUnique.mockResolvedValue(allMethodsRow);
       });
 
-      it('NOVA_POSHTA → 201 priced by the NP estimate', async () => {
+      it('NOVA_POSHTA → 201 at 0: the card pays the goods, the estimate is a reference', async () => {
         await placeOrder({
           shippingAddress: { ...validAddress, npCityRef: 'city-ref-explicit' },
           deliveryMethod: 'NOVA_POSHTA',
@@ -532,9 +536,24 @@ describe('OrderController (e2e)', () => {
 
         expect(createdParams()).toMatchObject({
           deliveryMethod: 'NOVA_POSHTA',
-          shippingCost: NP_COST,
+          shippingCost: 0,
           paymentMethod: 'ONLINE',
         });
+        expect(createdParams().shippingAddress).toMatchObject({
+          npShippingEstimate: NP_COST.toFixed(2),
+        });
+      });
+
+      it('NOVA_POSHTA → 201 without the estimate when Nova Poshta fails', async () => {
+        novaPoshtaClientMock.estimateShipping.mockRejectedValue(new Error('NP down'));
+
+        await placeOrder({
+          shippingAddress: { ...validAddress, npCityRef: 'city-ref-np-down' },
+          deliveryMethod: 'NOVA_POSHTA',
+        }).expect(201);
+
+        expect(createdParams()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
+        expect(createdParams().shippingAddress).not.toHaveProperty('npShippingEstimate');
       });
 
       it('PICKUP → 201 at 0, linked to the active point and snapshotting it', async () => {
@@ -2913,6 +2932,7 @@ describe('OrderController (e2e)', () => {
         pickupPointName: null,
         pickupPointAddress: null,
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       // The fixture row carries no method column: the column default.
       expect(response.body.data[0].deliveryMethod).toBe('NOVA_POSHTA');
@@ -2979,8 +2999,8 @@ describe('OrderController (e2e)', () => {
           },
         },
         {
-          // TASK-647: the 0 OrderService books when the NP estimate failed — no
-          // flag in the snapshot, and still not "free".
+          // TASK-2054 (B-13): Nova Poshta books 0 — paid at the branch — and
+          // keeps the estimate in the snapshot as a reference.
           ...base,
           id: '94f5f971-0000-0000-0000-000000000004',
           deliveryMethod: 'NOVA_POSHTA',
@@ -2992,6 +3012,7 @@ describe('OrderController (e2e)', () => {
             npWarehouseName: 'Відділення №12',
             deliveryMethod: 'NOVA_POSHTA',
             carrier: 'NOVA_POSHTA',
+            npShippingEstimate: '95.00',
           },
         },
       ]);
@@ -3006,6 +3027,7 @@ describe('OrderController (e2e)', () => {
         pickupPointName: 'Магазин на Хрещатику',
         pickupPointAddress: 'вул. Хрещатик, 22',
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       expect(courier.deliveryMethod).toBe('COURIER');
       expect(courier.delivery).toEqual({
@@ -3014,11 +3036,13 @@ describe('OrderController (e2e)', () => {
         pickupPointName: null,
         pickupPointAddress: null,
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       expect(other.deliveryMethod).toBe('OTHER');
       expect(other.delivery.shippingCostPending).toBe(true);
       expect(novaPoshtaAtZero.deliveryMethod).toBe('NOVA_POSHTA');
-      expect(novaPoshtaAtZero.delivery.shippingCostPending).toBe(true);
+      expect(novaPoshtaAtZero.delivery.shippingCostPending).toBe(false);
+      expect(novaPoshtaAtZero.delivery.npShippingEstimate).toBe('95.00');
 
       const body = JSON.stringify(response.body);
       for (const secret of ['Olena', 'Shevchenko', '380501112233', 'Січових', 'Корзо']) {
@@ -3758,8 +3782,11 @@ describe('OrderController (e2e)', () => {
           shippingAddress: { ...validAddress, npCityRef: 'city-ref-1' },
         }).expect(201);
 
-        expect(novaPoshtaClientMock.estimateShipping).not.toHaveBeenCalled();
         expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
+        // TASK-2054: the estimate is kept for the letter and the order pages.
+        expect(created().shippingAddress).toMatchObject({
+          npShippingEstimate: NP_COST.toFixed(2),
+        });
       });
 
       it('refuses a method the shop switched off (400 DELIVERY_METHOD_UNAVAILABLE)', async () => {

@@ -41,8 +41,9 @@ export function deliveryMethodLabel(method: string): string {
  * OTHER order quoted at 90 ₴ read «не розрахована» here while «Разом» already
  * included the 90 ₴, and the buyer's page showed 90 ₴ for the same order.
  *
- * Unlike the API, a Nova Poshta order at 0 with no flag is NOT pending here:
- * the card reads it as «За тарифом НП» — the buyer pays the carrier.
+ * A Nova Poshta order at 0 with no flag is NOT pending — the buyer pays the
+ * carrier at the branch (owner decision B-13); since TASK-2054 the API agrees.
+ * See {@link npPaidAtBranch}.
  *
  * TASK-1019: a snapshot that names its method was built by the server's
  * snapshot builder, which sets the flag exactly while the cost is still to be
@@ -68,6 +69,24 @@ export function isShippingCostPending(
 
 const text = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
+
+/**
+ * A Nova Poshta order booked at 0 (TASK-2054, owner decision B-13): the
+ * recipient pays the carrier at the branch at NP's tariff, so nothing of it is
+ * in «Разом» and the cash-on-delivery is the goods alone. `estimate` is the
+ * reference the checkout kept ("95.00"), null when there was none. Null for any
+ * other method, and for a legacy NP order whose estimate is in the total.
+ */
+export function npPaidAtBranch(
+  order: Pick<
+    OrderEntity,
+    "deliveryMethod" | "shippingAddress" | "shippingCost"
+  >,
+): { estimate: string | null } | null {
+  if (orderDeliveryMethod(order) !== "NOVA_POSHTA") return null;
+  if (Number(order.shippingCost) !== 0) return null;
+  return { estimate: text(order.shippingAddress?.npShippingEstimate) ?? null };
+}
 
 /** The snapshot's fields as trimmed strings, absent ones as `undefined`. */
 export function deliverySnapshot(address: OrderShippingAddressEntity | null) {

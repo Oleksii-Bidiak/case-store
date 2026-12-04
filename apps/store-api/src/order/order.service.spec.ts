@@ -518,7 +518,13 @@ describe('OrderService', () => {
       });
     });
 
-    it('estimates and forwards the NP shipping cost when npCityRef is present', async () => {
+    // ── TASK-2054 (owner decision B-13): the NP estimate is a reference only ──
+    // The recipient pays Nova Poshta at the branch, at NP's tariff. Booking the
+    // estimate as `shippingCost` put it into `total` — the amount LiqPay signs
+    // and the cash-on-delivery the operator collects — so the buyer paid for
+    // delivery twice. The estimate now lives in the snapshot, and only there.
+
+    it('books Nova Poshta at 0 and keeps the estimate in the snapshot', async () => {
       const npDto: CreateOrderDto = {
         shippingAddress: { ...address, npCityRef: 'city-ref-1', npWarehouseRef: 'wh-ref-1' },
       };
@@ -529,40 +535,14 @@ describe('OrderService', () => {
       await service.createOrder(userActor, npDto);
 
       expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-1');
-      expect(orderRepositoryMock.createFromCart).toHaveBeenCalledWith(
-        expect.objectContaining({ shippingCost: 60 }),
-        expect.any(Function),
-      );
+      const [params] = orderRepositoryMock.createFromCart.mock.calls[0] as [
+        { shippingCost: number; shippingAddress: Record<string, unknown> },
+      ];
+      expect(params.shippingCost).toBe(0);
+      expect(params.shippingAddress).toMatchObject({ npShippingEstimate: '60.00' });
     });
 
-    it('falls back to 0 shipping when the estimate throws (order still created)', async () => {
-      const npDto: CreateOrderDto = {
-        shippingAddress: { ...address, npCityRef: 'city-ref-1' },
-      };
-      cartServiceMock.loadForCheckout.mockResolvedValue(cartWithItems);
-      orderRepositoryMock.createFromCart.mockResolvedValue(makeOrder());
-      deliveryServiceMock.estimateShipping.mockRejectedValue(new Error('NP down'));
-
-      await service.createOrder(userActor, npDto);
-
-      expect(orderRepositoryMock.createFromCart).toHaveBeenCalledWith(
-        expect.objectContaining({ shippingCost: 0 }),
-        expect.any(Function),
-      );
-    });
-
-    // ── TASK-337 (WT-D seam): "not configured" must NOT use that fallback ──────
-    // A bad minute at Nova Poshta and a missing NP_API_KEY arrive at the same
-    // catch block, and treating them alike means every production order silently
-    // books 0.00 shipping — the shop paying for delivery out of its own pocket
-    // with nothing louder than a warning to show for it.
-
-    describe('a delivery module that was never configured', () => {
-      // Written against the delivery module's REAL exception since integration
-      // (plan 167). While the branches were parallel this used a locally-declared
-      // look-alike matched by name, because the base class WT-D would pick was not
-      // yet known. A name-shaped stand-in is exactly the kind of test that keeps
-      // passing after the thing it stands in for changes, so it is gone.
+    describe('when the estimate is not available — the order goes through without it', () => {
       const npDto: CreateOrderDto = {
         shippingAddress: { ...address, npCityRef: 'city-ref-1' },
       };
@@ -572,36 +552,41 @@ describe('OrderService', () => {
         orderRepositoryMock.createFromCart.mockResolvedValue(makeOrder());
       });
 
-      it('lets the error out instead of booking a 0.00 shipping cost', async () => {
-        deliveryServiceMock.estimateShipping.mockRejectedValue(
-          new DeliveryNotConfiguredException(),
-        );
-
-        await expect(service.createOrder(userActor, npDto)).rejects.toThrow(
-          'Nova Poshta delivery is not configured',
-        );
-        // The order must not exist at all — a half-priced order is worse than none.
-        expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
-      });
-
-      it('recognises it by its code even when instanceof fails', async () => {
-        // isDeliveryNotConfigured also accepts a duck-typed object carrying the
-        // discriminator, and that branch is not decoration: a second copy of the
-        // delivery module in the graph (a stray relative import, a
-        // differently-resolved package) produces a DIFFERENT class object, and
-        // `instanceof` then answers false for an error that is genuinely ours.
-        // The consequence of getting that wrong is silent and expensive — a real
-        // "not configured" error swallowed back into a 0.00 shipping cost.
-        deliveryServiceMock.estimateShipping.mockRejectedValue(
+      // TASK-337 used to let "not configured" out: a 0 then meant the shop paying
+      // for delivery from its own pocket. No money depends on the estimate any
+      // more, so a missing key costs the buyer a hint, not the shop a parcel.
+      it.each([
+        ['Nova Poshta is down', new Error('NP down')],
+        ['the delivery module was never configured', new DeliveryNotConfiguredException()],
+        [
+          'the not-configured error arrives duck-typed',
           Object.assign(new Error('Nova Poshta delivery is not configured'), {
             code: DELIVERY_NOT_CONFIGURED,
           }),
-        );
+        ],
+      ])('%s', async (_case, error) => {
+        deliveryServiceMock.estimateShipping.mockRejectedValue(error);
 
-        await expect(service.createOrder(userActor, npDto)).rejects.toThrow(
-          'Nova Poshta delivery is not configured',
-        );
-        expect(orderRepositoryMock.createFromCart).not.toHaveBeenCalled();
+        await service.createOrder(userActor, npDto);
+
+        const [params] = orderRepositoryMock.createFromCart.mock.calls[0] as [
+          { shippingCost: number; shippingAddress: Record<string, unknown> },
+        ];
+        expect(params.shippingCost).toBe(0);
+        expect(params.shippingAddress).not.toHaveProperty('npShippingEstimate');
+      });
+
+      // DeliveryService degrades to '0.00' outside production and on a courier
+      // hiccup — that is "no estimate", not "delivery costs 0 ₴".
+      it('a 0.00 estimate', async () => {
+        deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '0.00', etaDays: null });
+
+        await service.createOrder(userActor, npDto);
+
+        const [params] = orderRepositoryMock.createFromCart.mock.calls[0] as [
+          { shippingAddress: Record<string, unknown> },
+        ];
+        expect(params.shippingAddress).not.toHaveProperty('npShippingEstimate');
       });
     });
 
@@ -988,7 +973,7 @@ describe('OrderService', () => {
         await service.createOrder(userActor, { shippingAddress: npAddress });
 
         expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-1');
-        expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 60 });
+        expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
         expect(created()).not.toHaveProperty('pickupPointId');
       });
 
@@ -1006,13 +991,14 @@ describe('OrderService', () => {
         expect(created()).toMatchObject({ deliveryMethod: 'OTHER' });
       });
 
-      it('uses an explicit NOVA_POSHTA as is and prices it with the NP estimate', async () => {
+      it('uses an explicit NOVA_POSHTA as is: 0 in the total, the estimate in the snapshot', async () => {
         await service.createOrder(userActor, {
           shippingAddress: npAddress,
           deliveryMethod: 'NOVA_POSHTA',
         });
 
-        expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 60 });
+        expect(created()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
+        expect(created().shippingAddress).toMatchObject({ npShippingEstimate: '60.00' });
       });
 
       it('refuses an explicit NOVA_POSHTA without an NP city instead of booking a silent 0', async () => {
@@ -1357,6 +1343,7 @@ describe('OrderService', () => {
           ...npAddress,
           deliveryMethod: 'NOVA_POSHTA',
           carrier: 'NOVA_POSHTA',
+          npShippingEstimate: '60.00',
         });
       });
 
@@ -2718,10 +2705,9 @@ describe('OrderService', () => {
       );
 
       expect(orderRepositoryMock.createManual).toHaveBeenCalledWith(
-        expect.objectContaining({ deliveryMethod: 'NOVA_POSHTA' }),
+        expect.objectContaining({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 }),
         ADMIN_ID,
       );
-      expect(deliveryServiceMock.estimateShipping).not.toHaveBeenCalled();
     });
 
     // TASK-1021: the delivery × payment matrix holds for a phone order too — the
@@ -2924,20 +2910,38 @@ describe('OrderService', () => {
       });
 
       // B-13 / TASK-2054: the buyer pays Nova Poshta at the branch, so its
-      // estimate is not part of what they owe the shop.
-      it('keeps Nova Poshta out of the total — no estimate is asked for', async () => {
+      // estimate is not part of what they owe the shop — only a reference the
+      // snapshot keeps for the letter and the order pages.
+      it('keeps Nova Poshta out of the total and its estimate in the snapshot', async () => {
+        deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '95.00', etaDays: 2 });
+
         await service.adminCreateOrder(
           { ...dto, shippingAddress: npAddress, deliveryMethod: 'NOVA_POSHTA' },
           ADMIN_ID,
         );
 
-        expect(deliveryServiceMock.estimateShipping).not.toHaveBeenCalled();
+        expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-1');
         expect(params().shippingCost).toBe(0);
         expect(params().shippingAddress).toMatchObject({
           deliveryMethod: 'NOVA_POSHTA',
           carrier: 'NOVA_POSHTA',
           npCityRef: 'city-ref-1',
+          npShippingEstimate: '95.00',
         });
+      });
+
+      it('takes the phone order without the estimate when Nova Poshta fails', async () => {
+        deliveryServiceMock.estimateShipping.mockRejectedValue(
+          new DeliveryNotConfiguredException(),
+        );
+
+        await service.adminCreateOrder(
+          { ...dto, shippingAddress: npAddress, deliveryMethod: 'NOVA_POSHTA' },
+          ADMIN_ID,
+        );
+
+        expect(params().shippingCost).toBe(0);
+        expect(params().shippingAddress).not.toHaveProperty('npShippingEstimate');
       });
 
       it('prices an enabled courier at the shop’s flat rate', async () => {
@@ -3509,6 +3513,8 @@ describe('OrderService', () => {
 
     it('keeps an NP order’s carrier and refuses to drop its city ref (ref ⇔ not OTHER)', async () => {
       seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: npSnapshot as never });
+      // No estimate for the new city: the snapshot carries none (TASK-2054).
+      deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '0.00', etaDays: null });
 
       await refusedWith(edit({ shippingAddress: address }), 'DELIVERY_NP_CITY_REQUIRED');
 
@@ -3516,6 +3522,65 @@ describe('OrderService', () => {
         shippingAddress: { ...npAddress, npCityRef: 'city-ref-2' },
       });
       expect(written().shippingAddress).toEqual({ ...npSnapshot, npCityRef: 'city-ref-2' });
+    });
+
+    // TASK-2054: the NP estimate is a reference kept in the snapshot. The admin
+    // form sends a plain address, so the snapshot is rebuilt on every edit —
+    // the estimate must survive a contact edit and follow a new city.
+    describe('the Nova Poshta estimate (TASK-2054)', () => {
+      const estimated = { ...npSnapshot, npShippingEstimate: '95.00' };
+
+      it('carries the estimate over a contact edit without asking Nova Poshta again', async () => {
+        seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: estimated as never });
+
+        await edit({ shippingAddress: { ...npAddress, phone: '+380671112233' } });
+
+        expect(deliveryServiceMock.estimateShipping).not.toHaveBeenCalled();
+        expect(written().shippingAddress).toEqual({ ...estimated, phone: '+380671112233' });
+        expect(written()).not.toHaveProperty('shippingCost');
+      });
+
+      it('re-estimates when the city changes — the total is not touched', async () => {
+        seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: estimated as never });
+        deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '120.00', etaDays: 3 });
+
+        await edit({ shippingAddress: { ...npAddress, npCityRef: 'city-ref-2' } });
+
+        expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-2');
+        expect(written().shippingAddress).toMatchObject({
+          npCityRef: 'city-ref-2',
+          npShippingEstimate: '120.00',
+        });
+        expect(written()).not.toHaveProperty('shippingCost');
+      });
+
+      it('drops the old city’s estimate when the new one cannot be had', async () => {
+        seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: estimated as never });
+        deliveryServiceMock.estimateShipping.mockRejectedValue(new Error('NP down'));
+
+        await edit({ shippingAddress: { ...npAddress, npCityRef: 'city-ref-2' } });
+
+        expect(written().shippingAddress).not.toHaveProperty('npShippingEstimate');
+      });
+
+      it('estimates an order moved to Nova Poshta — still 0 in the total', async () => {
+        seed({ deliveryMethod: 'OTHER', shippingAddress: otherSnapshot as never });
+        deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '95.00', etaDays: 2 });
+
+        await edit({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: npAddress });
+
+        expect(deliveryServiceMock.estimateShipping).toHaveBeenCalledWith('city-ref-1');
+        expect(written()).toMatchObject({ deliveryMethod: 'NOVA_POSHTA', shippingCost: 0 });
+        expect(written().shippingAddress).toEqual(estimated);
+      });
+
+      it('drops the estimate when the order leaves Nova Poshta', async () => {
+        seed({ deliveryMethod: 'NOVA_POSHTA', shippingAddress: estimated as never });
+
+        await edit({ deliveryMethod: 'OTHER', shippingAddress: address });
+
+        expect(written().shippingAddress).toEqual(otherSnapshot);
+      });
     });
 
     it('moves an NP order to pickup: point resolved and frozen, NP refs dropped, cost 0', async () => {
@@ -3566,6 +3631,7 @@ describe('OrderService', () => {
         pickupPointId: POINT_ID,
         shippingAddress: pickupSnapshot as never,
       } as Partial<OrderWithItems>);
+      deliveryServiceMock.estimateShipping.mockResolvedValue({ cost: '0.00', etaDays: null });
 
       await edit({
         deliveryMethod: 'NOVA_POSHTA',
@@ -4911,6 +4977,7 @@ describe('OrderService', () => {
         pickupPointName: null,
         pickupPointAddress: null,
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       expect(order.trackingNumber).toBe('20450000000001');
     });
@@ -4960,6 +5027,7 @@ describe('OrderService', () => {
         pickupPointName: null,
         pickupPointAddress: null,
         shippingCostPending: false,
+        npShippingEstimate: null,
       });
       expect(JSON.stringify(order)).not.toContain('Хрещатик');
     });

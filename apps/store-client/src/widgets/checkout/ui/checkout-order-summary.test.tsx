@@ -26,14 +26,113 @@ describe("CheckoutOrderSummary", () => {
     window.sessionStorage.clear();
   });
 
-  it("shows the estimated shipping cost when Nova Poshta answers", async () => {
-    renderWithProviders(<CheckoutOrderSummary npCityRef={CITY_REF} />, authed);
+  // TASK-2054 (owner decision B-13): the recipient pays Nova Poshta at the
+  // branch at NP's tariff. The estimate is a reference beside the row — it is
+  // never added to «До сплати», and the summary says what the branch collects.
+  describe("Nova Poshta — paid at the branch (TASK-2054)", () => {
+    const flat = (el: Element | null | undefined) =>
+      el?.textContent?.replace(/\s/g, " ") ?? "";
+    const totalRow = () =>
+      screen.getByText(dict.checkout.totalLine).parentElement as HTMLElement;
 
-    // 60.00 from the default handler, formatted by `formatMoney`.
-    expect(await screen.findByText(/60/)).toBeInTheDocument();
-    expect(screen.queryByText(dict.checkout.shippingCostUnknown)).toBeNull();
+    it("shows «≈ 60 ₴, оплата у відділенні» and keeps it out of the total", async () => {
+      renderWithProviders(
+        <CheckoutOrderSummary npCityRef={CITY_REF} />,
+        authed,
+      );
+
+      expect(
+        await screen.findByText(/≈ 60\s₴, оплата у відділенні/),
+      ).toBeInTheDocument();
+      // 998 ₴ of goods (default cart) — not 1058.
+      expect(flat(totalRow()).replace(/\s/g, "")).toContain("998₴");
+      expect(flat(totalRow()).replace(/\s/g, "")).not.toContain("1058");
+      expect(screen.queryByText(dict.checkout.shippingCostUnknown)).toBeNull();
+      expect(
+        screen.queryByText(dict.checkout.delivery.summaryWithoutShipping),
+      ).toBeNull();
+    });
+
+    it("cash on delivery: says the branch collects the order AND the delivery", async () => {
+      renderWithProviders(
+        <CheckoutOrderSummary
+          npCityRef={CITY_REF}
+          paymentMethod="ON_DELIVERY"
+        />,
+        authed,
+      );
+
+      expect(
+        await screen.findByText(
+          /^У відділенні сплатите замовлення 998\s₴ і доставку за тарифом Нової Пошти \(≈ 60\s₴\)$/,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("paid by card: only the delivery is left for the branch", async () => {
+      renderWithProviders(
+        <CheckoutOrderSummary npCityRef={CITY_REF} paymentMethod="ONLINE" />,
+        authed,
+      );
+
+      expect(
+        await screen.findByText(
+          /^Доставку \(≈ 60\s₴\) сплатите у відділенні Нової Пошти$/,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/У відділенні сплатите замовлення/)).toBeNull();
+    });
+
+    it("an estimate that fails reads «За тарифом Нової Пошти» — not «уточнить оператор»", async () => {
+      server.use(
+        http.get("*/api/delivery/estimate", () =>
+          HttpResponse.json(
+            { statusCode: 503, message: "Nova Poshta is unavailable" },
+            { status: 503 },
+          ),
+        ),
+      );
+
+      renderWithProviders(
+        <CheckoutOrderSummary
+          npCityRef={CITY_REF}
+          paymentMethod="ON_DELIVERY"
+        />,
+        authed,
+      );
+
+      expect(
+        await screen.findByText("За тарифом Нової Пошти, оплата у відділенні"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /^У відділенні сплатите замовлення 998\s₴ і доставку за тарифом Нової Пошти$/,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(dict.checkout.shippingCostUnknown)).toBeNull();
+      // An ETA is not a price — it must not stand in for one.
+      expect(
+        screen.queryByText(dict.checkout.deliveryEstimateValue),
+      ).toBeNull();
+    });
+
+    it("says the same for an estimate that comes back without a cost", async () => {
+      server.use(
+        http.get("*/api/delivery/estimate", () =>
+          HttpResponse.json({ data: { cost: "0.00", etaDays: 2 } }),
+        ),
+      );
+
+      renderWithProviders(
+        <CheckoutOrderSummary npCityRef={CITY_REF} />,
+        authed,
+      );
+
+      expect(
+        await screen.findByText("За тарифом Нової Пошти, оплата у відділенні"),
+      ).toBeInTheDocument();
+    });
   });
-
   it("asks the shopper to select a city before anything is estimated", async () => {
     renderWithProviders(<CheckoutOrderSummary />, authed);
 
@@ -57,39 +156,6 @@ describe("CheckoutOrderSummary", () => {
       await screen.findByText(dict.checkout.shippingCostUnknown),
     ).not.toHaveClass("font-mono");
     expect(screen.queryByText(dict.checkout.shippingSelectCity)).toBeNull();
-  });
-
-  it("says an operator will confirm the cost when the estimate fails", async () => {
-    server.use(
-      http.get("*/api/delivery/estimate", () =>
-        HttpResponse.json(
-          { statusCode: 503, message: "Nova Poshta is unavailable" },
-          { status: 503 },
-        ),
-      ),
-    );
-
-    renderWithProviders(<CheckoutOrderSummary npCityRef={CITY_REF} />, authed);
-
-    expect(
-      await screen.findByText(dict.checkout.shippingCostUnknown),
-    ).toBeInTheDocument();
-    // An ETA is not a price — it must not stand in for one.
-    expect(screen.queryByText(dict.checkout.deliveryEstimateValue)).toBeNull();
-  });
-
-  it("says the same for an estimate that comes back without a cost", async () => {
-    server.use(
-      http.get("*/api/delivery/estimate", () =>
-        HttpResponse.json({ data: { cost: "0.00", etaDays: 2 } }),
-      ),
-    );
-
-    renderWithProviders(<CheckoutOrderSummary npCityRef={CITY_REF} />, authed);
-
-    expect(
-      await screen.findByText(dict.checkout.shippingCostUnknown),
-    ).toBeInTheDocument();
   });
 
   // ── TASK-646: the shipping row follows the delivery method ─────────────────

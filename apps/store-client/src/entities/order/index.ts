@@ -74,6 +74,7 @@ export {
 } from "./lib/order-timeline";
 export {
   orderDeliveryDetails,
+  orderNpAtBranch,
   type OrderDeliveryDetails,
   type OrderDeliveryPlaceKind,
   type OrderPickupPointSnapshot,

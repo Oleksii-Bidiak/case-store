@@ -22,6 +22,16 @@ export function OrderLookupResult({ order }: { order: PublicOrderEntity }) {
   const hasDiscount = parseFloat(order.discount) > 0;
   const hasShipping = parseFloat(order.shippingCost) > 0;
   const hasAddons = parseFloat(order.addonsTotal) > 0;
+  // TASK-2054 (B-13): a Nova Poshta order booked at 0 is paid at the branch —
+  // unless the server says nobody priced it (its flag wins, as before).
+  const npAtBranch =
+    !hasShipping &&
+    order.deliveryMethod === "NOVA_POSHTA" &&
+    !order.delivery.shippingCostPending;
+  const npEstimate = order.delivery.npShippingEstimate
+    ? formatMoney(order.delivery.npShippingEstimate)
+    : null;
+  const npCopy = dict.order.deliveryBlock.npAtBranch;
   // A pickup line already names the shop's own address; the city row is for
   // the deliveries that travel somewhere.
   const showCity = order.deliveryMethod !== "PICKUP";
@@ -110,6 +120,12 @@ export function OrderLookupResult({ order }: { order: PublicOrderEntity }) {
               server says nobody priced it — «Уточнить оператор», never «0 ₴». */}
           {hasShipping ? (
             <Row label={d.shipping} value={formatMoney(order.shippingCost)} />
+          ) : npAtBranch ? (
+            <Row
+              label={d.shipping}
+              value={npCopy.value(npEstimate)}
+              valueClassName="text-muted-foreground"
+            />
           ) : order.delivery.shippingCostPending ? (
             <Row
               label={d.shipping}
@@ -132,6 +148,15 @@ export function OrderLookupResult({ order }: { order: PublicOrderEntity }) {
         {!hasShipping && order.delivery.shippingCostPending && (
           <p className="text-right text-xs text-muted-foreground">
             {dict.order.deliveryBlock.totalWithoutShipping}
+          </p>
+        )}
+        {npAtBranch && (
+          <p className="text-right text-xs text-muted-foreground">
+            {npCopy.note(
+              order.paymentMethod,
+              formatMoney(order.total),
+              npEstimate,
+            )}
           </p>
         )}
       </section>

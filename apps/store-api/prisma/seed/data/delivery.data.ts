@@ -19,12 +19,14 @@ export const COURIER_SETTINGS = {
 } as const;
 
 /**
- * The Nova Poshta shipping cost booked on a seeded NP order, in UAH.
+ * The Nova Poshta estimate kept in a seeded NP order's snapshot, in UAH.
  *
  * At checkout this is the carrier's own estimate (`DeliveryService.estimateShipping`
  * via `OrderService.estimateNpShipping`), a network call the seed cannot make. One
  * fixed, plausible value for a small parcel stands in for it — NOT a rule of the
- * shop (there is no "free from N" for Nova Poshta).
+ * shop (there is no "free from N" for Nova Poshta). A reference only (TASK-2054,
+ * owner decision B-13): the recipient pays NP at the branch, so the order books
+ * a shipping cost of 0 and this never reaches the total.
  */
 export const NP_SHIPPING_ESTIMATE = 95;
 

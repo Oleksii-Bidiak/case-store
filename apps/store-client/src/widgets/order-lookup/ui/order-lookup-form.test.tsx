@@ -37,6 +37,7 @@ const order: PublicOrderEntity = {
     pickupPointName: null,
     pickupPointAddress: null,
     shippingCostPending: false,
+    npShippingEstimate: null,
   },
   trackingNumber: "20450000000001",
 };

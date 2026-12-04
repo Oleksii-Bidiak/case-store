@@ -87,13 +87,15 @@ export function DeliveryMethodPicker({
         if (npQuote.kind === "calculating") {
           return dict.checkout.shippingCalculating;
         }
-        if (npQuote.kind === "amount" && npQuote.etaDays != null) {
-          return dict.checkout.delivery.npQuote(
+        // TASK-2054 (B-13): paid at the branch — an estimate, never a price.
+        if (npQuote.kind === "carrier-estimate" && npQuote.cents !== null) {
+          const estimate = dict.checkout.delivery.npAtBranch.approx(
             centsToMoney(npQuote.cents),
-            npQuote.etaDays,
           );
+          return npQuote.etaDays != null
+            ? dict.checkout.delivery.npQuote(estimate, npQuote.etaDays)
+            : estimate;
         }
-        if (npQuote.kind === "amount") return centsToMoney(npQuote.cents);
         return dict.checkout.delivery.npTariff;
       case "PICKUP":
         return dict.checkout.delivery.free;

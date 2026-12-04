@@ -354,30 +354,83 @@ describe('buildOrderConfirmationEmail', () => {
       expect(html).not.toContain('уточнить оператор');
     });
 
-    // A Nova Poshta 0 is never free: it is the fallback OrderService books when
-    // the NP estimate failed at checkout (no pending flag), or a phone order
-    // (TASK-1019). TASK-647: no path shows a 0 / «free» where the cost was not
-    // computed — only pickup and courier can be «Безкоштовно».
-    it('Nova Poshta at cost 0 with no flag reads «уточнить оператор», never «Безкоштовно» or «0 ₴»', () => {
-      const { html, text } = render({
-        deliveryMethod: 'NOVA_POSHTA',
-        shippingAddress: {
-          ...recipient,
-          address1: 'Відділення №12',
-          city: 'Київ',
-          npWarehouseName: 'Відділення №12',
-        },
+    // TASK-2054 (owner decision B-13): a Nova Poshta order books 0 — the
+    // recipient pays the carrier at the branch, at NP's tariff. The letter shows
+    // the estimate the snapshot kept as a reference, never as part of «Разом»,
+    // and says in so many words what is paid at the branch. Never «0 ₴», never
+    // «free», never «уточнить оператор» — there is nothing left to quote.
+    describe('Nova Poshta at 0 — paid at the branch (TASK-2054)', () => {
+      const npAddress = {
+        ...recipient,
+        address1: 'Відділення №12',
+        city: 'Київ',
+        npWarehouseName: 'Відділення №12',
+        deliveryMethod: 'NOVA_POSHTA' as const,
+        carrier: 'NOVA_POSHTA',
+      };
+
+      it('cash on delivery: the estimate row and «the order AND the delivery» note', () => {
+        const { html, text } = render({
+          deliveryMethod: 'NOVA_POSHTA',
+          paymentMethod: 'ON_DELIVERY',
+          shippingAddress: { ...npAddress, npShippingEstimate: '95.00' },
+        });
+
+        expect(html).toContain(
+          '<td style="padding:4px 8px;text-align:right;color:#64748b;font-style:italic;">≈ 95 ₴, оплата у відділенні</td>',
+        );
+        expect(plain(html)).toContain(
+          'У відділенні сплатите замовлення 69,97 ₴ і доставку за тарифом Нової Пошти (≈ 95 ₴).',
+        );
+        expect(plain(text)).toContain(
+          [
+            'Сума: 69,97 ₴',
+            'Доставка: ≈ 95 ₴, оплата у відділенні',
+            'Разом: 69,97 ₴',
+            'У відділенні сплатите замовлення 69,97 ₴ і доставку за тарифом Нової Пошти (≈ 95 ₴).',
+          ].join('\n'),
+        );
+        expect(html + text).not.toContain('уточнить оператор');
+        expect(html + text).not.toMatch(/Безкоштовно|безкоштовно/);
+        expect(plain(text)).not.toMatch(/Доставка: 0/);
       });
 
-      expect(html).toContain(
-        '<td style="padding:4px 8px;text-align:right;color:#64748b;font-style:italic;">уточнить оператор</td>',
-      );
-      expect(html).toContain('Без доставки — її вартість уточнить оператор, коли зателефонує.');
-      expect(text).toContain('Доставка: уточнить оператор');
-      expect(html).not.toContain('Безкоштовно');
-      expect(text).not.toContain('Безкоштовно');
-      expect(plain(html)).not.toMatch(/>0 ₴|0,00/);
-      expect(plain(text)).not.toMatch(/Доставка: 0|0,00/);
+      it('paid by card: only the delivery is left for the branch', () => {
+        const { html, text } = render({
+          deliveryMethod: 'NOVA_POSHTA',
+          paymentMethod: 'ONLINE',
+          shippingAddress: { ...npAddress, npShippingEstimate: '95.00' },
+        });
+
+        expect(plain(html)).toContain('Доставку (≈ 95 ₴) сплатите у відділенні Нової Пошти.');
+        expect(plain(text)).toContain('Доставку (≈ 95 ₴) сплатите у відділенні Нової Пошти.');
+        expect(html).not.toContain('У відділенні сплатите замовлення');
+      });
+
+      it('no estimate kept: the tariff wording, without a number', () => {
+        const { html, text } = render({
+          deliveryMethod: 'NOVA_POSHTA',
+          paymentMethod: 'ON_DELIVERY',
+          shippingAddress: npAddress,
+        });
+
+        expect(html).toContain('>За тарифом Нової Пошти, оплата у відділенні</td>');
+        expect(text).toContain('Доставка: За тарифом Нової Пошти, оплата у відділенні');
+        expect(plain(text)).toContain(
+          'У відділенні сплатите замовлення 69,97 ₴ і доставку за тарифом Нової Пошти.',
+        );
+        expect(text).not.toContain('≈');
+        expect(html + text).not.toContain('уточнить оператор');
+      });
+
+      it('an outbox row queued without the payment method still says the delivery is paid at the branch', () => {
+        const { text } = render({
+          deliveryMethod: 'NOVA_POSHTA',
+          shippingAddress: { ...npAddress, npShippingEstimate: '95.00' },
+        });
+
+        expect(plain(text)).toContain('Доставку (≈ 95 ₴) сплатите у відділенні Нової Пошти.');
+      });
     });
 
     it('Pickup: point name, address, hours, phone, recipient, map link and note', () => {
@@ -580,8 +633,8 @@ describe('buildOrderConfirmationEmail', () => {
       });
 
       expect(html).toContain('<p style="margin:0 0 4px;font-weight:bold;">Нова Пошта</p>');
-      // Cost 0 on Nova Poshta is a placeholder, not free delivery.
-      expect(html).toContain('>уточнить оператор</td>');
+      // Cost 0 on Nova Poshta is paid at the branch (TASK-2054), not free delivery.
+      expect(html).toContain('>За тарифом Нової Пошти, оплата у відділенні</td>');
       expect(html).not.toContain('Безкоштовно');
     });
 

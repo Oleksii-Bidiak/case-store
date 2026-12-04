@@ -31828,6 +31828,11 @@
             "description": "True only for OTHER: the booked shipping cost (0) is a placeholder the operator will replace, NOT free delivery. Render \"вартість уточнить оператор\", never \"0 ₴\" (TASK-643).",
             "example": true
           },
+          "npShippingEstimate": {
+            "type": "string",
+            "description": "NOVA_POSHTA only (TASK-2054): the carrier's estimate kept as a decimal string. A REFERENCE, not part of the total — the recipient pays Nova Poshta at the branch. Shown as \"≈ 95 ₴, оплата у відділенні\" when the booked shipping cost is 0. Absent when no estimate was available and on NP orders placed before TASK-2054",
+            "example": "95.00"
+          },
           "pickupPointName": {
             "type": "string",
             "description": "PICKUP only: the point name as it was at checkout",
@@ -32753,6 +32758,12 @@
             "type": "boolean",
             "description": "True when the booked shipping cost is a placeholder the operator will quote (OTHER) — render \"вартість уточнить оператор\", never \"0 ₴\"",
             "example": false
+          },
+          "npShippingEstimate": {
+            "type": "string",
+            "description": "NOVA_POSHTA only (TASK-2054): the carrier's estimate kept at checkout, a decimal string. A reference, NOT part of the total — the recipient pays Nova Poshta at the branch. Render \"≈ 95 ₴, оплата у відділенні\" when the booked shipping cost is 0; null for other methods or when no estimate was available",
+            "nullable": true,
+            "example": "95.00"
           }
         },
         "required": [
@@ -32760,7 +32771,8 @@
           "warehouse",
           "pickupPointName",
           "pickupPointAddress",
-          "shippingCostPending"
+          "shippingCostPending",
+          "npShippingEstimate"
         ]
       },
       "PublicOrderEntity": {
