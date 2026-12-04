@@ -63,6 +63,21 @@ export const ReturnErrorCode = {
   UPDATE_EMPTY: 'RETURN_UPDATE_EMPTY',
   /** restock sent without the status it belongs to. */
   STATUS_REQUIRED: 'RETURN_STATUS_REQUIRED',
+  /**
+   * The return already has its replacement order (TASK-2049): a second one is
+   * refused, and so is any change of the decision.
+   */
+  REPLACEMENT_EXISTS: 'RETURN_REPLACEMENT_EXISTS',
+  /**
+   * A replacement order for a return that is not decided REPLACEMENT, or not
+   * APPROVED / RECEIVED (TASK-2049).
+   */
+  NOT_REPLACEABLE: 'RETURN_NOT_REPLACEABLE',
+  /**
+   * A replacement order cheaper than the credit it would be paid with
+   * (TASK-2049): the surplus has no way out yet.
+   */
+  REPLACEMENT_CHEAPER_UNSUPPORTED: 'REPLACEMENT_CHEAPER_UNSUPPORTED',
 } as const;
 
 export type ReturnErrorCode = (typeof ReturnErrorCode)[keyof typeof ReturnErrorCode];
@@ -100,6 +115,34 @@ export function creditBelowPaidOutError(paidOutKop: number): ConflictException {
     message:
       `${paidOutKop} kop were already paid out on this return — the amount cannot be lower. ` +
       'Reverse a payout first.',
+  });
+}
+
+/** 409 for a return that already has its replacement order (TASK-2049). */
+export function replacementExistsError(): ConflictException {
+  return new ConflictException({
+    error: ReturnErrorCode.REPLACEMENT_EXISTS,
+    message:
+      'A replacement order was already created for this return — its decision can no longer change',
+  });
+}
+
+/** 409 for a replacement order on a return that does not admit one (TASK-2049). */
+export function returnNotReplaceableError(): ConflictException {
+  return new ConflictException({
+    error: ReturnErrorCode.NOT_REPLACEABLE,
+    message:
+      'A replacement order is created only for a return decided as a replacement that is approved or received',
+  });
+}
+
+/** 409 for a replacement order that costs less than the credit paying for it (TASK-2049). */
+export function replacementCheaperError(totalKop: number, offsetKop: number): ConflictException {
+  return new ConflictException({
+    error: ReturnErrorCode.REPLACEMENT_CHEAPER_UNSUPPORTED,
+    message:
+      `The replacement costs ${totalKop} kop, less than the ${offsetKop} kop it would be paid ` +
+      'with — a cheaper replacement is not supported yet',
   });
 }
 

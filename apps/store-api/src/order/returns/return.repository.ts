@@ -12,8 +12,6 @@ import {
 } from './return.errors';
 import { CREDIT_DECISIONS } from './return-state-machine';
 import { guardedUpdate, StaleWriteException } from '../../common/concurrency';
-import { toCents } from '../../addon-service';
-import { returnCreditFor } from '../order-money';
 import { OrderMoneyRepository } from '../order-money.repository';
 import { returnStock } from '../stock-counter';
 import {
@@ -678,52 +676,14 @@ export class ReturnRepository {
    * order's OTHER refund returns already credited (`returnCreditFor`). Integer
    * kopecks; lines in `(createdAt, id)` order, as the R2 backfill reads them.
    */
-  private async computeCredit(
+  private computeCredit(
     tx: Prisma.TransactionClient,
     orderId: string,
     returnId: string,
   ): Promise<number> {
-    // Sequential: one transaction is one connection — no parallel queries on it.
-    const order = await tx.order.findUniqueOrThrow({
-      where: { id: orderId },
-      select: {
-        discount: true,
-        items: {
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: { id: true, quantity: true, price: true },
-        },
-      },
-    });
-    const returns = await tx.return.findMany({
-      where: { orderId },
-      select: {
-        id: true,
-        creditKop: true,
-        items: { select: { orderItemId: true, quantity: true } },
-      },
-    });
-
-    const creditedBefore = new Map<string, number>();
-    for (const other of returns) {
-      if (other.id === returnId || other.creditKop === null) continue;
-      for (const item of other.items) {
-        creditedBefore.set(
-          item.orderItemId,
-          (creditedBefore.get(item.orderItemId) ?? 0) + item.quantity,
-        );
-      }
-    }
-
-    return returnCreditFor({
-      lines: order.items.map((line) => ({
-        id: line.id,
-        quantity: line.quantity,
-        grossKop: toCents(line.price) * line.quantity,
-      })),
-      discountKop: toCents(order.discount),
-      items: returns.find((ret) => ret.id === returnId)?.items ?? [],
-      creditedBefore,
-    });
+    // The query lives with the ledger so the replacement transaction
+    // (`OrderRepository.createManualReplacement`, TASK-2049) reads the same number.
+    return this.money.computeReturnCredit(tx, orderId, returnId);
   }
 
   /**
