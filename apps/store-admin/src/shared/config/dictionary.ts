@@ -7389,6 +7389,14 @@ export const dict = {
         appliesTo:
           "Які секції є на головній і в якому порядку — слайдер, вкладки, рядки товарів, підписка",
       },
+      // TASK-2698: the subscribe form. One switch — the block «Підписка на
+      // розсилку» on «Головна» — shows or hides it on the homepage and on /promo.
+      newsletter: {
+        source: "Підписка на розсилку",
+        target: "Головна",
+        appliesTo:
+          "Форма підписки внизу головної; той самий перемикач ховає її й на «Акціях»",
+      },
     },
 
     // Wave 198 (ContentMapProposal ДЩ1–ДЩ4, TASK-1076): tabs by storefront
@@ -7482,6 +7490,11 @@ export const dict = {
       `${countLabel(n, ["блок", "блоки", "блоків"])} на сторінці`,
     homeBlocksEmpty: (n: number) =>
       `${countLabel(n, ["блок", "блоки", "блоків"])} без товарів`,
+    // TASK-2698: one homepage block's switch — «Підписка на розсилку».
+    blockShown: "показується",
+    blockHidden: "не показується",
+    newsletterPromoWhere:
+      "Форма підписки внизу сторінки — вмикається блоком «Підписка на розсилку» на «Головній»",
   },
 
   // SERP-snippet preview under the meta fields (план 130, TASK-268). A live
@@ -9018,7 +9031,8 @@ export const dict = {
       promoBanner: "Банери → місце «Промо-банер»",
       recentlyViewed:
         "Свої товари для кожного покупця; новому відвідувачу блок не показується",
-      newsletter: "Форма підписки · хто підписався — у «Підписниках»",
+      newsletter:
+        "Форма підписки на головній і на сторінці «Акції» · хто підписався — у «Підписниках»",
     },
     tabsSummary: (count: number) =>
       `${countLabel(count, ["вкладка", "вкладки", "вкладок"])} — каруселі`,

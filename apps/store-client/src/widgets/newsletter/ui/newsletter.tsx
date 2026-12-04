@@ -36,8 +36,10 @@ interface NewsletterProps {
 }
 
 /**
- * Newsletter — the "−10% on your first order" block with the shop's social
- * channels next to the subscribe form.
+ * Newsletter — the homepage subscribe block with the shop's social channels
+ * next to the subscribe form. It promises news and sales, never a promo code:
+ * subscribing issues none (TASK-2698). Shown only while its NEWSLETTER block is
+ * published — the same switch hides the /promo form.
  *
  * TASK-741: the channels used to be four dictionary placeholders (`href: "#"`)
  * that answered a click with a «незабаром» toast, while the owner's real links

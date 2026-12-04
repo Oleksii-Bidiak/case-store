@@ -10,6 +10,7 @@ import { dict } from "@/shared/config";
 import {
   bannerZoneState,
   homeBlocksZoneState,
+  homeBlockTypeZoneState,
   homeCarouselZoneState,
   contactsZoneState,
   promoCodesZoneState,
@@ -158,6 +159,63 @@ describe("homeCarouselZoneState (TASK-660)", () => {
     expect(homeBlocksZoneState([block("HERO", 0)])).toEqual({
       status: "ready",
       summary: c.homeBlocksState(1),
+    });
+  });
+});
+
+// TASK-2698: one singleton block — «Підписка на розсилку» — whose publish
+// switch also rules the /promo form.
+describe("homeBlockTypeZoneState (TASK-2698)", () => {
+  const block = (
+    type: "NEWSLETTER" | "HERO",
+    extra: Record<string, unknown> = {},
+  ) =>
+    ({
+      id: type,
+      type,
+      sortOrder: 0,
+      status: "PUBLISHED",
+      carousel: null,
+      tabs: [],
+      ...extra,
+    }) as never;
+
+  it("says the block is shown while it is published", () => {
+    expect(
+      homeBlockTypeZoneState(
+        [block("HERO"), block("NEWSLETTER")],
+        "NEWSLETTER",
+      ),
+    ).toEqual({ status: "ready", summary: c.blockShown });
+  });
+
+  it("says the block is hidden once it is unpublished", () => {
+    expect(
+      homeBlockTypeZoneState(
+        [block("HERO"), block("NEWSLETTER", { status: "DRAFT" })],
+        "NEWSLETTER",
+      ),
+    ).toEqual({ status: "ready", summary: c.blockHidden });
+    expect(homeBlockTypeZoneState([block("HERO")], "NEWSLETTER")).toEqual({
+      status: "ready",
+      summary: c.blockHidden,
+    });
+  });
+
+  it("dates a scheduled block's start", () => {
+    const at = iso(NOW + 3 * DAY);
+    expect(
+      homeBlockTypeZoneState(
+        [block("NEWSLETTER", { status: "SCHEDULED", scheduledAt: at })],
+        "NEWSLETTER",
+      ),
+    ).toEqual({
+      status: "ready",
+      summary: c.blockHidden,
+      badge: {
+        text: c.startsBadge(formatDate(at).slice(0, 5)),
+        tone: "muted",
+      },
     });
   });
 });

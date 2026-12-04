@@ -1,5 +1,6 @@
 import { siteContactSchema } from "@/features/site-contact-form";
 import { PageEntityKind } from "@/entities/page";
+import { HomeBlockType } from "@/entities/home-block";
 import { dict } from "@/shared/config";
 import {
   CONTENT_MAP_TABS,
@@ -31,15 +32,17 @@ describe("content-map config (TASK-264-A; tabs since wave 198, TASK-1076)", () =
       "sale-products",
       // TASK-664: the homepage as blocks.
       "home-blocks",
+      // TASK-2698: the subscribe form, on the homepage and on «Акції».
+      "newsletter",
     ];
     expect(new Set(ids)).toEqual(new Set(required));
   });
 
   it("has the six storefront pages as tabs, with the artboard's zone counts", () => {
     expect(CONTENT_MAP_TABS.map((tab) => [tab.id, tab.zones.length])).toEqual([
-      ["home", 8],
+      ["home", 9],
       ["all", 4],
-      ["promo", 2],
+      ["promo", 3],
       ["info", 2],
       ["blog", 1],
       ["legal", 1],
@@ -144,6 +147,45 @@ describe("content-map config (TASK-264-A; tabs since wave 198, TASK-1076)", () =
       kind: "home-blocks",
     });
     expect(CONTENT_MAP_TABS[0].zones[0].id).toBe("home-blocks");
+  });
+
+  // TASK-2698: one switch — the NEWSLETTER block on «Головна» — rules the
+  // subscribe form on both storefront pages, so the zone stands on both tabs
+  // and links to that switch.
+  it("puts the subscribe form on «Головна» and «Акції», linked to the block's switch", () => {
+    const zone = CONTENT_MAP_ZONE_BY_ID.newsletter;
+    expect(zone.sourceLabel).toBe("Підписка на розсилку");
+    expect(zone.targetLabel).toBe(dict.nav.home);
+    expect(zone.targetHref).toBe("/home");
+    expect(zone.sitePath).toBe("/");
+    expect(zone.source).toEqual({
+      kind: "home-block-type",
+      type: HomeBlockType.NEWSLETTER,
+    });
+
+    const tabZones = (id: string) =>
+      CONTENT_MAP_TABS.find((tab) => tab.id === id)!.zones.map((z) => z.id);
+    const home = tabZones("home");
+    expect(home.indexOf("newsletter")).toBe(home.indexOf("site-contact") - 1);
+    const promo = tabZones("promo");
+    expect(promo.indexOf("newsletter")).toBe(
+      promo.indexOf("sale-products") + 1,
+    );
+  });
+
+  it("draws the subscribe block in both page schemas above the footer", () => {
+    for (const id of ["home", "promo"]) {
+      const tab = CONTENT_MAP_TABS.find((t) => t.id === id)!;
+      const number = tab.zones.findIndex((z) => z.id === "newsletter") + 1;
+      const labels = tab.blocks.map((block) =>
+        "row" in block ? null : block.label,
+      );
+      const at = tab.blocks.findIndex(
+        (block) => !("row" in block) && block.zone === number,
+      );
+      expect(at).toBeGreaterThan(-1);
+      expect(labels[at + 1]).toBe(dict.contentMap.blocks.footer);
+    }
   });
 
   it("every zone exposes non-empty labels", () => {
