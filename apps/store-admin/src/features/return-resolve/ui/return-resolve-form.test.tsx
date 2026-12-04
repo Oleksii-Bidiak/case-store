@@ -162,6 +162,32 @@ describe("ReturnResolveForm — one «Наступний крок» per status (
     expect(within(nextStep()).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  // TASK-2049: a received replacement points at the replacement order.
+  it("points a received replacement at the replacement order", () => {
+    const { unmount } = renderAsWriter(
+      <ReturnResolveForm
+        rma={makeReturn({ status: "RECEIVED", decision: "REPLACEMENT" })}
+      />,
+    );
+    expect(
+      within(nextStep()).getByText(d.nextReceivedReplacement(false)),
+    ).toBeInTheDocument();
+    unmount();
+
+    renderAsWriter(
+      <ReturnResolveForm
+        rma={makeReturn({
+          status: "RECEIVED",
+          decision: "REPLACEMENT",
+          replacementOrderId: "9b1c4d7e-0000-4000-8000-000000000003",
+        })}
+      />,
+    );
+    expect(
+      within(nextStep()).getByText(d.nextReceivedReplacement(true)),
+    ).toBeInTheDocument();
+  });
+
   it("points a refused request at the decision instead of offering a step", () => {
     renderAsWriter(
       <ReturnResolveForm

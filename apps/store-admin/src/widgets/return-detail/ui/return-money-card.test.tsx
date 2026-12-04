@@ -665,3 +665,69 @@ describe("ReturnMoneyCard — «Зменшити» «До повернення»
     ).not.toBeInTheDocument();
   });
 });
+
+// TASK-2049: a REPLACEMENT return carries a credit too — it is offset into the
+// replacement order, never paid out.
+describe("ReturnMoneyCard — a replacement's credit (TASK-2049)", () => {
+  const replacementMoney = () =>
+    makeMoney({
+      entries: [],
+      returns: [
+        {
+          returnId: RETURN_ID,
+          status: "RECEIVED",
+          creditKop: 79900,
+          creditReason: null,
+          paidOutKop: 0,
+          owedKop: 79900,
+        },
+      ],
+    });
+
+  it("labels the credit «Залік на заміну» and offers no payout, only «Зменшити»", async () => {
+    serveMoney(replacementMoney());
+    renderCard(makeReturn({ decision: "REPLACEMENT", paidOutKop: 0 }));
+
+    const region = await card();
+    expect(within(region).getByText(r.replacementCreditLabel)).toBeVisible();
+    expect(within(region).getByTestId("return-credit")).toHaveTextContent(
+      text(formatKop(79900)),
+    );
+    expect(within(region).getByText(r.replacementCreditHint)).toBeVisible();
+    expect(within(region).queryByText(r.creditLabel)).not.toBeInTheDocument();
+    // The money query has answered — and still there is nothing to pay out.
+    await waitFor(() =>
+      expect(within(region).queryByText(r.loading)).not.toBeInTheDocument(),
+    );
+    expect(
+      within(region).queryByRole("button", { name: m.payoutForReturnAction }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(region).queryByTestId("return-money-due"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(region).getByRole("button", { name: r.reduceActionAria }),
+    ).toBeInTheDocument();
+  });
+
+  it("names the replacement order the credit went to", async () => {
+    serveMoney(replacementMoney());
+    renderCard(
+      makeReturn({
+        decision: "REPLACEMENT",
+        replacementOrderId: "9b1c4d7e-0000-4000-8000-000000000003",
+        replacementOrderNumber: "9B1C4D7E",
+      }),
+    );
+
+    const region = await card();
+    expect(
+      within(region).getByRole("link", {
+        name: r.replacementOffsetTo("#9B1C4D7E"),
+      }),
+    ).toHaveAttribute("href", "/orders/9b1c4d7e-0000-4000-8000-000000000003");
+    expect(
+      within(region).queryByText(r.replacementCreditHint),
+    ).not.toBeInTheDocument();
+  });
+});

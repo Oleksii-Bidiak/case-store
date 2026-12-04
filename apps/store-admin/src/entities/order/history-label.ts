@@ -177,6 +177,11 @@ export function historyNoteLabel(
     // move, so the transition stays and this says it was not an ordinary cancel.
     case OrderStatusHistoryEntityNote.PARCEL_REFUSED:
       return dict.orderStatus.parcelRefusedHistoryNote;
+    // TASK-2049: «Заміна із заліком» — on the original, and on the replacement.
+    case OrderStatusHistoryEntityNote.REPLACEMENT_ORDER_CREATED:
+      return dict.orderStatus.replacementOrderCreatedHistoryNote;
+    case OrderStatusHistoryEntityNote.REPLACEMENT_FOR_RETURN:
+      return dict.orderStatus.replacementForReturnHistoryNote;
     default:
       return null;
   }

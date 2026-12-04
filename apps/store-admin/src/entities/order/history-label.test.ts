@@ -301,3 +301,23 @@ describe("customer chose to pay on delivery", () => {
     expect(historyNoteLabel(chosen)).toBeNull();
   });
 });
+
+// TASK-2049: «Заміна із заліком» marks both timelines.
+describe("replacement order for a return", () => {
+  it("names the replacement made for this order's return, and its own birth", () => {
+    expect(
+      historyNoteLabel(
+        makeEntry({
+          note: OrderStatusHistoryEntityNote.REPLACEMENT_ORDER_CREATED,
+        }),
+      ),
+    ).toBe(dict.orderStatus.replacementOrderCreatedHistoryNote);
+    expect(
+      historyNoteLabel(
+        makeEntry({
+          note: OrderStatusHistoryEntityNote.REPLACEMENT_FOR_RETURN,
+        }),
+      ),
+    ).toBe(dict.orderStatus.replacementForReturnHistoryNote);
+  });
+});

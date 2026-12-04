@@ -64,3 +64,47 @@ describe("OrderCreateView — copyOf", () => {
     expect(screen.getByRole("button", { name: t.submit })).toBeInTheDocument();
   });
 });
+
+/** TASK-2049: `/orders/new?replacementOf=<returnId>` starts from the return. */
+describe("OrderCreateView — replacementOf", () => {
+  const RETURN = "a3f08d12-0000-4000-8000-000000000001";
+  const url = `*/api/admin/returns/${RETURN}/replacement-draft`;
+
+  it("loads the return's draft and starts the replacement form from it", async () => {
+    server.use(
+      http.get(url, () =>
+        HttpResponse.json({
+          data: { ...DRAFT, replacementOfReturnId: RETURN, offsetKop: 54900 },
+        }),
+      ),
+    );
+
+    renderWithProviders(<OrderCreateView replacementOf={RETURN} />);
+
+    expect(
+      await screen.findByRole("link", { name: t.replacementReturnLink }),
+    ).toHaveAttribute("href", `/returns/${RETURN}`);
+    expect(screen.getByText(t.summaryOffset)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["RETURN_REPLACEMENT_EXISTS", t.replacementExists],
+    ["RETURN_NOT_REPLACEABLE", t.replacementNotReplaceable],
+  ])("explains a refused draft (%s) and links back", async (code, message) => {
+    server.use(
+      http.get(url, () =>
+        HttpResponse.json(
+          { statusCode: 409, error: code, message: "refused" },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    renderWithProviders(<OrderCreateView replacementOf={RETURN} />);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: t.replacementBackToReturn }),
+    ).toHaveAttribute("href", `/returns/${RETURN}`);
+  });
+});

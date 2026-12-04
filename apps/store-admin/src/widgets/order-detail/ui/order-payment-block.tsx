@@ -452,6 +452,16 @@ function JournalRow({
     entry.actorName ??
     (LIQPAY_KINDS.includes(entry.kind) ? m.actorLiqPay : m.actorSystem);
   const name = entryName(entry);
+  // TASK-2049: an offset carrying BOTH a return and the other order is that
+  // return's credit moving into its replacement order — not a copy's «Залік».
+  // (The IN half on the replacement has no `returnId`, so it keeps the
+  // generic wording.)
+  const kindLabel =
+    entry.kind === MoneyEntryKind.OFFSET_TO_ORDER &&
+    entry.returnId &&
+    entry.counterpartOrderId
+      ? m.offsetReplacementOut
+      : moneyKindLabel(entry.kind);
 
   return (
     <li
@@ -470,7 +480,7 @@ function JournalRow({
             (reversed || voided) && "line-through",
           )}
         >
-          {moneyKindLabel(entry.kind)}
+          {kindLabel}
         </span>
         <span
           className={cn(

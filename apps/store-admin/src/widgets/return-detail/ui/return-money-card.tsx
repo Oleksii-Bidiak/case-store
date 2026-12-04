@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getAdminOrderReturnControllerFindForOrderQueryKey,
@@ -11,6 +12,7 @@ import {
   type ReturnEntity,
 } from "@/entities/return";
 import {
+  formatOrderNumber,
   getAdminOrderControllerFindAllQueryKey,
   getAdminOrderControllerFindByIdQueryKey,
   getAdminOrderControllerGetAllowedTransitionsQueryKey,
@@ -74,6 +76,12 @@ const MONEY_STATUSES: readonly string[] = [
  * the credit: the server pays out on RECEIVED). The figures come from the
  * order's `GET …/money` (`orders:read`); without it, from the return itself,
  * with no journal.
+ *
+ * A REPLACEMENT decision carries a credit too (TASK-2049, «Заміна із
+ * заліком»), but it is never paid out — the API refuses it
+ * (`MONEY_RETURN_NOT_REFUND`). The card then names the amount «Залік на
+ * заміну», offers no «Виплатити», and once the replacement order exists says
+ * which order the credit went to. «Зменшити» stays: the API allows it.
  */
 export function ReturnMoneyCard({ rma }: { rma: ReturnEntity }) {
   const { can } = useAuth();
@@ -84,8 +92,9 @@ export function ReturnMoneyCard({ rma }: { rma: ReturnEntity }) {
     query: { ...OPERATIONAL_LIST_QUERY, enabled: canReadOrder },
   });
 
+  const isReplacement = rma.decision === ReturnDecision.REPLACEMENT;
   if (
-    rma.decision !== ReturnDecision.REFUND ||
+    (rma.decision !== ReturnDecision.REFUND && !isReplacement) ||
     rma.creditKop == null ||
     !MONEY_STATUSES.includes(rma.status)
   ) {
@@ -138,7 +147,9 @@ export function ReturnMoneyCard({ rma }: { rma: ReturnEntity }) {
       <dl className="flex flex-col gap-1.5 text-sm">
         {/* One dt with two dd: the amount and, once lowered, why. */}
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-          <dt className="text-muted-foreground">{r.creditLabel}</dt>
+          <dt className="text-muted-foreground">
+            {isReplacement ? r.replacementCreditLabel : r.creditLabel}
+          </dt>
           <dd className="flex items-baseline gap-2">
             <ReduceCreditAction
               rma={rma}
@@ -158,7 +169,9 @@ export function ReturnMoneyCard({ rma }: { rma: ReturnEntity }) {
             </dd>
           ) : null}
         </div>
-        {paidOutKop > 0 ? (
+        {/* Under a replacement the offset itself counts as paid out — the
+            line below names the order it went to instead. */}
+        {paidOutKop > 0 && !isReplacement ? (
           <div className="flex items-baseline justify-between gap-3">
             <dt className="text-muted-foreground">{r.paidOutLabel}</dt>
             <dd className="text-foreground tabular-nums">
@@ -168,7 +181,24 @@ export function ReturnMoneyCard({ rma }: { rma: ReturnEntity }) {
         ) : null}
       </dl>
 
-      {!goodsBack ? (
+      {isReplacement ? (
+        rma.replacementOrderId ? (
+          <Link
+            href={`/orders/${rma.replacementOrderId}`}
+            className="w-fit rounded-xs text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {r.replacementOffsetTo(
+              formatOrderNumber(
+                rma.replacementOrderNumber ?? rma.replacementOrderId,
+              ),
+            )}
+          </Link>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {r.replacementCreditHint}
+          </p>
+        )
+      ) : !goodsBack ? (
         <p className="text-xs text-muted-foreground">{r.awaitingGoods}</p>
       ) : owedKop > 0 && money ? (
         <DueLine
@@ -180,7 +210,9 @@ export function ReturnMoneyCard({ rma }: { rma: ReturnEntity }) {
       ) : null}
 
       {!canReadOrder ? (
-        <p className="text-xs text-muted-foreground">{r.payoutsNoAccess}</p>
+        isReplacement ? null : (
+          <p className="text-xs text-muted-foreground">{r.payoutsNoAccess}</p>
+        )
       ) : moneyQuery.isLoading ? (
         <p className="text-xs text-muted-foreground">{r.loading}</p>
       ) : !money ? (
@@ -188,7 +220,12 @@ export function ReturnMoneyCard({ rma }: { rma: ReturnEntity }) {
           {r.loadError}
         </p>
       ) : (
-        <Payouts money={money} returnId={rma.id} onWritten={onWritten} />
+        <Payouts
+          money={money}
+          returnId={rma.id}
+          onWritten={onWritten}
+          replacement={isReplacement}
+        />
       )}
     </section>
   );
@@ -251,18 +288,27 @@ function Payouts({
   money,
   returnId,
   onWritten,
+  replacement = false,
 }: {
   money: OrderMoneyEntity;
   returnId: string;
   onWritten: (fresh: OrderMoneyEntity | null) => void;
+  /**
+   * A REPLACEMENT return (TASK-2049): the offset into the replacement order
+   * carries this `returnId` too, but it is not a payout — and with no cash
+   * payout made before the decision there is no list to show.
+   */
+  replacement?: boolean;
 }) {
   const headingId = useId();
   const payouts = money.entries.filter(
     (entry) =>
       entry.returnId === returnId &&
       entry.direction === MoneyDirection.OUT &&
-      entry.reversalOfId === null,
+      entry.reversalOfId === null &&
+      !(replacement && entry.kind === MoneyEntryKind.OFFSET_TO_ORDER),
   );
+  if (replacement && payouts.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-2">

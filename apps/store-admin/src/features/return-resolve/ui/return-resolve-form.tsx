@@ -442,8 +442,18 @@ function ReturnResolveEditor({ rma, money }: ReturnResolveFormProps) {
         {d.nextReceived(rma.restockedAt !== null)}
       </p>
     );
+  } else if (
+    rma.status === ReturnEntityStatus.RECEIVED &&
+    rma.decision === ReturnDecision.REPLACEMENT
+  ) {
+    // TASK-2049: the goods are here; what is left is the replacement order.
+    step = (
+      <p className="text-sm text-muted-foreground">
+        {d.nextReceivedReplacement(Boolean(rma.replacementOrderId))}
+      </p>
+    );
   } else if (rma.status === ReturnEntityStatus.RECEIVED) {
-    // A repair or a replacement: the goods are here, no money goes back.
+    // A repair (or a legacy row): the goods are here, no money goes back.
     step = (
       <p className="text-sm text-muted-foreground">
         {d.nextReceivedNoRefund(

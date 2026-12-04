@@ -1,8 +1,13 @@
 import { http, HttpResponse } from "msw";
-import { renderWithProviders, screen, within } from "@/shared/test/render";
+import {
+  renderWithProviders,
+  screen,
+  waitFor,
+  within,
+} from "@/shared/test/render";
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
-import { formatDateTime } from "@/shared/lib";
+import { formatDateTime, formatKop } from "@/shared/lib";
 import { formatOrderNumber } from "@/entities/order";
 import { returnDecisionLabel, returnStatusLabel } from "@/entities/return";
 import { OrderReturnsSection } from "./order-returns-section";
@@ -353,5 +358,76 @@ describe("OrderReturnsSection — what each return holds (TASK-1962)", () => {
 
     await findRow("ret00002-bbbb");
     expect(lookups.count).toBe(1);
+  });
+});
+
+// TASK-2049: a credit is owed in cash only under REFUND; under REPLACEMENT it
+// waits to be offset into the replacement order.
+describe("OrderReturnsSection — what is owed on a return (TASK-2049)", () => {
+  const plain = (value: string | null) => (value ?? "").replace(/\s/g, " ");
+  const owed = plain(dict.returnMoney.owedToCustomer(formatKop(79900)));
+  const credit = plain(dict.orderMoney.replacementCredit(formatKop(79900)));
+
+  function serveMoney(returnId: string) {
+    server.use(
+      http.get("*/api/admin/orders/:orderId/money", () =>
+        HttpResponse.json({
+          data: {
+            orderId: ORDER_ID,
+            orderStatus: "DELIVERED",
+            paymentStatus: "PAID",
+            entries: [],
+            returns: [
+              {
+                returnId,
+                status: "RECEIVED",
+                creditKop: 79900,
+                creditReason: null,
+                paidOutKop: 0,
+                owedKop: 79900,
+              },
+            ],
+            totals: {
+              totalKop: 239700,
+              paidKop: 239700,
+              refundedKop: 0,
+              returnCreditKop: 79900,
+              balanceKop: -79900,
+            },
+          },
+        }),
+      ),
+    );
+  }
+
+  it("says «Винні покупцю» on a received REFUND return", async () => {
+    serveReturns([
+      makeReturn("ret00001-aaaa", { status: "RECEIVED", decision: "REFUND" }),
+    ]);
+    serveMoney("ret00001-aaaa");
+    renderWithProviders(<OrderReturnsSection orderId={ORDER_ID} />, {
+      auth: READER,
+    });
+
+    const row = await findRow("ret00001-aaaa");
+    await waitFor(() => expect(plain(row.textContent)).toContain(owed));
+    expect(plain(row.textContent)).not.toContain(credit);
+  });
+
+  it("says «Залік на заміну», never «Винні покупцю», on a REPLACEMENT return", async () => {
+    serveReturns([
+      makeReturn("ret00001-aaaa", {
+        status: "RECEIVED",
+        decision: "REPLACEMENT",
+      }),
+    ]);
+    serveMoney("ret00001-aaaa");
+    renderWithProviders(<OrderReturnsSection orderId={ORDER_ID} />, {
+      auth: READER,
+    });
+
+    const row = await findRow("ret00001-aaaa");
+    await waitFor(() => expect(plain(row.textContent)).toContain(credit));
+    expect(plain(row.textContent)).not.toContain(owed);
   });
 });
