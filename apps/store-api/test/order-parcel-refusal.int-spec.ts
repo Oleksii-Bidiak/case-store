@@ -350,7 +350,39 @@ describe('OrderService.refuseParcel (integration, TASK-2050)', () => {
     expect(after.balanceKop).toBe(-TOTAL_KOP);
   });
 
-  // ─── (e) the order comes back to life ──────────────────────────────────────
+  // The service checks the version before the write, so in the test above either
+  // check may stop the loser. Here both writes go straight to the repository: only
+  // the guard inside the transaction is left to stop the second one.
+  it('lets the status write itself stop the second refusal from the same version', async () => {
+    const orderId = await shippedOrder(PaymentMethod.ON_DELIVERY, 0);
+    const { updatedAt, paymentStatus } = await read(orderId);
+
+    const write = (reason: OrderRefusalReason) =>
+      repo.updateStatus(
+        orderId,
+        OrderStatus.SHIPPED,
+        OrderStatus.CANCELLED,
+        paymentStatus,
+        userId,
+        {
+          expectedUpdatedAt: updatedAt,
+          note: OrderHistoryNote.PARCEL_REFUSED,
+          refusal: { reason, note: null },
+        },
+      );
+    const results = await Promise.allSettled([
+      write(OrderRefusalReason.REFUSED_AT_PICKUP),
+      write(OrderRefusalReason.NOT_PICKED_UP),
+    ]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toMatchObject({ response: { error: 'ORDER_STALE' } });
+    expect(await refusalRows(orderId)).toHaveLength(1);
+  });
+
+  // ─── (e)the order comes back to life ──────────────────────────────────────
 
   it('clears the refusal when the order is revived before the parcel came back', async () => {
     const orderId = await shippedOrder(PaymentMethod.ON_DELIVERY, 0);

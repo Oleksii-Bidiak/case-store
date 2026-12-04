@@ -918,6 +918,19 @@ describe("AdminOrderTable — the derived marks of B-1 (TASK-470/471/472)", () =
     ).toBeInTheDocument();
   });
 
+  it("reads «Скасовано · відмова» on a refused parcel (TASK-2050)", async () => {
+    stubRow({
+      status: "CANCELLED",
+      paymentStatus: "PENDING",
+      refusalReason: "NOT_PICKED_UP",
+      parcelReturning: true,
+    });
+    renderWithProviders(<AdminOrderTable />);
+    expect(
+      (await table()).getByText(dict.orderStatus.cancelledRefusal),
+    ).toBeInTheDocument();
+  });
+
   it("draws no mark at all on an ordinary paid order", async () => {
     stubRow({ status: "PROCESSING", paymentStatus: "PAID" });
     renderWithProviders(<AdminOrderTable />);
