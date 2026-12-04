@@ -16918,6 +16918,50 @@
         ]
       }
     },
+    "/api/payments/guest/{token}/checkout": {
+      "post": {
+        "operationId": "paymentControllerCreateGuestCheckout",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "description": "Opaque access token from the confirmation email",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed provider handoff",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentCheckoutResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No order for this token, or the link has expired (deliberately indistinguishable)"
+          },
+          "409": {
+            "description": "Order is already paid or cannot be paid; `PAYMENT_CHECKOUT_RESERVATION_EXPIRED` — the reservation deadline has passed"
+          },
+          "429": {
+            "description": "Too many requests — rate limit exceeded"
+          },
+          "503": {
+            "description": "Online payment is not configured"
+          }
+        },
+        "summary": "Start an online payment for an order (guest link)",
+        "tags": [
+          "Payments"
+        ]
+      }
+    },
     "/api/admin/payments/orders/{orderId}": {
       "get": {
         "operationId": "adminListOrderPayments",

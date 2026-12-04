@@ -3,11 +3,12 @@ import { createHash } from 'crypto';
 /**
  * The path segment after `/orders/guest/`: the raw guest order access token
  * (`GET /orders/guest/:token`, and since TASK-679
- * `/orders/guest/:token/notifications/telegram[/link]`). Anyone holding it can
- * read the order for up to 60 days, so it is a credential and does not belong
- * in a log line or an error tracker.
+ * `/orders/guest/:token/notifications/telegram[/link]`), and the segment after
+ * `/payments/guest/` (`POST /payments/guest/:token/checkout`, TASK-2033). Anyone
+ * holding it can read the order for up to 60 days, so it is a credential and
+ * does not belong in a log line or an error tracker.
  */
-const GUEST_ORDER_TOKEN_SEGMENT = /(\/orders\/guest\/)([^/?#]+)/g;
+const GUEST_ORDER_TOKEN_SEGMENT = /(\/(?:orders|payments)\/guest\/)([^/?#]+)/g;
 
 /**
  * Mask the secrets a request URL may carry in its PATH before the URL is logged.

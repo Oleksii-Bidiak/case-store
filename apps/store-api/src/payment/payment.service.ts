@@ -91,8 +91,16 @@ export class PaymentService implements ProviderRefundPort {
    *   or (`PAYMENT_CHECKOUT_RESERVATION_EXPIRED`) its reservation deadline has passed.
    * @throws BadRequestException (`DELIVERY_PAYMENT_NOT_ALLOWED`) when the order's
    *   delivery method admits no online payment (OTHER — shipping not quoted yet).
+   *
+   * `resultPath` is the storefront path LiqPay sends the buyer back to; the
+   * default is the account confirmation page. The guest door passes the guest
+   * order page, because the confirmation page sends a visitor with no session to
+   * /login (TASK-2033).
    */
-  async createCheckout(order: OrderEntity): Promise<PaymentCheckoutEntity> {
+  async createCheckout(
+    order: OrderEntity,
+    options: { resultPath?: string } = {},
+  ): Promise<PaymentCheckoutEntity> {
     if (!this.provider.isConfigured()) {
       throw new ServiceUnavailableException('Online payment is not available');
     }
@@ -148,7 +156,7 @@ export class PaymentService implements ProviderRefundPort {
       amount: payment.amount.toString(),
       currency: payment.currency,
       description: `Замовлення №${order.id.slice(0, 8)}`,
-      resultUrl: `${this.storefrontOrigin()}/orders/${order.id}/confirmation`,
+      resultUrl: `${this.storefrontOrigin()}${options.resultPath ?? `/orders/${order.id}/confirmation`}`,
       callbackUrl: `${this.apiOrigin()}/api/payments/${this.provider.key}/callback`,
       // TASK-352 (a): the page stops taking money when the reservation lapses,
       // so a page opened at 14:25 cannot charge at 14:35 for an order the TTL

@@ -9,6 +9,7 @@ import { NewsletterController } from '../newsletter/newsletter.controller';
 import { OrderController } from '../order/order.controller';
 import { GuestOrderNotificationController } from '../order/guest-order-notification.controller';
 import { GuestReturnController } from '../order/returns/guest-return.controller';
+import { GuestPaymentController } from '../payment/guest-payment.controller';
 import { LiqPayWebhookController } from '../payment/liqpay-webhook.controller';
 import { ProductController } from '../product/product.controller';
 import { ReviewController } from '../review/review.controller';
@@ -73,6 +74,8 @@ describe('Fail-closed route classification', () => {
       ['POST /api/orders/guest/:token/returns', GuestReturnController.prototype.create],
       // TASK-2010: both create an account with no session in front of them.
       ['POST /api/orders/guest/:token/account', OrderController.prototype.createGuestOrderAccount],
+      // TASK-2033: reopens payment from the guest link — the path segment is the credential.
+      ['POST /api/payments/guest/:token/checkout', GuestPaymentController.prototype.createCheckout],
       ['POST /api/auth/account-setup/confirm', AuthController.prototype.confirmAccountSetup],
       ['POST /api/auth/checkout/email-status', AuthController.prototype.checkoutEmailStatus],
       // TASK-2010 review: open to guests now, so an anonymous code-guessing oracle.

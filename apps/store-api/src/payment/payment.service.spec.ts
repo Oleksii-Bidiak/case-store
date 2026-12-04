@@ -253,6 +253,16 @@ describe('PaymentService', () => {
       );
     });
 
+    // TASK-2033: a guest has no session, and the confirmation page sends them to
+    // /login — the guest door returns them to their own link instead.
+    it('returns to the given storefront path when the caller passes one', async () => {
+      await buildService().createCheckout(makeOrder(), { resultPath: '/orders/guest/abc123' });
+
+      expect(providerMock.createCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({ resultUrl: 'https://shop.test/orders/guest/abc123' }),
+      );
+    });
+
     it('refuses to open an attempt for an already-paid order', async () => {
       await expect(
         buildService().createCheckout(makeOrder({ paymentStatus: PaymentStatus.PAID })),

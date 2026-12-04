@@ -16,6 +16,8 @@ describe('redactUrlSecrets', () => {
       `/api/orders/guest/[token:${REF}]/notifications/telegram/link`,
     ],
     [`/api/orders/guest/${TOKEN}?x=1`, `/api/orders/guest/[token:${REF}]?x=1`],
+    // TASK-2033: the guest's payment door carries the same credential.
+    [`/api/payments/guest/${TOKEN}/checkout`, `/api/payments/guest/[token:${REF}]/checkout`],
   ])('masks the guest order token in %s', (url, expected) => {
     expect(redactUrlSecrets(url)).toBe(expected);
     expect(redactUrlSecrets(url)).not.toContain(TOKEN);
