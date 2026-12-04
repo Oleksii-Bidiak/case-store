@@ -84,6 +84,23 @@ export function homeBlocksOrDefault(
 }
 
 /**
+ * Is the subscribe form switched on (TASK-2698)? One switch rules subscription
+ * everywhere — the NEWSLETTER block's publish toggle in admin «Головна» — so
+ * `/promo` asks this of the same public block list the homepage draws: an empty
+ * list means the default order, which has the block. A failed read hides the
+ * form: unlike the homepage, `/promo` has its own content to show, and an
+ * unconfirmed switch must not put back a form the owner took away.
+ */
+export function homeShowsNewsletter(
+  blocks: readonly PublicHomeBlockEntity[] | null,
+): boolean {
+  if (blocks === null) return false;
+  return homeBlocksOrDefault(blocks).some(
+    (block) => block.type === "NEWSLETTER",
+  );
+}
+
+/**
  * The product listings the server prefetches so the first HTML carries product
  * links (TASK-563): the first tab of every TABS block that has to query its own
  * products — i.e. one with no usable carousel tab. Blocks resolving to the same

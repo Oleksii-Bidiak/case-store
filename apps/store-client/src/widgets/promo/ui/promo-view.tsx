@@ -22,16 +22,22 @@ interface PromoViewProps {
    * params builder the server prefetches with.
    */
   deals?: ReactNode;
+  /**
+   * Whether the subscribe block is drawn (TASK-2698). One switch rules
+   * subscription everywhere: the homepage NEWSLETTER block's publish toggle in
+   * admin «Головна». The route reads it; left out, the form stays hidden.
+   */
+  showNewsletter?: boolean;
 }
 
 /**
  * PromoView — the Акції (promo) page from the Promo.dc.html import: a gradient
  * hero, the weekly coupon tickets, the on-sale catalogue
  * (the `deals` slot, under its own heading and the hero CTA's `#deals` anchor)
- * and a subscribe block. Server component shell; the interactive parts
- * (copy, subscribe) are client sub-widgets.
+ * and, while the newsletter is switched on, a subscribe block. Server component
+ * shell; the interactive parts (copy, subscribe) are client sub-widgets.
  */
-export function PromoView({ deals }: PromoViewProps) {
+export function PromoView({ deals, showNewsletter = false }: PromoViewProps) {
   const d = dict.promo;
 
   // `relative`: the containing block of the `PromoScrollAnchor` the deals
@@ -100,7 +106,7 @@ export function PromoView({ deals }: PromoViewProps) {
         </h2>
         {deals}
       </section>
-      <PromoNewsletter />
+      {showNewsletter && <PromoNewsletter />}
     </div>
   );
 }

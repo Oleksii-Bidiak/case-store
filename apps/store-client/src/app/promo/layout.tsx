@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { PromoView } from "@/widgets/promo";
 import { PAGE_CONTAINER } from "@/shared/config";
 import { PrefetchBoundary } from "@/shared/api/prefetch-boundary";
+import { fetchHomeBlocks } from "@/shared/api/carousels-server";
 import { getListActiveDiscountsQueryOptions } from "@/shared/api/generated/discounts/discounts";
 import {
   createServerQueryClient,
@@ -9,6 +10,7 @@ import {
   prefetchQueries,
   serverRequestOptions,
 } from "@/shared/api/query-prefetch-server";
+import { homeShowsNewsletter } from "../home-blocks";
 
 /**
  * The static frame of `/promo` (TASK-869): container, breadcrumb, hero,
@@ -29,6 +31,11 @@ import {
  * is one small public query under the same 5 s deadline as every server
  * prefetch; if it fails, `PromoCoupons` falls back to fetching on the client
  * behind its placeholder, i.e. the behaviour before this prefetch existed.
+ *
+ * The subscribe block follows the homepage's NEWSLETTER block (TASK-2698): one
+ * publish switch in admin «Головна» hides subscription on both pages. The block
+ * list is the homepage's own public read, tagged `home-blocks`, so an admin
+ * write purges it here too; a failed read hides the form.
  */
 export default async function PromoLayout({
   children,
@@ -36,14 +43,20 @@ export default async function PromoLayout({
   children: ReactNode;
 }) {
   const queryClient = createServerQueryClient();
-  await prefetchQueries(queryClient, [
-    getListActiveDiscountsQueryOptions({ request: serverRequestOptions() }),
+  const [, homeBlocks] = await Promise.all([
+    prefetchQueries(queryClient, [
+      getListActiveDiscountsQueryOptions({ request: serverRequestOptions() }),
+    ]),
+    fetchHomeBlocks(),
   ]);
 
   return (
     <div className={`${PAGE_CONTAINER} pt-5.5 pb-16`}>
       <PrefetchBoundary state={dehydrateForClient(queryClient)}>
-        <PromoView deals={children} />
+        <PromoView
+          deals={children}
+          showNewsletter={homeShowsNewsletter(homeBlocks)}
+        />
       </PrefetchBoundary>
     </div>
   );

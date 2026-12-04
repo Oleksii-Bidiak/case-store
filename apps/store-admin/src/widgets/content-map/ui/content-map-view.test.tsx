@@ -214,9 +214,9 @@ describe("ContentMapView — tabs and the page schema (ДЩ1)", () => {
     stubAll();
     renderMap();
 
-    expect(tab(c.tabs.home)).toHaveTextContent("8");
+    expect(tab(c.tabs.home)).toHaveTextContent("9");
     expect(tab(c.tabs.all)).toHaveTextContent("4");
-    expect(tab(c.tabs.promo)).toHaveTextContent("2");
+    expect(tab(c.tabs.promo)).toHaveTextContent("3");
     expect(tab(c.tabs.info)).toHaveTextContent("2");
     expect(tab(c.tabs.blog)).toHaveTextContent("1");
     expect(tab(c.tabs.legal)).toHaveTextContent("1");
@@ -239,6 +239,7 @@ describe("ContentMapView — tabs and the page schema (ДЩ1)", () => {
       "carousel-tabs",
       "promo-banner",
       "carousel-rails",
+      "newsletter",
       "site-contact",
     ]);
     expect(
@@ -398,6 +399,69 @@ describe("ContentMapView — zone state (ДЩ1–ДЩ3)", () => {
       ),
     ).toBeInTheDocument();
     expect(within(home).getByText(c.homeBlocksEmpty(1))).toBeInTheDocument();
+  });
+
+  // TASK-2698: the NEWSLETTER block's publish switch rules the subscribe form
+  // on the homepage AND on /promo — the zone says which way it is set, on both
+  // tabs, and links to «Головна» where it is flipped.
+  it("«Підписка на розсилку»: the block's switch, on «Головна» and «Акції»", async () => {
+    stubAll();
+    const newsletter = (status: string) => ({
+      id: "newsletter",
+      type: "NEWSLETTER",
+      sortOrder: 6,
+      status,
+      carousel: null,
+      tabs: [],
+      isSystem: true,
+      isEmpty: false,
+    });
+    server.use(
+      http.get("*/api/admin/home-blocks", () =>
+        HttpResponse.json({ data: [newsletter("PUBLISHED")] }),
+      ),
+    );
+    renderMap();
+
+    const home = zoneCard("newsletter");
+    expect(await within(home).findByText(c.blockShown)).toBeInTheDocument();
+    expect(
+      within(home).getByRole("link", {
+        name: c.editAria(c.zones.newsletter.source, c.zones.newsletter.target),
+      }),
+    ).toHaveAttribute("href", "/home");
+
+    await userEvent.click(tab(c.tabs.promo));
+    const promo = zoneCard("newsletter");
+    expect(within(promo).getByText(c.blockShown)).toBeInTheDocument();
+    expect(within(promo).getByText(c.newsletterPromoWhere)).toBeInTheDocument();
+  });
+
+  it("«Підписка на розсилку» says the form is hidden once the block is off", async () => {
+    stubAll();
+    server.use(
+      http.get("*/api/admin/home-blocks", () =>
+        HttpResponse.json({
+          data: [
+            {
+              id: "newsletter",
+              type: "NEWSLETTER",
+              sortOrder: 6,
+              status: "DRAFT",
+              carousel: null,
+              tabs: [],
+              isSystem: true,
+              isEmpty: false,
+            },
+          ],
+        }),
+      ),
+    );
+    renderMap();
+
+    expect(
+      await within(zoneCard("newsletter")).findByText(c.blockHidden),
+    ).toBeInTheDocument();
   });
 
   it("says what the contacts form has filled", async () => {
