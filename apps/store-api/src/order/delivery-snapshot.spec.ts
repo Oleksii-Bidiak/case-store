@@ -36,6 +36,16 @@ describe('buildDeliverySnapshot — Nova Poshta estimate (TASK-2054)', () => {
     expect(snapshot).not.toHaveProperty('npShippingEstimate');
   });
 
+  // MX review of TASK-2054: a zero estimate is no estimate — the snapshot is the
+  // one place every reader (card, storefront, mail) takes it from.
+  it.each(['0.00', '0', '-5.00', 'abc'])('writes no key for an estimate of %s', (estimate) => {
+    const snapshot = buildDeliverySnapshot(address, DeliveryMethod.NOVA_POSHTA, {
+      npShippingEstimate: estimate,
+    });
+
+    expect(snapshot).not.toHaveProperty('npShippingEstimate');
+  });
+
   it('drops a stale estimate on a rebuild that does not pass one', () => {
     const stale = { ...address, npShippingEstimate: '60.00' };
 

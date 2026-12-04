@@ -120,7 +120,10 @@ export function buildDeliverySnapshot(
       ...base,
       deliveryMethod: method,
       carrier: 'NOVA_POSHTA',
-      ...(options.npShippingEstimate ? { npShippingEstimate: options.npShippingEstimate } : {}),
+      // A zero or unreadable estimate is no estimate (MX review of TASK-2054).
+      ...(Number(options.npShippingEstimate) > 0
+        ? { npShippingEstimate: options.npShippingEstimate }
+        : {}),
     };
   }
 
