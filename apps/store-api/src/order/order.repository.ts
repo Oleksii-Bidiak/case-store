@@ -640,16 +640,20 @@ export class OrderRepository {
       stock: number;
       isActive: boolean;
       category: { isActive: boolean; ancestorsActive: boolean };
+      deletedAt: Date | null;
     }>
   > {
+    // Deleted products are read too (MX review of TASK-2442): one deleted while
+    // the operator was building the order is refused as a named, coded line.
     return this.prisma.product.findMany({
-      where: { id: { in: productIds }, deletedAt: null },
+      where: { id: { in: productIds } },
       select: {
         id: true,
         name: true,
         price: true,
         stock: true,
         isActive: true,
+        deletedAt: true,
         category: { select: { isActive: true, ancestorsActive: true } },
       },
     });

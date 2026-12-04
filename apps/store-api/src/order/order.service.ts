@@ -1993,7 +1993,7 @@ export class OrderService {
       if (!product) {
         throw new BadRequestException('One of the selected products no longer exists');
       }
-      if (!product.isActive || !isCategoryOnSale(product.category)) {
+      if (product.deletedAt || !product.isActive || !isCategoryOnSale(product.category)) {
         if (!refused.has(line.productId)) {
           refused.set(line.productId, {
             productId: line.productId,

@@ -2635,6 +2635,7 @@ describe('OrderService', () => {
       stock: 10,
       isActive: true,
       category: { isActive: true, ancestorsActive: true },
+      deletedAt: null as Date | null,
     };
 
     const dto = {
@@ -3129,6 +3130,47 @@ describe('OrderService', () => {
 
       expect(error).toBeInstanceOf(OrderLinesRefusedException);
       expect(error.getStatus()).toBe(400);
+      expect(error.getResponse()).toMatchObject({ error: 'PRODUCT_UNAVAILABLE' });
+      expect(error.lines).toEqual([
+        {
+          productId: 'product-uuid-1',
+          name: 'iPhone 15 Pro Case',
+          reason: 'INSUFFICIENT_STOCK',
+          available: 1,
+        },
+        { productId: 'product-uuid-2', name: 'Screen Protector', reason: 'UNAVAILABLE' },
+      ]);
+      expect(orderRepositoryMock.createManual).not.toHaveBeenCalled();
+    });
+
+    // MX review of TASK-2442: a product deleted while the operator was building
+    // the order is a coded UNAVAILABLE line next to the other refusals, not an
+    // uncoded English 400 that hides them.
+    it('reports a product deleted since it was picked as an UNAVAILABLE line, with the rest', async () => {
+      orderRepositoryMock.findOrderableProducts.mockResolvedValue([
+        { ...catalogueProduct, stock: 1 },
+        {
+          ...catalogueProduct,
+          id: 'product-uuid-2',
+          name: 'Screen Protector',
+          deletedAt: new Date('2026-12-01T10:00:00Z'),
+        },
+      ]);
+
+      const error = (await service
+        .adminCreateOrder(
+          {
+            ...dto,
+            items: [
+              { productId: 'product-uuid-1', quantity: 2 },
+              { productId: 'product-uuid-2', quantity: 1 },
+            ],
+          },
+          ADMIN_ID,
+        )
+        .catch((e: unknown) => e)) as OrderLinesRefusedException;
+
+      expect(error).toBeInstanceOf(OrderLinesRefusedException);
       expect(error.getResponse()).toMatchObject({ error: 'PRODUCT_UNAVAILABLE' });
       expect(error.lines).toEqual([
         {
