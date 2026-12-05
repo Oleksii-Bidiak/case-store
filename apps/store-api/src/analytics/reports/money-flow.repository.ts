@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { MoneyDirection, MoneyEntryKind, MoneyProviderState, Prisma } from '@prisma/client';
-import { orderNumber } from '../../mail';
 // eslint-disable-next-line local/no-deep-module-import -- cycle: order barrel > order.module > order.repository > dashboard barrel > dashboard.module > reports.module > this file
 import { actorDisplayName } from '../../order/order-money.repository';
 // eslint-disable-next-line local/no-deep-module-import -- same cycle as above
@@ -45,7 +44,7 @@ export interface MoneyFlowEntryRow {
   occurredAt: Date;
   createdAt: Date;
   orderId: string;
-  /** The short number the admin prints as `#XXXXXXXX` (first 8 id chars, uppercased). */
+  /** The human order number the admin prints as `#10045` — its digits (TASK-2051). */
   orderNumber: string;
   direction: MoneyDirection;
   kind: MoneyEntryKind;
@@ -198,6 +197,7 @@ export class MoneyFlowRepository {
           actor: {
             select: { email: true, originalEmail: true, firstName: true, lastName: true },
           },
+          order: { select: { number: true } },
         },
       }),
       this.prisma.orderMoneyEntry.count({ where }),
@@ -211,7 +211,7 @@ export class MoneyFlowRepository {
           occurredAt: entry.occurredAt,
           createdAt: entry.createdAt,
           orderId: entry.orderId,
-          orderNumber: orderNumber(entry.orderId),
+          orderNumber: String(entry.order.number),
           direction: entry.direction,
           kind: entry.kind,
           amountKop: entry.amountKop,

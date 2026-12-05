@@ -211,6 +211,8 @@ export interface OrderAddonSnapshot {
  */
 export interface OrderWithItems {
   id: string;
+  /** The human order number, `#10045` (TASK-2051). */
+  number: number;
   /**
    * Null on a guest order (TASK-338). Exactly one of `userId` and the guest
    * contact block below is populated; the application holds that invariant,
@@ -294,8 +296,10 @@ export interface OrderWithItems {
   accessTokenIssuedAt?: Date | null;
   /** The original of a «Створити копію» copy (TASK-2048); null otherwise. */
   copiedFromId?: string | null;
+  /** The original's number (TASK-2051) — admin reads only; null when not a copy. */
+  copiedFrom?: { number: number } | null;
   /** The copies made of this order (TASK-2048), oldest first — admin reads only. */
-  copies?: Array<{ id: string; createdAt?: Date }>;
+  copies?: Array<{ id: string; number: number; createdAt?: Date }>;
   /**
    * Admin reads only, and NARROWED (TASK-2048): at most the one history row of a
    * «Створити копію» that cancelled this order (note COPIED_TO_ORDER into
@@ -753,6 +757,7 @@ export interface ManualOrderParams {
  */
 export interface OrderCopySource {
   id: string;
+  number: number;
   status: OrderStatus;
   restockedAt: Date | null;
   userId: string | null;

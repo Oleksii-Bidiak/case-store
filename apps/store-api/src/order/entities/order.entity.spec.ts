@@ -43,6 +43,7 @@ function buildItem(overrides: Partial<OrderItemRow['product']> = {}, id = 'item-
 function buildOrder(overrides: Partial<OrderWithItems> = {}): OrderWithItems {
   return {
     id: 'order-1',
+    number: 10045,
     userId: 'user-1',
     status: OrderStatus.CONFIRMED,
     paymentStatus: PaymentStatus.PENDING,
@@ -332,6 +333,57 @@ describe('OrderEntity.fromPrisma — ledger money (R2 A4)', () => {
   });
 });
 
+/** TASK-2051: the number a human reads, next to the id that stays in the URL. */
+describe('OrderEntity — human number (TASK-2051)', () => {
+  it('carries the order number as an integer', () => {
+    expect(OrderEntity.fromPrisma(buildOrder()).number).toBe(10045);
+  });
+
+  it('names the original of a copy by number on reads that joined it', () => {
+    const entity = OrderEntity.fromPrisma(
+      buildOrder({ copiedFromId: 'order-0', copiedFrom: { number: 10001 } }),
+    );
+
+    expect(entity.copiedFromNumber).toBe(10001);
+  });
+
+  it('reads an order that is not a copy as a null number — and says nothing when not joined', () => {
+    expect(OrderEntity.fromPrisma(buildOrder({ copiedFrom: null })).copiedFromNumber).toBeNull();
+    expect(OrderEntity.fromPrisma(buildOrder())).not.toHaveProperty('copiedFromNumber');
+  });
+
+  it('lists the numbers of the copies in the same order as their ids', () => {
+    const entity = OrderEntity.fromPrisma(
+      buildOrder({
+        copies: [
+          { id: 'c-1', number: 10046 },
+          { id: 'c-2', number: 10050 },
+        ],
+      }),
+    );
+
+    expect(entity.copyNumbers).toEqual([10046, 10050]);
+    expect(OrderEntity.fromPrisma(buildOrder()).copyNumbers).toBeUndefined();
+  });
+
+  it('names the replacing copy by number, null when no copy replaced the order', () => {
+    const at = (iso: string) => new Date(iso);
+    const copies = [
+      { id: 'c-before', number: 10046, createdAt: at('2026-11-16T10:00:00Z') },
+      { id: 'c-replacer', number: 10047, createdAt: at('2026-11-16T11:00:00Z') },
+    ];
+
+    expect(
+      OrderEntity.fromPrisma(
+        buildOrder({ copies, statusHistory: [{ changedAt: at('2026-11-16T11:00:00Z') }] }),
+      ).replacedByNumber,
+    ).toBe(10047);
+    expect(
+      OrderEntity.fromPrisma(buildOrder({ copies, statusHistory: [] })).replacedByNumber,
+    ).toBeNull();
+  });
+});
+
 /** TASK-2048: «Копія #старе» on the copy, «Замінено на #нове» on the original. */
 describe('OrderEntity — copy links (TASK-2048)', () => {
   it('names the original of a copy', () => {
@@ -345,7 +397,14 @@ describe('OrderEntity — copy links (TASK-2048)', () => {
   });
 
   it('lists the copies on reads that joined them, oldest first as read', () => {
-    const entity = OrderEntity.fromPrisma(buildOrder({ copies: [{ id: 'c-1' }, { id: 'c-2' }] }));
+    const entity = OrderEntity.fromPrisma(
+      buildOrder({
+        copies: [
+          { id: 'c-1', number: 10046 },
+          { id: 'c-2', number: 10047 },
+        ],
+      }),
+    );
 
     expect(entity.copyIds).toEqual(['c-1', 'c-2']);
   });
@@ -359,9 +418,9 @@ describe('OrderEntity — copy links (TASK-2048)', () => {
   describe('replacedById', () => {
     const at = (iso: string) => new Date(iso);
     const copies = [
-      { id: 'c-before', createdAt: at('2026-11-16T10:00:00Z') },
-      { id: 'c-replacer', createdAt: at('2026-11-16T11:00:00Z') },
-      { id: 'c-later', createdAt: at('2026-11-16T12:00:00Z') },
+      { id: 'c-before', number: 10046, createdAt: at('2026-11-16T10:00:00Z') },
+      { id: 'c-replacer', number: 10047, createdAt: at('2026-11-16T11:00:00Z') },
+      { id: 'c-later', number: 10048, createdAt: at('2026-11-16T12:00:00Z') },
     ];
 
     it('is the first copy made with (or after) the copy-cancel of this order', () => {

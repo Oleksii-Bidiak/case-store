@@ -11,6 +11,8 @@ export {
   ORDER_NUMBER_LENGTH,
   ORDER_NUMBER_PATTERN,
   normalizeOrderNumber,
+  parseOrderNumber,
+  type ParsedOrderNumber,
 } from './order-lookup.dto';
 export { OrderListQueryDto } from './order-list-query.dto';
 export { AdminOrderListQueryDto } from './admin-order-list-query.dto';

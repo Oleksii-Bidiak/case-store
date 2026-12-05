@@ -126,6 +126,8 @@ export interface MoneyEntryRow extends MoneyEntry {
   /** First and last name, or the email; null for LiqPay/system rows and deleted accounts. */
   actorName: string | null;
   reversedById: string | null;
+  /** «Залік» rows only: the human number of `counterpartOrderId` (TASK-2051). */
+  counterpartOrderNumber: number | null;
 }
 
 /** Everything `GET /admin/orders/:orderId/money` is built from (R2 A3). */
@@ -767,6 +769,7 @@ export class OrderMoneyRepository {
           include: {
             actor: { select: ACTOR_SELECT },
             reversedBy: { select: { id: true } },
+            counterpartOrder: { select: { number: true } },
           },
         },
         returns: {
@@ -789,10 +792,11 @@ export class OrderMoneyRepository {
     return {
       ...rest,
       totalKop: toCents(total),
-      entries: moneyEntries.map(({ actor, reversedBy, ...row }) => ({
+      entries: moneyEntries.map(({ actor, reversedBy, counterpartOrder, ...row }) => ({
         ...toMoneyEntry(row),
         actorName: actor ? actorDisplayName(actor) : null,
         reversedById: reversedBy?.id ?? null,
+        counterpartOrderNumber: counterpartOrder?.number ?? null,
       })),
     };
   }

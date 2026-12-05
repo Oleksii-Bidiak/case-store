@@ -224,10 +224,10 @@ describe('AuditRepository — findRefNames (TASK-2534)', () => {
     ]);
   });
 
-  it('names a carousel by its title, an order by its short number', async () => {
+  it('names a carousel by its title, an order by its human number (TASK-2051)', async () => {
     refPrisma.carousel.findMany.mockResolvedValue([{ id: 'k1', title: 'Новинки' }]);
     refPrisma.order.findMany.mockResolvedValue([
-      { id: '7c1e4b2a-0000-4000-8000-000000000000', deletedAt: null },
+      { id: '7c1e4b2a-0000-4000-8000-000000000000', number: 10045, deletedAt: null },
     ]);
 
     await expect(repository.findRefNames('carousel', ['k1', 'k-gone'])).resolves.toEqual([
@@ -236,8 +236,11 @@ describe('AuditRepository — findRefNames (TASK-2534)', () => {
     await expect(
       repository.findRefNames('order', ['7c1e4b2a-0000-4000-8000-000000000000']),
     ).resolves.toEqual([
-      { id: '7c1e4b2a-0000-4000-8000-000000000000', name: '#7C1E4B2A', deleted: false },
+      { id: '7c1e4b2a-0000-4000-8000-000000000000', name: '#10045', deleted: false },
     ]);
+    expect(refPrisma.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { id: true, number: true, deletedAt: true } }),
+    );
   });
 
   it('names a person by name, else by the readable email of a deleted account', async () => {

@@ -281,6 +281,16 @@ describe('OrderRepository.createManualCopy (integration, TASK-2048)', () => {
       balanceKop: 0,
       paymentStatus: PaymentStatus.PAID,
     });
+
+    // TASK-2051: the journal names the other order of the pair by its number.
+    const journal = await money.findSnapshot(originalId);
+    expect(
+      journal?.entries.find((entry) => entry.kind === MoneyEntryKind.OFFSET_TO_ORDER),
+    ).toMatchObject({ counterpartOrderId: copy.id, counterpartOrderNumber: stored.number });
+    expect(
+      journal?.entries.find((entry) => entry.kind === MoneyEntryKind.BANK_TRANSFER)
+        ?.counterpartOrderNumber,
+    ).toBeNull();
   });
 
   it('refuses to cancel an original that has shipped meanwhile, writing nothing', async () => {
@@ -384,5 +394,17 @@ describe('OrderRepository.createManualCopy (integration, TASK-2048)', () => {
     const card = OrderEntity.fromPrisma((await orders.findByIdForAdmin(originalId))!);
     expect(card.copyIds).toEqual([before.order.id, replacer.order.id, later.order.id]);
     expect(card.replacedById).toBe(replacer.order.id);
+
+    // TASK-2051: the same links by human number.
+    expect(card.copyNumbers).toEqual([
+      before.order.number,
+      replacer.order.number,
+      later.order.number,
+    ]);
+    expect(card.replacedByNumber).toBe(replacer.order.number);
+    expect(card.copiedFromNumber).toBeNull();
+    const copyCard = OrderEntity.fromPrisma((await orders.findByIdForAdmin(replacer.order.id))!);
+    expect(copyCard.copiedFromNumber).toBe(card.number);
+    expect(copyCard.number).toBeGreaterThan(card.number);
   });
 });

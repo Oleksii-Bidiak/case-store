@@ -344,6 +344,7 @@ describe('UserRepository (soft-delete behaviour)', () => {
         take: 10,
         select: {
           id: true,
+          number: true,
           status: true,
           paymentStatus: true,
           deliveryMethod: true,
@@ -351,6 +352,33 @@ describe('UserRepository (soft-delete behaviour)', () => {
           createdAt: true,
         },
       });
+    });
+  });
+
+  // TASK-2051: a redemption holds the order id only.
+  describe('getOrderNumbers', () => {
+    it('maps the given order ids to their human numbers, deleted orders included', async () => {
+      prismaMock.order.findMany.mockResolvedValue([
+        { id: 'order-1', number: 10045 },
+        { id: 'order-2', number: 10046 },
+      ]);
+
+      const numbers = await repository.getOrderNumbers(['order-1', 'order-2']);
+
+      expect(prismaMock.order.findMany).toHaveBeenCalledWith({
+        where: { id: { in: ['order-1', 'order-2'] } },
+        select: { id: true, number: true },
+      });
+      expect([...numbers]).toEqual([
+        ['order-1', 10045],
+        ['order-2', 10046],
+      ]);
+    });
+
+    it('asks nothing for an empty list', async () => {
+      await expect(repository.getOrderNumbers([])).resolves.toEqual(new Map());
+
+      expect(prismaMock.order.findMany).not.toHaveBeenCalled();
     });
   });
 

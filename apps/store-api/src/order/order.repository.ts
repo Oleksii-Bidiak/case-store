@@ -61,6 +61,7 @@ import type { OrderListQueryDto, AdminOrderListQueryDto, AddressDto } from './dt
 // of the module's public DTO barrel — only this repository and the controller
 // that hands it over ever name the type.
 import type { AdminOrderExportQueryDto } from './dto/admin-order-list-query.dto';
+import { parseOrderNumber } from './dto/order-lookup.dto';
 // TASK-425: the "waiting too long" threshold is the DASHBOARD's, imported rather
 // than re-typed. A 48 copied into this module is a 72 the day someone changes
 // the other one, and the chip would then quietly disagree with the tile.
@@ -197,12 +198,14 @@ const ADMIN_ORDERS_INCLUDE = {
    * Admin include only. The label belongs to the admin list and order card.
    */
   returns: { select: { id: true } },
-  /** TASK-2048: «Замінено на #нове» / «Копії» on the card. */
+  /** TASK-2048: «Замінено на #нове» / «Копії» on the card; printed by number (TASK-2051). */
   copies: {
     where: { deletedAt: null },
     orderBy: { createdAt: 'asc' as const },
-    select: { id: true, createdAt: true },
+    select: { id: true, number: true, createdAt: true },
   },
+  /** TASK-2051: «Копія #старе» prints the original's number. */
+  copiedFrom: { select: { number: true } },
   /**
    * TASK-2048: the cancel row a «Створити копію» wrote, if one cancelled this
    * order — `OrderEntity.replacedById` picks the copy created with it. Only
@@ -1185,12 +1188,13 @@ export class OrderRepository {
     // customer's details may live on the ORDER (guest) rather than on a user row,
     // so both places have to be searched or half the orders become unfindable.
     //
-    // The id arm is `startsWith` on a LOWERCASED term because the storefront and
-    // every email show the order number as the first 8 characters of the uuid,
-    // uppercased — the operator reads back "ABC12345" and the column holds
-    // "abc12345…". Emails and phones use case-insensitive `contains`: a customer
-    // reads their number aloud as "067 111 22 33" or "+380671112233", and a
-    // prefix match would find neither.
+    // The id arm is `startsWith` on a LOWERCASED term because every order before
+    // TASK-2051 was shown by the first 8 characters of its uuid, uppercased — the
+    // operator reads back "ABC12345" and the column holds "abc12345…". The human
+    // number (TASK-2051) is its own arm, added only for a term that can be one.
+    // Emails and phones use case-insensitive `contains`: a customer reads their
+    // number aloud as "067 111 22 33" or "+380671112233", and a prefix match
+    // would find neither.
     //
     // TASK-466: the two phone arms match the NORMALISED term. Since TASK-466 the
     // columns only ever hold `380XXXXXXXXX`, so `contains` on the raw term found
@@ -1207,6 +1211,11 @@ export class OrderRepository {
         { guestEmail: { contains: term, mode: 'insensitive' } },
         { user: { email: { contains: term, mode: 'insensitive' } } },
       ];
+
+      const number = parseOrderNumber(term)?.number;
+      if (number !== undefined) {
+        or.push({ number });
+      }
 
       // Only when the term actually carries digits — see SEARCH_PHONE_MIN_DIGITS
       // for why an unguarded `contains` here would return the whole table.
@@ -2243,6 +2252,7 @@ export class OrderRepository {
       where: { id: orderId, deletedAt: null },
       select: {
         id: true,
+        number: true,
         status: true,
         restockedAt: true,
         userId: true,

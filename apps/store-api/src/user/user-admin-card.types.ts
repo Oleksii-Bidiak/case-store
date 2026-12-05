@@ -36,6 +36,8 @@ export const CUSTOMER_CARD_MESSAGES_LIMIT = 20;
  */
 export interface AdminCardOrderRow {
   id: string;
+  /** The human order number (TASK-2051). */
+  number: number;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   deliveryMethod: DeliveryMethod;

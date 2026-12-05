@@ -5,7 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { ThrottlerModuleOptions, ThrottlerOptions } from '@nestjs/throttler';
 import Redis from 'ioredis';
 // eslint-disable-next-line local/no-deep-module-import -- cycle: order barrel > order.controller > throttler barrel > this file
-import { ORDER_NUMBER_PATTERN, normalizeOrderNumber } from '../order/dto/order-lookup.dto';
+import { normalizeOrderNumber, parseOrderNumber } from '../order/dto/order-lookup.dto';
 import {
   ORDER_LOOKUP_NUMBER_THROTTLER,
   ORDER_TRACKER_PREFIX,
@@ -229,9 +229,9 @@ export type OrderNumberFingerprint = (orderNumber: string) => string;
 /**
  * A keyed, truncated fingerprint of an order number (TASK-624).
  *
- * Keyed, not a plain SHA-256: the input space is only 2^32 eight-hex-digit
- * numbers, so an unsalted hash in a log line is reversible in minutes on a
- * laptop — "hashed" in name only. An HMAC under a server secret is stable (the
+ * Keyed, not a plain SHA-256: the input space is tiny — 2^32 eight-hex-digit
+ * legacy numbers, far fewer sequential ones (TASK-2051) — so an unsalted hash
+ * in a log line is reversible in minutes on a laptop — "hashed" in name only. An HMAC under a server secret is stable (the
  * same number always yields the same fingerprint, which is what lets an operator
  * see one order hit from fifty addresses) and says nothing to anyone without the
  * secret. The label namespaces it so the value can never coincide with any
@@ -256,9 +256,17 @@ export function orderNumberFingerprint(secret: string): OrderNumberFingerprint {
  * hand an attacker three buckets for one order, so the tracker applies the SAME
  * `normalizeOrderNumber` the DTO and the service apply.
  *
+ * ## Both number shapes are targets (TASK-2051)
+ *
+ * `parseOrderNumber` decides what can name an order: the human `10045` and the
+ * legacy `94f5f971`. The sequential number is the one that can be walked in
+ * order, so it is the one that needs this cap most. The key is the normalised
+ * string itself, and each number has exactly one such spelling (no leading
+ * zeros are accepted), so one number is one bucket.
+ *
  * ## Why a malformed number falls back to the address
  *
- * Anything that is not eight hex digits cannot name an order (the service 404s
+ * Anything of neither shape cannot name an order (the service 404s
  * it without a query), so there is no target to protect. It must still not
  * collapse into one constant key — that would be TASK-386's shared bucket, with
  * one garbage request from anyone locking the form for everyone — so it degrades
@@ -276,7 +284,7 @@ export function createOrderNumberTracker(
 
     const raw = request.body?.number;
     const number = typeof raw === 'string' ? normalizeOrderNumber(raw) : '';
-    if (ORDER_NUMBER_PATTERN.test(number)) {
+    if (parseOrderNumber(number) !== null) {
       return Promise.resolve(`${ORDER_TRACKER_PREFIX}${fingerprint(number)}`);
     }
 

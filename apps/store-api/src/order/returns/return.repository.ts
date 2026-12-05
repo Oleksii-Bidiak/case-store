@@ -102,7 +102,18 @@ const RETURNS_INCLUDE = {
  */
 const ADMIN_RETURNS_INCLUDE = {
   ...RETURN_LINES_INCLUDE,
-  order: { select: { id: true, userId: true, guestEmail: true, status: true, createdAt: true } },
+  order: {
+    select: {
+      id: true,
+      number: true,
+      userId: true,
+      guestEmail: true,
+      status: true,
+      createdAt: true,
+    },
+  },
+  // TASK-2051: «Заміна → #10046» is printed from the number.
+  replacementOrder: { select: { number: true } },
   createdBy: { select: ACTOR_SELECT },
   decidedBy: { select: ACTOR_SELECT },
 } satisfies Prisma.ReturnInclude;

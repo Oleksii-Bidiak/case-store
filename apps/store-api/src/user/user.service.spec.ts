@@ -59,6 +59,7 @@ const userRepositoryMock = {
   getLtv: jest.fn(),
   getOrderCount: jest.fn(),
   getRecentOrders: jest.fn(),
+  getOrderNumbers: jest.fn(),
   getReviewsByUserId: jest.fn(),
   getContactMessagesByEmail: jest.fn(),
 };
@@ -376,6 +377,7 @@ describe('UserService', () => {
     const recentOrders = [
       {
         id: 'order-1',
+        number: 10045,
         status: 'DELIVERED',
         paymentStatus: 'PAID',
         deliveryMethod: 'PICKUP',
@@ -426,6 +428,7 @@ describe('UserService', () => {
       repository.getRecentOrders.mockResolvedValue(recentOrders as never);
       repository.getReviewsByUserId.mockResolvedValue(reviews as never);
       discountServiceMock.listUserRedemptions.mockResolvedValue(coupons as never);
+      repository.getOrderNumbers.mockResolvedValue(new Map([['order-1', 10045]]));
       repository.getContactMessagesByEmail.mockResolvedValue(messages as never);
     }
 
@@ -459,7 +462,9 @@ describe('UserService', () => {
       expect(result.orderCount).toBe(12);
       expect(result.recentOrders).toEqual(recentOrders);
       expect(result.reviews).toEqual(reviews);
-      expect(result.redeemedCoupons).toEqual(coupons);
+      // TASK-2051: the coupon names its order by number — read from the orders.
+      expect(repository.getOrderNumbers).toHaveBeenCalledWith(['order-1']);
+      expect(result.redeemedCoupons).toEqual([{ ...coupons[0], orderNumber: 10045 }]);
       expect(result.contactMessages).toEqual([
         {
           id: 'message-1',

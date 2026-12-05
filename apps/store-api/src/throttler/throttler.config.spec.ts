@@ -389,6 +389,25 @@ describe('createOrderNumberTracker (TASK-624)', () => {
     expect(trackers[0]).toBe(`order:${fingerprint('94f5f971')}`);
   });
 
+  // TASK-2051: a sequential number can be walked, so it needs the per-target cap most.
+  it('counts the human number as a target too, in every spelling', async () => {
+    const spellings = ['10045', '#10045', '№ 10 045 '];
+    const trackers = await Promise.all(
+      spellings.map((number, index) => track({ body: { number }, ip: `203.0.113.${index}` })),
+    );
+
+    expect(new Set(trackers).size).toBe(1);
+    expect(trackers[0]).toBe(`order:${fingerprint('10045')}`);
+    expect(trackers[0]).not.toContain('10045');
+  });
+
+  it('gives a leading-zero spelling no bucket of its own for the same order', async () => {
+    // It names no order (the service 404s it), so it must not be a second target key.
+    await expect(track({ body: { number: '010045' }, ip: '203.0.113.7' })).resolves.toBe(
+      'ip:203.0.113.7',
+    );
+  });
+
   it('gives two orders two buckets', async () => {
     const first = await track({ body: { number: '94f5f971' }, ip: '203.0.113.7' });
     const second = await track({ body: { number: '00000001' }, ip: '203.0.113.7' });

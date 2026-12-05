@@ -161,6 +161,7 @@ const cartWithLowStock: CartWithItems = {
 
 const makeOrder = (overrides: Partial<OrderWithItems> = {}): OrderWithItems => ({
   id: 'order-uuid-1',
+  number: 10045,
   userId: USER_ID,
   status: OrderStatus.PENDING,
   paymentStatus: PaymentStatus.PENDING,
@@ -4972,6 +4973,7 @@ describe('OrderService', () => {
 
     const makeRow = (overrides: Partial<PublicOrderRow> = {}): PublicOrderRow => ({
       id: ORDER_ID,
+      number: 10045,
       createdAt: now,
       status: OrderStatus.SHIPPED,
       paymentStatus: PaymentStatus.PENDING,
@@ -5007,10 +5009,51 @@ describe('OrderService', () => {
       await service.lookupOrders({ number: '# 94F5 F971 ', phone: '+380671112233' });
 
       expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
-        '94f5f971',
+        { idPrefix: '94f5f971' },
         '380671112233',
       );
     });
+
+    // TASK-2051: the human number, typed the way it is printed.
+    it('queries by the human number, with the "#" and spaces stripped', async () => {
+      orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([makeRow()]);
+
+      await service.lookupOrders({ number: '# 10 045 ', phone: '+380671112233' });
+
+      expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
+        { number: 10045 },
+        '380671112233',
+      );
+    });
+
+    it('queries by both readings when 8 digits could be either number', async () => {
+      orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([makeRow()]);
+
+      await service.lookupOrders({ number: '12345678', phone: '+380671112233' });
+
+      expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
+        { number: 12345678, idPrefix: '12345678' },
+        '380671112233',
+      );
+    });
+
+    it.each(['1234', '1234567890', '010045'])(
+      '404s on %p WITHOUT querying anything — the same answer as an unknown number',
+      async (number) => {
+        const malformed = await service
+          .lookupOrders({ number, phone: '+380671112233' })
+          .catch((err: Error) => err);
+
+        orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([]);
+        const unknown = await service
+          .lookupOrders({ number: '99999', phone: '+380671112233' })
+          .catch((err: Error) => err);
+
+        expect(malformed).toBeInstanceOf(NotFoundException);
+        expect((malformed as Error).message).toBe((unknown as Error).message);
+        expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it('normalises the phone the way the columns were normalised (TASK-466)', async () => {
       orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([makeRow()]);
@@ -5021,7 +5064,7 @@ describe('OrderService', () => {
       await service.lookupOrders({ number: '94f5f971', phone: '067 111 22 33' });
 
       expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
-        '94f5f971',
+        { idPrefix: '94f5f971' },
         '380671112233',
       );
     });
@@ -5080,7 +5123,7 @@ describe('OrderService', () => {
         phone: '+380671112233',
       });
 
-      expect(order.number).toBe('94F5F971');
+      expect(order.number).toBe('10045');
       expect(order.status).toBe(OrderStatus.SHIPPED);
       expect(order.paymentStatus).toBe(PaymentStatus.PENDING);
       expect(order.items).toEqual([
@@ -6765,6 +6808,7 @@ describe('OrderService', () => {
 
     const makeSource = (over: Record<string, unknown> = {}) => ({
       id: SOURCE_ID,
+      number: 10045,
       status: OrderStatus.PROCESSING,
       restockedAt: null,
       userId: null,
@@ -6806,6 +6850,7 @@ describe('OrderService', () => {
 
         expect(draft).toMatchObject({
           sourceOrderId: SOURCE_ID,
+          sourceOrderNumber: 10045,
           sourceStatus: OrderStatus.PROCESSING,
           canCancelOriginal: true,
           userId: null,

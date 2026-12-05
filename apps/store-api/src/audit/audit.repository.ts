@@ -51,7 +51,7 @@ function personName(firstName: string | null, lastName: string | null): string |
   return full || null;
 }
 
-/** `#7C1E4B2A` — an order's (and a return's) number as the panel prints it. */
+/** `#7C1E4B2A` — a return's number as the panel prints it. */
 const shortNumber = (id: string) => `#${id.slice(0, 8).toUpperCase()}`;
 
 /** Filters for the admin log viewer. */
@@ -287,13 +287,15 @@ export class AuditRepository {
           deleted: row.deletedAt !== null,
         }));
       case 'order':
-        // An order has no number column: its number IS the short id, as the
-        // storefront and the admin print it.
+        // The human number, as the storefront and the admin print it (TASK-2051).
         return (
-          await this.prisma.order.findMany({ where, select: { id: true, deletedAt: true } })
+          await this.prisma.order.findMany({
+            where,
+            select: { id: true, number: true, deletedAt: true },
+          })
         ).map((row) => ({
           id: row.id,
-          name: shortNumber(row.id),
+          name: `#${row.number}`,
           deleted: row.deletedAt !== null,
         }));
       case 'return':

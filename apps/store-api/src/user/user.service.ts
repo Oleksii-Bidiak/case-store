@@ -182,12 +182,18 @@ export class UserService {
         this.userRepository.getContactMessagesByEmail(user.email, CUSTOMER_CARD_MESSAGES_LIMIT),
       ]);
 
+    // TASK-2051: a redemption holds the order id only — read the numbers beside it.
+    const couponOrderNumbers = await this.userRepository.getOrderNumbers(
+      redeemedCoupons.map((coupon) => coupon.orderId),
+    );
+
     return UserAdminCardEntity.fromParts(UserEntity.fromPrisma(user), {
       ltv,
       orderCount,
       recentOrders,
       reviews,
       redeemedCoupons,
+      couponOrderNumbers,
       contactMessages,
     });
   }

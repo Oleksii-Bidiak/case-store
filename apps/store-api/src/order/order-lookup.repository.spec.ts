@@ -30,19 +30,61 @@ describe('OrderLookupRepository.findByNumberAndPhone', () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const repository = new OrderLookupRepository({ order: { findMany } } as never);
 
-    await repository.findByNumberAndPhone('abcdef01', '380501234567');
+    await repository.findByNumberAndPhone({ idPrefix: 'abcdef01' }, '380501234567');
 
     const { where } = findMany.mock.calls[0][0];
     expect(where.id).toEqual({ gte: 'abcdef01', lt: 'abcdef02' });
+    expect(where).not.toHaveProperty('number');
     expect(where.OR).toEqual([{ guestPhone: '380501234567' }, { user: { phone: '380501234567' } }]);
     expect(where.deletedAt).toBeNull();
+  });
+
+  // TASK-2051: the human number, and the 8-digit input that could be either.
+  it('matches the human number by equality, with the same phone condition', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const repository = new OrderLookupRepository({ order: { findMany } } as never);
+
+    await repository.findByNumberAndPhone({ number: 10045 }, '380501234567');
+
+    const { where } = findMany.mock.calls[0][0];
+    expect(where).toEqual({
+      deletedAt: null,
+      number: 10045,
+      OR: [{ guestPhone: '380501234567' }, { user: { phone: '380501234567' } }],
+    });
+  });
+
+  it('matches either reading of an 8-digit input — and still requires the phone', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const repository = new OrderLookupRepository({ order: { findMany } } as never);
+
+    await repository.findByNumberAndPhone(
+      { number: 12345678, idPrefix: '12345678' },
+      '380501234567',
+    );
+
+    const { where } = findMany.mock.calls[0][0];
+    expect(where).toEqual({
+      deletedAt: null,
+      AND: [{ OR: [{ number: 12345678 }, { id: { gte: '12345678', lt: '12345679' } }] }],
+      OR: [{ guestPhone: '380501234567' }, { user: { phone: '380501234567' } }],
+    });
+  });
+
+  it('selects the human number for the projection', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const repository = new OrderLookupRepository({ order: { findMany } } as never);
+
+    await repository.findByNumberAndPhone({ number: 10045 }, '380501234567');
+
+    expect(findMany.mock.calls[0][0].select.number).toBe(true);
   });
 
   it('selects the delivery method and the snapshot, but no guest contact columns (TASK-1030)', async () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const repository = new OrderLookupRepository({ order: { findMany } } as never);
 
-    await repository.findByNumberAndPhone('abcdef01', '380501234567');
+    await repository.findByNumberAndPhone({ idPrefix: 'abcdef01' }, '380501234567');
 
     const { select } = findMany.mock.calls[0][0];
     expect(select.deliveryMethod).toBe(true);

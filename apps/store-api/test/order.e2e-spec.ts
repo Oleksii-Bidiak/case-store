@@ -268,6 +268,7 @@ describe('OrderController (e2e)', () => {
 
   const makeOrder = (overrides: Partial<OrderWithItems> = {}): OrderWithItems => ({
     id: 'order-e2e-1',
+    number: 10045,
     userId: userA.id,
     status: OrderStatus.PENDING,
     paymentStatus: PaymentStatus.PENDING,
@@ -3218,19 +3219,54 @@ describe('OrderController (e2e)', () => {
       expect(new Set(shapes).size).toBe(1);
     });
 
-    it('never reaches the database for a number that is not 8 characters', async () => {
+    it('never reaches the database for a number of neither accepted shape', async () => {
       // The shape check lives in the SERVICE, not the DTO, precisely so a
       // malformed number 404s like an unknown one instead of being 400'd by the
       // pipe. This is the other half of that: it also costs no query.
-      await post({ number: 'ZZZ', phone }).expect(404);
+      for (const number of ['ZZZ', '1234', '1234567890', '010045']) {
+        await post({ number, phone }).expect(404);
+      }
 
       expect(orderLookupRepositoryMock.findByNumberAndPhone).not.toHaveBeenCalled();
+    });
+
+    // TASK-2051: the sequential number is found, and a miss on it is the SAME 404.
+    it('looks an order up by its human number, typed as it is printed', async () => {
+      await post({ number: '#10045', phone }).expect(404);
+
+      expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
+        { number: 10045 },
+        '380501112233',
+      );
+    });
+
+    it('still looks an older order up by its 8-character number', async () => {
+      await post({ number: '#94F5F971', phone }).expect(404);
+
+      expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
+        { idPrefix: '94f5f971' },
+        '380501112233',
+      );
+    });
+
+    it('answers the same 404 body for an unknown human number as for a malformed one', async () => {
+      const unknown = await post({ number: '99999', phone });
+      const malformed = await post({ number: '1234', phone });
+
+      const shapes = [unknown, malformed].map((response) => {
+        expect(response.status).toBe(404);
+        const rest = { ...(response.body as Record<string, unknown>) };
+        delete rest.timestamp;
+        return JSON.stringify(rest);
+      });
+      expect(new Set(shapes).size).toBe(1);
     });
 
     it('returns the public projection — and nothing a stranger could use', async () => {
       orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([
         {
           id: '94f5f971-1111-2222-3333-444455556666',
+          number: 10045,
           status: OrderStatus.SHIPPED,
           paymentStatus: PaymentStatus.PAID,
           paymentMethod: 'ONLINE',
@@ -3263,9 +3299,9 @@ describe('OrderController (e2e)', () => {
       for (const secret of ['Olena', 'Shevchenko', '380501112233', 'Хрещатик']) {
         expect(body).not.toContain(secret);
       }
-      // And not the full id either — only the 8 characters the buyer already has.
-      expect(body).not.toContain('94f5f971-1111');
-      expect(response.body.data[0].number).toBe('94F5F971');
+      // And no part of the id either — only the number the buyer already has.
+      expect(body).not.toContain('94f5f971');
+      expect(response.body.data[0].number).toBe('10045');
       expect(response.body.data[0].delivery).toEqual({
         city: 'Київ',
         warehouse: 'Відділення №12',

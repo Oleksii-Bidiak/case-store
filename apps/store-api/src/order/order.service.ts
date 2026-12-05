@@ -102,7 +102,7 @@ import type {
 } from './dto';
 // TASK-483: value imports (the normaliser and the shape it must satisfy), so
 // they cannot be in the `import type` block above.
-import { ORDER_NUMBER_PATTERN, normalizeOrderNumber } from './dto';
+import { normalizeOrderNumber, parseOrderNumber } from './dto';
 // Declared beside the list query it narrows; deliberately not in the DTO barrel.
 import type { AdminOrderExportQueryDto } from './dto/admin-order-list-query.dto';
 import type {
@@ -1186,7 +1186,7 @@ export class OrderService {
    * must be possible in more than one way" is the principle B-5 was decided on.
    *
    * ── One 404 for every kind of failure ─────────────────────────────────────
-   * A number that is not eight hex characters, a number nobody has, the right
+   * A number of neither accepted shape, a number nobody has, the right
    * number with the wrong phone, a soft-deleted order — all of them answer the
    * same `404`, produced by the same line of code. Anything else turns this into
    * an oracle: a distinguishable "well-formed but unknown" would tell someone
@@ -1195,9 +1195,10 @@ export class OrderService {
    * merely read the number off a parcel label.
    *
    * ── What the caller gets back ─────────────────────────────────────────────
-   * A LIST, not a single order. An eight-character prefix of a UUID can collide,
-   * and when it does, every match also had to match the phone — so they all
-   * belong to the same person and showing them is not a leak (B-5 §1).
+   * A LIST, not a single order. A legacy eight-character prefix of a UUID can
+   * collide (and eight digits can name one order by number and another by
+   * prefix), and when it does, every match also had to match the phone — so they
+   * all belong to the same person and showing them is not a leak (B-5 §1).
    *
    * @throws NotFoundException — always, for every failure mode.
    */
@@ -1205,17 +1206,17 @@ export class OrderService {
     // Normalised again here rather than trusted from the DTO: the transform is a
     // convenience for the HTTP boundary, and this method is also reachable from
     // tests and future callers that never went through a validation pipe.
-    const number = normalizeOrderNumber(dto.number);
+    const target = parseOrderNumber(normalizeOrderNumber(dto.number));
     const phone = normalizeUaPhone(dto.phone);
 
     // The one place a short or malformed input is rejected — and it is rejected
     // as "not found", not as a validation error. Searching on a 3-character
     // prefix would return other people's orders; see the repository docblock.
-    if (!ORDER_NUMBER_PATTERN.test(number) || phone.length === 0) {
+    if (target === null || phone.length === 0) {
       throw new NotFoundException('Order not found');
     }
 
-    const rows = await this.orderLookupRepository.findByNumberAndPhone(number, phone);
+    const rows = await this.orderLookupRepository.findByNumberAndPhone(target, phone);
 
     if (rows.length === 0) {
       // Logged without the number and without the phone: this endpoint is
@@ -2428,6 +2429,7 @@ export class OrderService {
 
     const draft = new OrderCopyDraftEntity();
     draft.sourceOrderId = source.id;
+    draft.sourceOrderNumber = source.number;
     draft.sourceStatus = source.status;
     draft.canCancelOriginal = parts.canCancelOriginal;
     draft.userId = source.userId;

@@ -4,33 +4,58 @@ import { IsString, MaxLength } from 'class-validator';
 import { normalizePhone } from '../../common/validators';
 
 /**
- * How many characters of the order id the customer is shown as "their number"
- * (TASK-483).
+ * Length of the LEGACY order number (TASK-483): the first eight characters of
+ * the order id, `#94F5F971`, printed on everything sent before TASK-2051.
  *
- * Eight, because that is what `#94F5F971` on the confirmation email, the
- * storefront and the admin list already are — `id.slice(0, 8).toUpperCase()`.
- * Owner's decision B-5 §1: a "human" `#2026-000123` was considered and refused
- * as a migration that does not pay for itself, and the UUID prefix has one
- * security property a running counter does not — it cannot be walked in order.
+ * Owner's decision B-12 topic 3 (docs/plans/178-brainstorms.md) replaced it
+ * with the sequential `Order.number` (`#10045`), reversing B-5 §1. The old
+ * form is still accepted, so a number from an old email keeps working.
  */
 export const ORDER_NUMBER_LENGTH = 8;
 
 /**
- * What a normalised order number must look like before it is worth a query: the
- * first eight characters of a lowercased UUID, i.e. hex.
+ * The shape of a normalised LEGACY order number: the first eight characters of
+ * a lowercased UUID, i.e. hex.
  */
 export const ORDER_NUMBER_PATTERN = /^[0-9a-f]{8}$/;
 
 /**
- * Reduce a number the customer typed to the form the `id` column holds
- * (TASK-483, B-5 §1).
+ * The shape of a normalised human order number (TASK-2051): 5–9 digits. No
+ * leading zero — numbers start at 10001, and `010045` must not become a second
+ * spelling of order 10045 (the per-number throttle keys on the spelling).
+ */
+const HUMAN_ORDER_NUMBER_PATTERN = /^[1-9][0-9]{4,8}$/;
+
+/** What a typed order number can name: the human number, the legacy id prefix, or both. */
+export interface ParsedOrderNumber {
+  number?: number;
+  idPrefix?: string;
+}
+
+/**
+ * Decide what a NORMALISED order number can name (TASK-2051) — the one place
+ * the rules live; the service, the lookup query and the throttle all ask here.
+ *
+ * Eight decimal digits are both a possible human number and a possible legacy
+ * prefix, and nothing tells them apart, so both are returned and both are
+ * searched. Anything else is `null`: it cannot name an order.
+ */
+export function parseOrderNumber(normalized: string): ParsedOrderNumber | null {
+  const parsed: ParsedOrderNumber = {};
+  if (HUMAN_ORDER_NUMBER_PATTERN.test(normalized)) parsed.number = Number(normalized);
+  if (ORDER_NUMBER_PATTERN.test(normalized)) parsed.idPrefix = normalized;
+  return parsed.number === undefined && parsed.idPrefix === undefined ? null : parsed;
+}
+
+/**
+ * Reduce a number the customer typed to its canonical spelling (TASK-483).
  *
  * A buyer copies the number off an email, a Viber message or a printed slip, so
- * it arrives as `#94F5F971`, `94f5 f971`, `№94F5F971` or with a stray trailing
- * space. Every one of those is the same order, and refusing them would make the
- * form fail for the exact people it exists for. Anything that is not a letter or
- * a digit is dropped and the rest is lowercased — the column stores lowercase
- * UUIDs.
+ * it arrives as `#10045`, `№ 10 045`, `#94F5F971`, `94f5 f971` or with a stray
+ * trailing space. Every one of those is the same order, and refusing them would
+ * make the form fail for the exact people it exists for. Anything that is not a
+ * letter or a digit is dropped and the rest is lowercased — the `id` column
+ * stores lowercase UUIDs.
  *
  * NOTE: this normalises, it does not validate. The shape check lives in the
  * service so that a malformed number and an unknown one produce the SAME 404 —
@@ -61,9 +86,9 @@ export function normalizeOrderNumber(value: string): string {
 export class OrderLookupDto {
   @ApiProperty({
     description:
-      'Order number as printed on the confirmation email — the 8-character code, with or ' +
-      'without a leading "#", spaces or letter case.',
-    example: '#94F5F971',
+      'Order number as printed on the confirmation email — `#10045`, or the 8-character ' +
+      'code of an older order — with or without a leading "#", spaces or letter case.',
+    example: '#10045',
     maxLength: 64,
   })
   // Runs before the validators below (class-transformer first under the global
