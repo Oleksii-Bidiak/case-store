@@ -8,7 +8,10 @@ import {
 } from '@nestjs/throttler';
 import { ClientIpThrottlerGuard } from './client-ip-throttler.guard';
 import { FailClosedThrottle } from './fail-closed-throttle.decorator';
-import { ORDER_LOOKUP_NUMBER_THROTTLER } from './order-lookup-throttle.decorator';
+import {
+  ORDER_LOOKUP_NUMBER_THROTTLER,
+  ORDER_LOOKUP_PHONE_THROTTLER,
+} from './order-lookup-throttle.decorator';
 import { ThrottlerErrorCode, ThrottlerStorageUnavailableError } from './throttler.errors';
 
 /**
@@ -220,6 +223,56 @@ describe('ClientIpThrottlerGuard when the rate-limit store is unavailable', () =
           throttlers: [
             {
               name: ORDER_LOOKUP_NUMBER_THROTTLER,
+              ttl: 3_600_000,
+              limit: 10,
+              getTracker: () => 'ip:203.0.113.7',
+            },
+          ],
+        },
+        blockedStorage(),
+      );
+      await expect(
+        fallback.canActivate(contextFor(ProbeController.prototype.publicWrite)),
+      ).rejects.toBeInstanceOf(ThrottlerException);
+
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    // TASK-2051: the per-phone bucket — one phone tried against many numbers.
+    it('logs the fingerprint — never the phone — when the per-phone bucket refuses', async () => {
+      const guard = await buildWith(
+        {
+          throttlers: [
+            {
+              name: ORDER_LOOKUP_PHONE_THROTTLER,
+              ttl: 3_600_000,
+              limit: 10,
+              getTracker: () => 'phone:fedcba9876543210',
+            },
+          ],
+        },
+        blockedStorage(),
+      );
+
+      await expect(
+        guard.canActivate(contextFor(ProbeController.prototype.publicWrite)),
+      ).rejects.toBeInstanceOf(ThrottlerException);
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toEqual({
+        event: 'order.lookup_phone_throttled',
+        target: 'fedcba9876543210',
+        limit: 10,
+        windowMs: 3_600_000,
+      });
+    });
+
+    it('stays silent when the per-phone bucket fell back to the address', async () => {
+      const fallback = await buildWith(
+        {
+          throttlers: [
+            {
+              name: ORDER_LOOKUP_PHONE_THROTTLER,
               ttl: 3_600_000,
               limit: 10,
               getTracker: () => 'ip:203.0.113.7',

@@ -515,6 +515,12 @@ export class OrderController {
    * number, never the number. Fail-closed covers it like the per-IP one: both
    * live in the same store.
    *
+   * ── And a THIRD, per phone (TASK-2051) ────────────────────────────────────
+   * Sequential numbers can be walked: a known phone against 10001, 10002, … is
+   * a fresh per-number bucket each time. The same marker turns on a bucket keyed
+   * by the normalised phone (ten an hour too), logged as
+   * `order.lookup_phone_throttled`.
+   *
    * Every failure answers 404, produced in one place — see
    * `OrderService.lookupOrders`.
    */

@@ -6,8 +6,10 @@ import {
   authorFromAccessToken,
   buildThrottlerOptions,
   createOrderNumberTracker,
+  createOrderPhoneTracker,
   createReviewAuthorTracker,
   orderNumberFingerprint,
+  orderPhoneFingerprint,
   verifyThrottlerRedis,
   type PingableRedis,
 } from './throttler.config';
@@ -160,6 +162,8 @@ describe('review submission is capped per ACCOUNT and per ADDRESS (TASK-588)', (
       'checkoutSignup',
       'default',
       'orderLookupNumber',
+      // TASK-2051: the per-phone side of the lookup form.
+      'orderLookupPhone',
       'reviewsAccount',
       'reviewsIp',
     ]);
@@ -438,6 +442,136 @@ describe('createOrderNumberTracker (TASK-624)', () => {
   });
 
   it('refuses to invent a tracker when neither a number nor an address is known', async () => {
+    await expect(track({ body: {} })).rejects.toThrow(/tracker/i);
+  });
+});
+
+// ─── TASK-2051: the per-phone lookup bucket ──────────────────────────────────
+
+describe('order lookup is capped per PHONE as well (TASK-2051)', () => {
+  let throttlers: Record<string, ThrottlerOptions>;
+
+  beforeEach(async () => {
+    throttlers = namedThrottlers(await buildThrottlerOptions(configWithout(), makeHealth()));
+  });
+
+  it('registers a named bucket of ten an hour with a tracker of its own', () => {
+    expect(throttlers.orderLookupPhone).toMatchObject({ limit: 10, ttl: 60 * 60 * 1000 });
+    expect(typeof throttlers.orderLookupPhone.getTracker).toBe('function');
+    // A tracker of its own, not the per-number one under a second name.
+    expect(throttlers.orderLookupPhone.getTracker).not.toBe(
+      throttlers.orderLookupNumber.getTracker,
+    );
+  });
+
+  it('applies ONLY to the lookup route', () => {
+    const plain = () => undefined;
+    const lookup = () => undefined;
+    Reflect.defineMetadata(ORDER_LOOKUP_THROTTLE_KEY, true, lookup);
+
+    expect(throttlers.orderLookupPhone.skipIf?.(contextFor(plain))).toBe(true);
+    expect(throttlers.orderLookupPhone.skipIf?.(contextFor(lookup))).toBe(false);
+  });
+
+  it('leaves the per-number bucket as it was', () => {
+    expect(throttlers.orderLookupNumber).toMatchObject({ limit: 10, ttl: 60 * 60 * 1000 });
+  });
+});
+
+describe('createOrderPhoneTracker (TASK-2051)', () => {
+  const fingerprint = orderPhoneFingerprint(TEST_JWT_SECRET);
+  const track = createOrderPhoneTracker(fingerprint);
+
+  it('counts the PHONE, so a fresh address or a fresh order number buys no fresh quota', async () => {
+    const first = await track({
+      body: { number: '10001', phone: '0501112233' },
+      ip: '203.0.113.7',
+    });
+    const second = await track({
+      body: { number: '10002', phone: '0501112233' },
+      ip: '198.51.100.4',
+    });
+
+    expect(first).toBe(second);
+    expect(first).toMatch(/^phone:[0-9a-f]{16}$/);
+  });
+
+  it('normalises the way the service does — guards run before pipes', async () => {
+    // Three spellings of one phone must be one bucket, or the walker gets three.
+    const spellings = ['050 111 22 33', '+380501112233', '0501112233'];
+    const trackers = await Promise.all(
+      spellings.map((phone) => track({ body: { phone }, ip: '203.0.113.7' })),
+    );
+
+    expect(new Set(trackers).size).toBe(1);
+    expect(trackers[0]).toBe(`phone:${fingerprint('380501112233')}`);
+  });
+
+  it('keeps one bucket for a spelling the DTO leaves alone but the service still matches', async () => {
+    // `normalizePhone` skips a value that is not phone-shaped; `lookupOrders`
+    // strips it to digits anyway, so it finds the same order.
+    await expect(track({ body: { phone: 'tel:0501112233' }, ip: '203.0.113.7' })).resolves.toBe(
+      `phone:${fingerprint('380501112233')}`,
+    );
+  });
+
+  it('gives two phones two buckets', async () => {
+    const first = await track({ body: { phone: '0501112233' }, ip: '203.0.113.7' });
+    const second = await track({ body: { phone: '0501112234' }, ip: '203.0.113.7' });
+
+    expect(first).not.toBe(second);
+  });
+
+  it('counts a foreign number too — an order may carry one', async () => {
+    await expect(track({ body: { phone: '+48 123 456 789' }, ip: '203.0.113.7' })).resolves.toBe(
+      `phone:${fingerprint('48123456789')}`,
+    );
+  });
+
+  it('never shares a key with the per-number bucket for the same digits', async () => {
+    // `380501112` is a possible human order number and the digits of a phone.
+    const digits = '380501112';
+    const numberFingerprint = orderNumberFingerprint(TEST_JWT_SECRET);
+    const byNumber = await createOrderNumberTracker(numberFingerprint)({
+      body: { number: digits },
+      ip: '203.0.113.7',
+    });
+    const byPhone = await track({ body: { phone: digits }, ip: '203.0.113.7' });
+
+    expect(byPhone).toMatch(/^phone:/);
+    expect(byNumber).toMatch(/^order:/);
+    expect(fingerprint(digits)).not.toBe(numberFingerprint(digits));
+  });
+
+  it('never carries the raw phone, and depends on the server secret', async () => {
+    const tracker = await track({ body: { phone: '+380501112233' }, ip: '203.0.113.7' });
+
+    expect(tracker).not.toContain('501112233');
+    expect(orderPhoneFingerprint('another-secret')('380501112233')).not.toBe(
+      fingerprint('380501112233'),
+    );
+  });
+
+  it('falls back to the address for a body that names no phone — never to a constant', async () => {
+    // A constant would let one garbage request from anyone lock the form for all.
+    const cases: Array<[unknown, string]> = [
+      ['', '203.0.113.1'],
+      ['   ', '203.0.113.2'],
+      ['abc', '203.0.113.3'],
+      ['12345', '203.0.113.4'],
+      ['1234567890123456', '203.0.113.5'],
+      [380501112233, '203.0.113.6'],
+      [undefined, '203.0.113.7'],
+    ];
+    for (const [phone, ip] of cases) {
+      await expect(track({ body: { phone }, ip })).resolves.toBe(`ip:${ip}`);
+    }
+    await expect(track({ socket: { remoteAddress: '198.51.100.9' } })).resolves.toBe(
+      'ip:198.51.100.9',
+    );
+  });
+
+  it('refuses to invent a tracker when neither a phone nor an address is known', async () => {
     await expect(track({ body: {} })).rejects.toThrow(/tracker/i);
   });
 });

@@ -3,7 +3,9 @@ import { ThrottlerException, ThrottlerGuard, type ThrottlerRequest } from '@nest
 import { FAIL_CLOSED_THROTTLE_KEY } from './fail-closed-throttle.decorator';
 import {
   ORDER_LOOKUP_NUMBER_THROTTLER,
+  ORDER_LOOKUP_PHONE_THROTTLER,
   ORDER_TRACKER_PREFIX,
+  PHONE_TRACKER_PREFIX,
 } from './order-lookup-throttle.decorator';
 import {
   rateLimitStorageUnavailableError,
@@ -22,6 +24,21 @@ interface TrackedRequest {
  * `Object.create(prototype)`, which skips field initialisers.
  */
 const logger = new Logger('ClientIpThrottlerGuard');
+
+/** The per-target lookup buckets whose refusals are logged, by throttler name. */
+const ORDER_LOOKUP_LOCKOUTS: Record<string, { prefix: string; event: string; message: string }> = {
+  [ORDER_LOOKUP_NUMBER_THROTTLER]: {
+    prefix: ORDER_TRACKER_PREFIX,
+    event: 'order.lookup_throttled',
+    message: 'Order lookup refused: one order number exceeded its hourly lookup budget',
+  },
+  // TASK-2051: one phone tried against more numbers than its hourly budget allows.
+  [ORDER_LOOKUP_PHONE_THROTTLER]: {
+    prefix: PHONE_TRACKER_PREFIX,
+    event: 'order.lookup_phone_throttled',
+    message: 'Order lookup refused: one phone exceeded its hourly lookup budget',
+  },
+};
 
 /**
  * ThrottlerGuard that states, in code, which address the rate limiter counts.
@@ -111,27 +128,31 @@ export class ClientIpThrottlerGuard extends ThrottlerGuard {
    * without the server secret. The raw number is never written down. A tracker
    * that fell back to the address (malformed number — no order to protect) is
    * not reported.
+   *
+   * The per-phone bucket (TASK-2051) is reported the same way, as
+   * `order.lookup_phone_throttled`: one phone walked across order numbers.
    */
   private async reportOrderLookupLockout(requestProps: ThrottlerRequest): Promise<void> {
     const { context, throttler, getTracker, limit, ttl } = requestProps;
-    if (throttler.name !== ORDER_LOOKUP_NUMBER_THROTTLER) {
+    const lockout = throttler.name ? ORDER_LOOKUP_LOCKOUTS[throttler.name] : undefined;
+    if (!lockout) {
       return;
     }
 
     const req = context.switchToHttp().getRequest<Record<string, unknown>>();
     const tracker = await getTracker(req, context);
-    if (!tracker.startsWith(ORDER_TRACKER_PREFIX)) {
+    if (!tracker.startsWith(lockout.prefix)) {
       return;
     }
 
     logger.warn(
       {
-        event: 'order.lookup_throttled',
-        target: tracker.slice(ORDER_TRACKER_PREFIX.length),
+        event: lockout.event,
+        target: tracker.slice(lockout.prefix.length),
         limit,
         windowMs: ttl,
       },
-      'Order lookup refused: one order number exceeded its hourly lookup budget',
+      lockout.message,
     );
   }
 
