@@ -268,10 +268,19 @@ export function OrderDetailView({ orderId, from }: OrderDetailViewProps) {
 
   // TASK-2051: the tab names the order by its human number. The server cannot
   // (no session there — see the page's metadata), so it is set once loaded.
+  // It is given back on leaving: another order has the same server title, so
+  // Next would not rewrite it and the tab would keep this order's number while
+  // that one loads. A title the next page has already set is left alone.
   const loadedNumber = data?.data?.number;
   useEffect(() => {
     if (loadedNumber === undefined) return;
-    document.title = d.metaTitleDetail(formatOrderNumber(loadedNumber));
+    const title = d.metaTitleDetail(formatOrderNumber(loadedNumber));
+    document.title = title;
+    return () => {
+      if (document.title === title) {
+        document.title = d.metaTitleDetailPending;
+      }
+    };
   }, [loadedNumber]);
 
   if (isLoading) {

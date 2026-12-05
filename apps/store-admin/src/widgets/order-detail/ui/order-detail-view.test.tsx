@@ -1323,6 +1323,47 @@ describe("OrderDetailView — order copy (TASK-2048)", () => {
   });
 });
 
+describe("OrderDetailView — the tab title (TASK-2051)", () => {
+  function serveOrder() {
+    server.use(
+      http.get("*/api/admin/orders/:orderId", () =>
+        HttpResponse.json({ data: makeOrder(undefined) }),
+      ),
+    );
+  }
+
+  it("names the order by its number once loaded and gives the title back on leaving", async () => {
+    document.title = dict.orders.metaTitleDetailPending;
+    serveOrder();
+    const { unmount } = renderWithProviders(
+      <OrderDetailView orderId="order-uuid-12345678" />,
+    );
+
+    await waitFor(() =>
+      expect(document.title).toBe(dict.orders.metaTitleDetail("#10045")),
+    );
+
+    // The next order shares the server title, so nothing else would reset it.
+    unmount();
+    expect(document.title).toBe(dict.orders.metaTitleDetailPending);
+  });
+
+  it("leaves a title the next page has already set alone", async () => {
+    document.title = dict.orders.metaTitleDetailPending;
+    serveOrder();
+    const { unmount } = renderWithProviders(
+      <OrderDetailView orderId="order-uuid-12345678" />,
+    );
+    await waitFor(() =>
+      expect(document.title).toBe(dict.orders.metaTitleDetail("#10045")),
+    );
+
+    document.title = "Повернення — Адмін";
+    unmount();
+    expect(document.title).toBe("Повернення — Адмін");
+  });
+});
+
 describe("OrderDetailView — «Посилку повернуто на склад» (TASK-2575)", () => {
   function serveOrder(canReturnParcel: boolean | undefined) {
     server.use(

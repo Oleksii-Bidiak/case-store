@@ -360,7 +360,7 @@ export function moneyFlowEntry(
     occurredAt: "2026-09-24T12:00:00.000Z",
     createdAt: "2026-09-24T12:00:00.000Z",
     orderId: "ord-1",
-    orderNumber: "AB12CD34",
+    orderNumber: "10045",
     direction: "IN",
     kind: "LIQPAY_PAYMENT",
     amountKop: 129_900,

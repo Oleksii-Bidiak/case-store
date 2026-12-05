@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AuditLog, Prisma, UserRole } from '@prisma/client';
+import { formatOrderNumber } from '../common/utils';
 import { PrismaService } from '../prisma';
 import { AUDIT_LOG_SORT_FIELDS } from './dto/audit-log-query.dto';
 import type { AuditRefType } from './audit-refs';
@@ -295,7 +296,7 @@ export class AuditRepository {
           })
         ).map((row) => ({
           id: row.id,
-          name: `#${row.number}`,
+          name: formatOrderNumber(row.number),
           deleted: row.deletedAt !== null,
         }));
       case 'return':

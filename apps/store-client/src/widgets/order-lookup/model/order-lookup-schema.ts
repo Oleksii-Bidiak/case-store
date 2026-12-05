@@ -6,13 +6,6 @@ import { dict } from "@/shared/config";
 import { phoneField } from "@/shared/lib/phone-field";
 
 /**
- * Length of the LEGACY order number (TASK-483): the first eight characters of
- * the order id, `#94F5F971`, printed on everything sent before TASK-2051. New
- * orders carry the sequential `#10045`; the old form is still accepted.
- */
-export const ORDER_NUMBER_LENGTH = 8;
-
-/**
  * Strip what a human types around the number before measuring it.
  *
  * Mirrors `normalizeOrderNumber` in
