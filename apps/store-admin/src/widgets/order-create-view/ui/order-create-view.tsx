@@ -2,6 +2,7 @@ import Link from "next/link";
 import { OrderCreateForm } from "@/features/order-create";
 import { dict } from "@/shared/config";
 import { OrderCopyForm } from "./order-copy-form";
+import { OrderReplacementForm } from "./order-replacement-form";
 
 /**
  * Page body for creating an order on a customer's behalf (TASK-341; wave 198
@@ -12,8 +13,13 @@ import { OrderCopyForm } from "./order-copy-form";
  * while they can still get the lines right.
  *
  * `copyOf` (TASK-2048, «Створити копію»): the original the form starts from.
+ * `replacementOf` (TASK-2049, «Заміна із заліком»): the return whose goods
+ * the order replaces; it wins when both are given.
  */
-export function OrderCreateView({ copyOf }: { copyOf?: string } = {}) {
+export function OrderCreateView({
+  copyOf,
+  replacementOf,
+}: { copyOf?: string; replacementOf?: string } = {}) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -31,7 +37,13 @@ export function OrderCreateView({ copyOf }: { copyOf?: string } = {}) {
         </p>
       </div>
 
-      {copyOf ? <OrderCopyForm copyOf={copyOf} /> : <OrderCreateForm />}
+      {replacementOf ? (
+        <OrderReplacementForm replacementOf={replacementOf} />
+      ) : copyOf ? (
+        <OrderCopyForm copyOf={copyOf} />
+      ) : (
+        <OrderCreateForm />
+      )}
     </div>
   );
 }

@@ -16202,6 +16202,53 @@
         ]
       }
     },
+    "/api/admin/returns/{returnId}/replacement-draft": {
+      "get": {
+        "description": "The copy-draft shape: the customer and delivery of the original order, the RETURNED lines at today’s price (stock = the shelf; nothing is released), plus `replacementOfReturnId` and `offsetKop` — what would move to the new order as «Залік» right now. `canCancelOriginal` is always false and `heldKop` always 0.",
+        "operationId": "adminReturnControllerGetReplacementDraft",
+        "parameters": [
+          {
+            "name": "returnId",
+            "required": true,
+            "in": "path",
+            "description": "Return UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Customer, delivery, returned lines and the offset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminReturnReplacementDraftResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden — orders:write required"
+          },
+          "404": {
+            "description": "Return not found — error: RETURN_NOT_FOUND"
+          },
+          "409": {
+            "description": "error: RETURN_REPLACEMENT_EXISTS (the replacement order was already created) or RETURN_NOT_REPLACEABLE (not decided REPLACEMENT, or not APPROVED / RECEIVED)"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Prefill for the replacement order of a return (admin)",
+        "tags": [
+          "Admin Returns"
+        ]
+      }
+    },
     "/api/admin/returns/{returnId}/credit": {
       "patch": {
         "description": "Reduce-only: at most the computed value (the returned lines less their promo share), at least what was already paid out on the return; the reason is required and kept as creditReason. Recomputes the order balance; a credit lowered to what was paid out makes the return REFUNDED.",
@@ -16308,7 +16355,7 @@
             "description": "Return not found — error: RETURN_NOT_FOUND"
           },
           "409": {
-            "description": "error: RETURN_DECISION_LOCKED (the return was refunded), RETURN_REFUND_RECORDED (replacement or repair over a recorded refund amount), RETURN_DECISION_UNCHANGED (same decision and reason), RETURN_TRANSITION_INVALID (refusing goods already received, or the return changed meanwhile) or RETURN_QUANTITY_EXCEEDED (re-opening a refusal whose units a newer request now holds; the message names the remainder)"
+            "description": "error: RETURN_DECISION_LOCKED (the return was refunded), RETURN_REPLACEMENT_EXISTS (its replacement order was already created, TASK-2049), RETURN_REFUND_RECORDED (replacement or repair over a recorded refund amount), RETURN_DECISION_UNCHANGED (same decision and reason), RETURN_TRANSITION_INVALID (refusing goods already received, or the return changed meanwhile) or RETURN_QUANTITY_EXCEEDED (re-opening a refusal whose units a newer request now holds; the message names the remainder)"
           }
         },
         "security": [
@@ -33704,7 +33751,9 @@
               "COPY_OF_ORDER",
               "PARCEL_RETURNED_TO_STOCK",
               "PAY_ON_DELIVERY_CHOSEN",
-              "PARCEL_REFUSED"
+              "PARCEL_REFUSED",
+              "REPLACEMENT_ORDER_CREATED",
+              "REPLACEMENT_FOR_RETURN"
             ],
             "nullable": true,
             "example": null
@@ -34129,6 +34178,11 @@
             "type": "boolean",
             "description": "With `copyOfOrderId`: cancel the original in the SAME transaction («Скасувати #старе — замінено»), releasing its stock before the copy reserves — so the last unit can move to the copy. 409 ORDER_COPY_ORIGINAL_NOT_CANCELLABLE when the original is no longer PENDING/CONFIRMED/PROCESSING. Refused (400) without `copyOfOrderId`.",
             "default": false
+          },
+          "replacementOfReturnId": {
+            "type": "string",
+            "description": "TASK-2049 «Заміна із заліком»: the return this order replaces the goods of (404 RETURN_NOT_FOUND if unknown). The return must be decided REPLACEMENT and be APPROVED or RECEIVED (409 RETURN_NOT_REPLACEABLE), have no replacement yet (409 RETURN_REPLACEMENT_EXISTS), and the order must keep the customer of the original (409 ORDER_COPY_CUSTOMER_CHANGED). What the return still owes (credit − paid out), capped by what the original holds, moves over as a pair of OFFSET money entries: equal to the new total → PAID; less → PARTIALLY_PAID, the rest is an ordinary debt; more → 409 REPLACEMENT_CHEAPER_UNSUPPORTED. Refused (400) together with `copyOfOrderId` or `cancelOriginal`.",
+            "format": "uuid"
           }
         },
         "required": [
@@ -34442,6 +34496,16 @@
             "type": "number",
             "description": "What the original holds (paid − refunded, kopecks): moves to the copy as «Залік», up to its total, once the original is cancelled",
             "example": 0
+          },
+          "replacementOfReturnId": {
+            "type": "string",
+            "description": "TASK-2049, only on GET /admin/returns/:returnId/replacement-draft: the return this order would replace the goods of — send it back as `replacementOfReturnId`.",
+            "format": "uuid"
+          },
+          "offsetKop": {
+            "type": "number",
+            "description": "TASK-2049, only on the replacement draft: what would move to the new order as «Залік» right now, in kopecks — the return’s credit less its payouts, capped by what the original holds. To pay = max(0, total − offsetKop); a total below it is refused.",
+            "example": 54900
           }
         },
         "required": [
@@ -35452,6 +35516,18 @@
             "description": "Admin only. Why the credit was lowered; null while it is the computed value.",
             "nullable": true
           },
+          "replacementOrderId": {
+            "type": "string",
+            "description": "Admin only. The order created to replace these goods («Заміна із заліком», TASK-2049), paid with this return’s credit; null while there is none. While set, the decision cannot change (409 RETURN_REPLACEMENT_EXISTS).",
+            "format": "uuid",
+            "nullable": true
+          },
+          "replacementOrderNumber": {
+            "type": "string",
+            "description": "Admin only. The human number of the replacement order — the same 8 characters every letter and list shows; null while there is none.",
+            "nullable": true,
+            "example": "AB12CD34"
+          },
           "createdByUserId": {
             "type": "string",
             "description": "Account that opened the request — the customer from their own page, an operator when the shop filed it for them, null for rows predating the column. Present ONLY on admin responses.",
@@ -35694,6 +35770,17 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ReturnEntity"
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "AdminReturnReplacementDraftResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OrderCopyDraftEntity"
           }
         },
         "required": [

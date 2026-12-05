@@ -21,7 +21,16 @@ import {
   offsetAmountKop,
   providerRefundAvailableKop,
   providerRefundMatches,
+  replacementOffsetKop,
 } from './order-money';
+import {
+  replacementCheaperError,
+  replacementExistsError,
+  returnNotFoundError,
+  returnNotReplaceableError,
+} from './returns/return.errors';
+import { isReturnReplaceable } from './returns/return-state-machine';
+import { computeReturnCredit } from './return-credit.query';
 import { normalizeUaPhone, phoneDigits } from '../common/validators';
 import {
   CacheService,
@@ -42,6 +51,7 @@ import type {
   PaymentApplyPlan,
   ManualOrderParams,
   OrderCopySource,
+  ReplacementSource,
   ProviderRefundRequest,
   ProviderRefundRequestInput,
   ShippingAddressData,
@@ -122,6 +132,22 @@ const ORDERS_INCLUDE = {
     },
   },
 } satisfies Prisma.OrderInclude;
+
+/**
+ * A line's product as the catalogue has it NOW — what `planCopyLines` decides
+ * from. Shared by the copy source (TASK-2048) and the replacement source
+ * (TASK-2049) so the two drafts judge a product by the same facts.
+ */
+const COPY_SOURCE_PRODUCT_SELECT = {
+  id: true,
+  name: true,
+  sku: true,
+  price: true,
+  stock: true,
+  isActive: true,
+  deletedAt: true,
+  category: { select: { isActive: true, ancestorsActive: true } },
+} satisfies Prisma.ProductSelect;
 
 /**
  * Admin-only include: the lean order include plus the owning user's account
@@ -932,6 +958,131 @@ export class OrderRepository {
       offsetKop: result.offsetKop,
       replaced,
     };
+  }
+
+  /**
+   * «Заміна із заліком» (TASK-2049): create the order that replaces a return's
+   * goods and pay it with the return's credit — ONE transaction, so any failure
+   * leaves the original, the return and the shelf exactly as they were.
+   *
+   * 1. Lock the ORIGINAL order — the lock every payout, credit change and
+   *    decision on its returns takes, so the return read next is authoritative
+   *    and two clicks serialise (the second finds `replacementOrderId` set).
+   * 2. Re-read the return under the lock: decided REPLACEMENT, APPROVED or
+   *    RECEIVED, no replacement yet. A REPLACEMENT decided before the credit
+   *    existed gets it computed and stored here.
+   * 3. Create the replacement and reserve its stock like any manual order. It is
+   *    NOT a copy (`copiedFromId` stays null).
+   * 4. «Залік»: what the return still owes, capped by what the original holds
+   *    ({@link replacementOffsetKop}), goes OUT of the original — on the return,
+   *    so it counts as its payout — and IN to the replacement. A replacement
+   *    cheaper than that is refused: the surplus would have no way out.
+   * 5. Link the return to the replacement and recompute both orders.
+   *
+   * @throws NotFoundException when the order was deleted or the return is not its.
+   * @throws ConflictException RETURN_NOT_REPLACEABLE, RETURN_REPLACEMENT_EXISTS,
+   *   REPLACEMENT_CHEAPER_UNSUPPORTED, or a stock conflict.
+   */
+  async createManualReplacement(
+    params: ManualOrderParams,
+    replacement: { returnId: string; orderId: string },
+    changedBy: string | null,
+  ): Promise<{ order: OrderWithItems; offsetKop: number }> {
+    const { returnId, orderId } = replacement;
+    const result = await this.prisma.$transaction(async (tx) => {
+      const source = await this.money.lockOrder(tx, orderId);
+      const live = await tx.order.findFirst({
+        where: { id: orderId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!live) {
+        throw new NotFoundException(`Order ${orderId} not found`);
+      }
+
+      const ret = await tx.return.findFirst({
+        where: { id: returnId, orderId },
+        select: { decision: true, status: true, replacementOrderId: true, creditKop: true },
+      });
+      if (!ret) {
+        throw returnNotFoundError();
+      }
+      if (ret.replacementOrderId !== null) {
+        throw replacementExistsError();
+      }
+      if (!isReturnReplaceable(ret)) {
+        throw returnNotReplaceableError();
+      }
+
+      let creditKop = ret.creditKop;
+      if (creditKop === null) {
+        creditKop = await computeReturnCredit(tx, orderId, returnId);
+        await tx.return.update({ where: { id: returnId }, data: { creditKop } });
+      }
+
+      const created = await this.createManualTx(tx, params, changedBy, {
+        note: OrderHistoryNote.REPLACEMENT_FOR_RETURN,
+      });
+      // No status moved, but the original's timeline says a replacement was made.
+      await tx.orderStatusHistory.create({
+        data: {
+          orderId,
+          changeType: OrderHistoryChangeType.STATUS,
+          fromStatus: source.status,
+          toStatus: source.status,
+          changedBy,
+          note: OrderHistoryNote.REPLACEMENT_ORDER_CREATED,
+        },
+      });
+
+      const offsetKop = replacementOffsetKop({
+        creditKop,
+        paidOutKop: await this.money.returnPaidOutKop(tx, returnId),
+        ...(await this.money.totalsFromLedger(tx, orderId)),
+      });
+      const totalKop = toCents(created.total);
+      if (totalKop < offsetKop) {
+        throw replacementCheaperError(totalKop, offsetKop);
+      }
+      if (offsetKop > 0) {
+        await this.money.insertEntry(tx, {
+          orderId,
+          kind: MoneyEntryKind.OFFSET_TO_ORDER,
+          amountKop: offsetKop,
+          returnId,
+          counterpartOrderId: created.id,
+          actorId: changedBy,
+        });
+        await this.money.insertEntry(tx, {
+          orderId: created.id,
+          kind: MoneyEntryKind.OFFSET_FROM_ORDER,
+          amountKop: offsetKop,
+          counterpartOrderId: orderId,
+          actorId: changedBy,
+        });
+      }
+
+      // Guarded on "no replacement yet" as well as by the lock above.
+      const { count } = await tx.return.updateMany({
+        where: { id: returnId, replacementOrderId: null },
+        data: { replacementOrderId: created.id },
+      });
+      if (count === 0) {
+        throw replacementExistsError();
+      }
+
+      await this.money.recompute(tx, orderId, changedBy);
+      await this.money.recompute(tx, created.id, changedBy);
+
+      const order = (await tx.order.findUniqueOrThrow({
+        where: { id: created.id },
+        include: ORDERS_INCLUDE,
+      })) as OrderWithItems;
+      return { order, offsetKop };
+    });
+
+    await this.evictProductCaches(result.order.items);
+
+    return result;
   }
 
   /**
@@ -2114,22 +2265,65 @@ export class OrderRepository {
           select: {
             productId: true,
             quantity: true,
-            product: {
-              select: {
-                id: true,
-                name: true,
-                sku: true,
-                price: true,
-                stock: true,
-                isActive: true,
-                deletedAt: true,
-                category: { select: { isActive: true, ancestorsActive: true } },
-              },
+            product: { select: COPY_SOURCE_PRODUCT_SELECT },
+          },
+        },
+      },
+    });
+  }
+
+  /**
+   * What «Заміна із заліком» starts from (TASK-2049): the return with its lines
+   * priced as the catalogue has them NOW, its credit and payouts, and the
+   * original order as {@link findCopySource} reads it. Null for an unknown
+   * return or one whose order was deleted.
+   *
+   * A read for the draft and for the service's fast refusals — nothing here is
+   * authoritative: {@link createManualReplacement} re-reads it all under the lock.
+   */
+  async findReplacementSource(returnId: string): Promise<ReplacementSource | null> {
+    const ret = await this.prisma.return.findUnique({
+      where: { id: returnId },
+      select: {
+        id: true,
+        orderId: true,
+        status: true,
+        decision: true,
+        replacementOrderId: true,
+        creditKop: true,
+        items: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: {
+            quantity: true,
+            orderItem: {
+              select: { productId: true, product: { select: COPY_SOURCE_PRODUCT_SELECT } },
             },
           },
         },
       },
     });
+    if (!ret) {
+      return null;
+    }
+    const order = await this.findCopySource(ret.orderId);
+    if (!order) {
+      return null;
+    }
+    return {
+      returnId: ret.id,
+      status: ret.status,
+      decision: ret.decision,
+      replacementOrderId: ret.replacementOrderId,
+      // A REPLACEMENT decided before the credit existed: what it WOULD carry.
+      creditKop: ret.creditKop ?? (await computeReturnCredit(this.prisma, ret.orderId, ret.id)),
+      paidOutKop: await this.money.returnPaidOutKop(this.prisma, ret.id),
+      lines: ret.items.map((item) => ({
+        productId: item.orderItem.productId,
+        quantity: item.quantity,
+        product: item.orderItem.product,
+      })),
+      order,
+    };
   }
 
   /**

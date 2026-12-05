@@ -605,3 +605,77 @@ describe("ReturnDetailView — the repair (TASK-2045, B-12 §1.7)", () => {
     );
   });
 });
+
+// TASK-2049: «Заміна із заліком» — the replacement order of a REPLACEMENT return.
+describe("ReturnDetailView — «Заміна» (TASK-2049)", () => {
+  const REPLACEMENT_ORDER_ID = "9b1c4d7e-0000-4000-8000-000000000003";
+  const ORDER_WRITER = {
+    permissions: [
+      "returns:read",
+      "returns:write",
+      "orders:read",
+      "orders:write",
+    ],
+  };
+  const panel = () =>
+    screen.findByRole("region", { name: d.replacementHeading });
+
+  it("offers «Створити замовлення на заміну» on an approved replacement", async () => {
+    serve({ rma: makeReturn({ decision: "REPLACEMENT" }) });
+    renderWithProviders(<ReturnDetailView returnId={RETURN_ID} />, {
+      auth: ORDER_WRITER,
+    });
+
+    expect(
+      within(await panel()).getByRole("link", { name: d.replacementCreate }),
+    ).toHaveAttribute("href", `/orders/new?replacementOf=${RETURN_ID}`);
+  });
+
+  it("does not offer it without the right to create orders", async () => {
+    serve({ rma: makeReturn({ decision: "REPLACEMENT" }) });
+    renderWithProviders(<ReturnDetailView returnId={RETURN_ID} />, {
+      auth: READER_OF_ORDERS,
+    });
+
+    const region = await panel();
+    expect(
+      within(region).queryByRole("link", { name: d.replacementCreate }),
+    ).not.toBeInTheDocument();
+    expect(within(region).getByText(d.replacementNone)).toBeInTheDocument();
+  });
+
+  it("links to the replacement order once it exists, with no button", async () => {
+    serve({
+      rma: makeReturn({
+        decision: "REPLACEMENT",
+        status: "RECEIVED",
+        replacementOrderId: REPLACEMENT_ORDER_ID,
+        replacementOrderNumber: "9B1C4D7E",
+      }),
+    });
+    renderWithProviders(<ReturnDetailView returnId={RETURN_ID} />, {
+      auth: ORDER_WRITER,
+    });
+
+    const region = await panel();
+    expect(region).toHaveTextContent(d.replacementOrderLabel);
+    expect(
+      within(region).getByRole("link", { name: "#9B1C4D7E" }),
+    ).toHaveAttribute("href", `/orders/${REPLACEMENT_ORDER_ID}`);
+    expect(
+      within(region).queryByRole("link", { name: d.replacementCreate }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("has no «Заміна» panel under another decision", async () => {
+    serve();
+    renderWithProviders(<ReturnDetailView returnId={RETURN_ID} />, {
+      auth: ORDER_WRITER,
+    });
+
+    await screen.findByRole("heading", { level: 2 });
+    expect(
+      screen.queryByRole("region", { name: d.replacementHeading }),
+    ).not.toBeInTheDocument();
+  });
+});

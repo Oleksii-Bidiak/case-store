@@ -26,9 +26,15 @@ import {
   formatOrderNumber,
   getAdminOrderControllerFindAllQueryKey,
   getAdminOrderControllerFindByIdQueryKey,
+  getAdminOrderMoneyControllerGetQueryKey,
   useAdminOrderControllerCreate,
   type OrderCopyDraftEntity,
 } from "@/entities/order";
+import {
+  getAdminOrderReturnControllerFindForOrderQueryKey,
+  getAdminReturnControllerFindAllQueryKey,
+  getAdminReturnControllerFindByIdQueryKey,
+} from "@/entities/return";
 import { getAdminDashboardControllerGetNeedsActionQueryKey } from "@/entities/dashboard";
 import {
   ADDRESS_LIMITS,
@@ -215,11 +221,20 @@ function errorLinksOf(
  * `reset()` once per original id (Rule 2b), the lines, the picked account and
  * the «Скасувати #старе» choice are re-seeded by a render-time guard on the
  * same id (Rule 1a). A refetch of the same original never clobbers edits.
+ *
+ * «Заміна із заліком» (TASK-2049): a draft that carries `replacementOfReturnId`
+ * (`GET /admin/returns/:id/replacement-draft`) is seeded the very same way, but
+ * is sent as a replacement — no «Скасувати #старе» — and the «Підсумок» shows
+ * what the return offsets and what is left to pay. A replacement cheaper than
+ * the offset is not supported by the API yet, so it cannot be submitted.
  */
 export function OrderCreateForm({
   copyDraft,
 }: {
-  /** The original of a copy (`GET /admin/orders/:id/copy-draft`). */
+  /**
+   * The original of a copy (`GET /admin/orders/:id/copy-draft`), or — with
+   * `replacementOfReturnId` — the draft of a replacement for a return.
+   */
   copyDraft?: OrderCopyDraftEntity;
 } = {}) {
   const router = useRouter();
@@ -245,8 +260,12 @@ export function OrderCreateForm({
 
   // TASK-2048: «Скасувати #старе — замінено», ticked while it is offered.
   const [cancelOriginal, setCancelOriginal] = useState(false);
+  // TASK-2049: the return this order replaces the goods of, when it does.
+  const replacementOfReturnId = copyDraft?.replacementOfReturnId ?? null;
   // Rule 1a: the local state follows a NEW original, never a refetch of it.
-  const copyId = copyDraft?.sourceOrderId ?? null;
+  // A replacement is seeded per RETURN: one original can have several (TASK-2049).
+  const copyId =
+    copyDraft?.replacementOfReturnId ?? copyDraft?.sourceOrderId ?? null;
   const [seededCopyId, setSeededCopyId] = useState<string | null>(null);
   if (copyDraft && copyId !== seededCopyId) {
     setSeededCopyId(copyId);
@@ -263,8 +282,8 @@ export function OrderCreateForm({
   // Rule 2b: the form values are reset once per original id.
   const resetFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!copyDraft || resetFor.current === copyDraft.sourceOrderId) return;
-    resetFor.current = copyDraft.sourceOrderId;
+    if (!copyDraft || resetFor.current === copyId) return;
+    resetFor.current = copyId;
     const seeded = copyDraftToFormValues(copyDraft);
     form.reset(seeded);
     // What the account seeded is the picker's own, as if it had been picked.
@@ -276,7 +295,7 @@ export function OrderCreateForm({
           contactEmail: seeded.contactEmail,
         }
       : {};
-  }, [copyDraft, form]);
+  }, [copyDraft, copyId, form]);
 
   // `useWatch`, not `form.watch` — memoization-safe. The summary's checklist
   // reads most of the form, so the whole value set is watched once here.
@@ -397,12 +416,14 @@ export function OrderCreateForm({
           formValues,
           lines,
           pickedPoint,
-          copyDraft
-            ? {
-                copyOfOrderId: copyDraft.sourceOrderId,
-                cancelOriginal: copyDraft.canCancelOriginal && cancelOriginal,
-              }
-            : undefined,
+          !copyDraft
+            ? undefined
+            : replacementOfReturnId
+              ? { replacementOfReturnId }
+              : {
+                  copyOfOrderId: copyDraft.sourceOrderId,
+                  cancelOriginal: copyDraft.canCancelOriginal && cancelOriginal,
+                },
         ),
       },
       {
@@ -417,6 +438,20 @@ export function OrderCreateForm({
                 copyDraft.sourceOrderId,
               ),
             });
+          }
+          // TASK-2049: the return now names its replacement, and the offset
+          // moved the original's money.
+          if (copyDraft && replacementOfReturnId) {
+            for (const queryKey of [
+              getAdminReturnControllerFindByIdQueryKey(replacementOfReturnId),
+              getAdminReturnControllerFindAllQueryKey(),
+              getAdminOrderReturnControllerFindForOrderQueryKey(
+                copyDraft.sourceOrderId,
+              ),
+              getAdminOrderMoneyControllerGetQueryKey(copyDraft.sourceOrderId),
+            ]) {
+              void queryClient.invalidateQueries({ queryKey });
+            }
           }
           // TASK-400: a new PENDING order moves the needs-action badge.
           void queryClient.invalidateQueries({
@@ -452,7 +487,12 @@ export function OrderCreateForm({
                   CREATE_ORDER_FIELD_MESSAGES,
                 )
               : undefined;
-          const refusal = readCreateOrderRefusal(error, lines, placed);
+          const refusal = readCreateOrderRefusal(
+            error,
+            lines,
+            placed,
+            replacementOfReturnId !== null,
+          );
           if (refusal) {
             setRefusal(refusal);
             return;
@@ -522,6 +562,13 @@ export function OrderCreateForm({
         : quote.amount === 0
           ? t.summaryDeliveryFree
           : formatCurrency(quote.amount);
+  // Integer kopecks from here on: the total as the summary shows it, and —
+  // for a replacement (TASK-2049) — what the return offsets of it. The server
+  // decides the real figures; these only say what to expect before the submit.
+  const totalKop = Math.round(goods * 100) + Math.round(shipping * 100);
+  const offsetKop = replacementOfReturnId ? (copyDraft?.offsetKop ?? 0) : null;
+  const replacementCheaper =
+    offsetKop !== null && lines.length > 0 && totalKop < offsetKop;
 
   const destinationDone =
     deliveryMethod === "PICKUP"
@@ -853,13 +900,29 @@ export function OrderCreateForm({
           <Separator className="my-1" />
           <div className="flex items-center justify-between font-semibold text-foreground">
             <dt>{t.summaryTotal}</dt>
-            <dd className="tabular-nums">
-              {formatCurrency(
-                (Math.round(goods * 100) + Math.round(shipping * 100)) / 100,
-              )}
-            </dd>
+            <dd className="tabular-nums">{formatKop(totalKop)}</dd>
           </div>
+          {offsetKop !== null ? (
+            <>
+              <SummaryRow
+                label={t.summaryOffset}
+                value={`−${formatKop(Math.min(offsetKop, totalKop))}`}
+              />
+              <div className="flex items-center justify-between font-semibold text-foreground">
+                <dt>{t.summaryToPay}</dt>
+                <dd className="tabular-nums">
+                  {formatKop(Math.max(0, totalKop - offsetKop))}
+                </dd>
+              </div>
+            </>
+          ) : null}
         </dl>
+
+        {replacementCheaper ? (
+          <FormAlert>
+            <p>{t.replacementCheaper}</p>
+          </FormAlert>
+        ) : null}
 
         <ul
           aria-label={t.summaryChecklistAria}
@@ -889,7 +952,7 @@ export function OrderCreateForm({
         <Button
           type="submit"
           className="w-full"
-          disabled={createOrder.isPending}
+          disabled={createOrder.isPending || replacementCheaper}
         >
           {t.submit}
         </Button>
@@ -921,6 +984,11 @@ function CopyOrigin({
   onCancelOriginalChange: (checked: boolean) => void;
 }) {
   const number = formatOrderNumber(draft.sourceOrderId);
+  // TASK-2049: a replacement for a return — the same block, named after the
+  // return; the original is neither cancelled nor drained by it.
+  const returnId = draft.replacementOfReturnId;
+  const linkClass =
+    "rounded-xs outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50";
   return (
     <section
       aria-labelledby="order-create-copy-heading"
@@ -930,14 +998,25 @@ function CopyOrigin({
         id="order-create-copy-heading"
         className="text-base font-semibold text-foreground"
       >
-        <Link
-          href={`/orders/${draft.sourceOrderId}`}
-          className="rounded-xs outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          {t.copyHeading(number)}
-        </Link>
+        {returnId ? (
+          <>
+            <Link href={`/returns/${returnId}`} className={linkClass}>
+              {t.replacementReturnLink}
+            </Link>
+            {" · "}
+            <Link href={`/orders/${draft.sourceOrderId}`} className={linkClass}>
+              {t.replacementOriginalLink(number)}
+            </Link>
+          </>
+        ) : (
+          <Link href={`/orders/${draft.sourceOrderId}`} className={linkClass}>
+            {t.copyHeading(number)}
+          </Link>
+        )}
       </h3>
-      <p className="text-sm text-muted-foreground">{t.copyIntro}</p>
+      <p className="text-sm text-muted-foreground">
+        {returnId ? t.replacementIntro : t.copyIntro}
+      </p>
       {draft.dropped.length ? (
         <div
           role="alert"
@@ -963,12 +1042,12 @@ function CopyOrigin({
           </ul>
         </div>
       ) : null}
-      {draft.heldKop > 0 ? (
+      {!returnId && draft.heldKop > 0 ? (
         <p className="text-sm text-foreground">
           {t.copyHeld(formatKop(draft.heldKop))}
         </p>
       ) : null}
-      {draft.canCancelOriginal ? (
+      {!returnId && draft.canCancelOriginal ? (
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <Checkbox

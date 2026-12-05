@@ -107,6 +107,11 @@ export interface ReturnWithItems {
   /** Why the operator lowered the credit; null while it is the computed value. */
   creditReason?: string | null;
   /**
+   * The order created to replace these goods (TASK-2049); null while there is
+   * none. Optional only for hand-built fixtures.
+   */
+  replacementOrderId?: string | null;
+  /**
    * Who OPENED the request (TASK-469) — the customer's own id from the account
    * page, the operator's id when the shop filed it for them, null for rows that
    * predate the column. Not "whose order this is": that is `order.userId`, and on

@@ -98,3 +98,34 @@ describe('CreateManualOrderDto — copy of an order', () => {
     expect(errorsFor({}, 'cancelOriginal')).toEqual([]);
   });
 });
+
+/** TASK-2049: «Заміна із заліком» — the return this order replaces the goods of. */
+describe('CreateManualOrderDto — replacement for a return', () => {
+  const RETURN = '7a2d2f5e-7e9d-4d97-8e68-3b4f6f1d0b22';
+  const SOURCE = '6f1c1f4e-6d8c-4c86-9d57-2a3f5f0c9a11';
+  const errorsFor = (body: Record<string, unknown>) =>
+    validateSync(plainToInstance(CreateManualOrderDto, body)).filter(
+      (error) => error.property === 'replacementOfReturnId',
+    );
+
+  it('accepts a return id, and stays optional', () => {
+    expect(errorsFor({ replacementOfReturnId: RETURN })).toEqual([]);
+    expect(errorsFor({})).toEqual([]);
+  });
+
+  it('refuses a return that is not a uuid', () => {
+    expect(errorsFor({ replacementOfReturnId: 'return-1' })).not.toEqual([]);
+  });
+
+  it('refuses a replacement that is also a copy — one order has one origin', () => {
+    expect(errorsFor({ replacementOfReturnId: RETURN, copyOfOrderId: SOURCE })).not.toEqual([]);
+  });
+
+  it('refuses a replacement that cancels an original', () => {
+    expect(errorsFor({ replacementOfReturnId: RETURN, cancelOriginal: true })).not.toEqual([]);
+  });
+
+  it('accepts cancelOriginal: false beside it — a form that always sends the flag', () => {
+    expect(errorsFor({ replacementOfReturnId: RETURN, cancelOriginal: false })).toEqual([]);
+  });
+});

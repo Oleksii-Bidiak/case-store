@@ -7,13 +7,14 @@ import {
   refundRecordedError,
   repairNotInProgressError,
   repairStepAlreadyRecordedError,
+  replacementExistsError,
   returnAlreadyRestockedError,
   returnNotFoundError,
 } from './return.errors';
+import { CREDIT_DECISIONS } from './return-state-machine';
 import { guardedUpdate, StaleWriteException } from '../../common/concurrency';
-import { toCents } from '../../addon-service';
-import { returnCreditFor } from '../order-money';
 import { OrderMoneyRepository } from '../order-money.repository';
+import { computeReturnCredit } from '../return-credit.query';
 import { returnStock } from '../stock-counter';
 import {
   CacheService,
@@ -573,7 +574,13 @@ export class ReturnRepository {
             : {};
 
       const { count } = await tx.return.updateMany({
-        where: { id: current.id, status: current.status, decision: current.decision },
+        where: {
+          id: current.id,
+          status: current.status,
+          decision: current.decision,
+          // TASK-2049: a replacement order freezes the decision.
+          replacementOrderId: null,
+        },
         data: {
           status: change.status,
           decision: change.decision,
@@ -588,7 +595,15 @@ export class ReturnRepository {
         },
       });
       if (count === 0) {
-        throw invalidReturnTransitionError(current.status, change.status);
+        // Which guard refused: a replacement created since the service's read
+        // (TASK-2049), or a status / decision another operator moved.
+        const now = await tx.return.findUnique({
+          where: { id: current.id },
+          select: { replacementOrderId: true },
+        });
+        throw now?.replacementOrderId
+          ? replacementExistsError()
+          : invalidReturnTransitionError(current.status, change.status);
       }
 
       await tx.returnDecisionEvent.create({
@@ -648,7 +663,11 @@ export class ReturnRepository {
       await guardedUpdate(
         tx.return,
         {
-          where: { id: current.id, decision: ReturnDecision.REFUND, creditKop: { not: null } },
+          where: {
+            id: current.id,
+            decision: { in: [...CREDIT_DECISIONS] },
+            creditKop: { not: null },
+          },
           expectedUpdatedAt: options.expectedUpdatedAt,
         },
         { creditKop: change.creditKop, creditReason: change.creditReason },
@@ -673,52 +692,14 @@ export class ReturnRepository {
    * order's OTHER refund returns already credited (`returnCreditFor`). Integer
    * kopecks; lines in `(createdAt, id)` order, as the R2 backfill reads them.
    */
-  private async computeCredit(
+  private computeCredit(
     tx: Prisma.TransactionClient,
     orderId: string,
     returnId: string,
   ): Promise<number> {
-    // Sequential: one transaction is one connection — no parallel queries on it.
-    const order = await tx.order.findUniqueOrThrow({
-      where: { id: orderId },
-      select: {
-        discount: true,
-        items: {
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: { id: true, quantity: true, price: true },
-        },
-      },
-    });
-    const returns = await tx.return.findMany({
-      where: { orderId },
-      select: {
-        id: true,
-        creditKop: true,
-        items: { select: { orderItemId: true, quantity: true } },
-      },
-    });
-
-    const creditedBefore = new Map<string, number>();
-    for (const other of returns) {
-      if (other.id === returnId || other.creditKop === null) continue;
-      for (const item of other.items) {
-        creditedBefore.set(
-          item.orderItemId,
-          (creditedBefore.get(item.orderItemId) ?? 0) + item.quantity,
-        );
-      }
-    }
-
-    return returnCreditFor({
-      lines: order.items.map((line) => ({
-        id: line.id,
-        quantity: line.quantity,
-        grossKop: toCents(line.price) * line.quantity,
-      })),
-      discountKop: toCents(order.discount),
-      items: returns.find((ret) => ret.id === returnId)?.items ?? [],
-      creditedBefore,
-    });
+    // Shared with the replacement transaction
+    // (`OrderRepository.createManualReplacement`, TASK-2049): one query, one number.
+    return computeReturnCredit(tx, orderId, returnId);
   }
 
   /**

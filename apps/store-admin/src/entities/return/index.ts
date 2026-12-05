@@ -30,6 +30,9 @@ export {
   useAdminReturnControllerAddRepairStep,
   ReturnRepairStep,
   RepairResult,
+  // TASK-2049 («Заміна із заліком») — the create form's prefill for a
+  // replacement order: the returned lines and what the return offsets.
+  useAdminReturnControllerGetReplacementDraft,
 } from "@/shared/api";
 
 export type {

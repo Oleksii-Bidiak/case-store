@@ -28,6 +28,8 @@ import {
   type PermissionActor,
 } from '../../auth/permissions';
 import { ReturnService } from './return.service';
+import { OrderService } from '../order.service';
+import { OrderCopyDraftEntity } from '../entities/order-copy-draft.entity';
 import {
   ReturnActorEntity,
   ReturnDecisionEventEntity,
@@ -71,6 +73,11 @@ class AdminReturnResponseEnvelope {
   data!: ReturnEntity;
 }
 
+class AdminReturnReplacementDraftResponse {
+  @ApiProperty({ type: OrderCopyDraftEntity })
+  data!: OrderCopyDraftEntity;
+}
+
 /**
  * Admin return (RMA) management (TASK-340).
  *
@@ -91,12 +98,16 @@ class AdminReturnResponseEnvelope {
   AdminReturnListResponse,
   AdminReturnPaginationMeta,
   AdminReturnResponseEnvelope,
+  AdminReturnReplacementDraftResponse,
 )
 @Controller('admin/returns')
 @UseGuards(PermissionGuard)
 @RequirePermission('returns:read')
 export class AdminReturnController {
-  constructor(private readonly returnService: ReturnService) {}
+  constructor(
+    private readonly returnService: ReturnService,
+    private readonly orderService: OrderService,
+  ) {}
 
   @Get()
   @ApiBearerAuth('access-token')
@@ -123,6 +134,46 @@ export class AdminReturnController {
   async findById(@Param('returnId') returnId: string): Promise<AdminReturnResponseEnvelope> {
     const data = await this.returnService.adminGetReturn(returnId);
     return { data };
+  }
+
+  /**
+   * GET /api/admin/returns/:returnId/replacement-draft
+   *
+   * «Заміна із заліком» (TASK-2049): the prefill of
+   * `/orders/new?replacementOf=<returnId>`. `orders:write`, like the copy draft
+   * it mirrors — it exists only to create an order. The order itself is created
+   * by `POST /api/admin/orders` with `replacementOfReturnId`.
+   */
+  @Get(':returnId/replacement-draft')
+  @RequirePermission('orders:write')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Prefill for the replacement order of a return (admin)',
+    description:
+      'The copy-draft shape: the customer and delivery of the original order, the RETURNED ' +
+      'lines at today’s price (stock = the shelf; nothing is released), plus ' +
+      '`replacementOfReturnId` and `offsetKop` — what would move to the new order as «Залік» ' +
+      'right now. `canCancelOriginal` is always false and `heldKop` always 0.',
+    operationId: 'adminReturnControllerGetReplacementDraft',
+  })
+  @ApiParam({ name: 'returnId', description: 'Return UUID' })
+  @ApiResponse({
+    status: 200,
+    description: 'Customer, delivery, returned lines and the offset',
+    type: AdminReturnReplacementDraftResponse,
+  })
+  @ApiResponse({ status: 403, description: 'Forbidden — orders:write required' })
+  @ApiResponse({ status: 404, description: 'Return not found — error: RETURN_NOT_FOUND' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'error: RETURN_REPLACEMENT_EXISTS (the replacement order was already created) or ' +
+      'RETURN_NOT_REPLACEABLE (not decided REPLACEMENT, or not APPROVED / RECEIVED)',
+  })
+  async getReplacementDraft(
+    @Param('returnId') returnId: string,
+  ): Promise<AdminReturnReplacementDraftResponse> {
+    return { data: await this.orderService.adminGetReplacementDraft(returnId) };
   }
 
   /**
@@ -258,7 +309,8 @@ export class AdminReturnController {
   @ApiResponse({
     status: 409,
     description:
-      'error: RETURN_DECISION_LOCKED (the return was refunded), RETURN_REFUND_RECORDED ' +
+      'error: RETURN_DECISION_LOCKED (the return was refunded), RETURN_REPLACEMENT_EXISTS (its ' +
+      'replacement order was already created, TASK-2049), RETURN_REFUND_RECORDED ' +
       '(replacement or repair over a recorded refund amount), RETURN_DECISION_UNCHANGED ' +
       '(same decision and reason), RETURN_TRANSITION_INVALID (refusing goods already ' +
       'received, or the return changed meanwhile) or RETURN_QUANTITY_EXCEEDED (re-opening a ' +

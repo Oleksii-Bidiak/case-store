@@ -101,6 +101,8 @@ describe("returnRefusalOf — every RETURN_* refusal in Ukrainian (TASK-1966)", 
     ["RETURN_REPAIR_STEP_INVALID", 409, d.repairStepInvalid, true],
     ["RETURN_REPAIR_RESULT_REQUIRED", 400, d.repairResultRequired, false],
     ["RETURN_REPAIR_RESULT_NOT_ALLOWED", 400, d.repairStepInvalid, true],
+    // TASK-2049: the decision is frozen once the replacement order exists.
+    ["RETURN_REPLACEMENT_EXISTS", 409, d.decideReplacementExists, true],
   ])("maps %s to its own sentence", (code, status, message, refetch) => {
     const refusal = returnRefusalOf(failure(status, code, "English prose"));
 

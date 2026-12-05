@@ -969,4 +969,36 @@ describe("OrderPaymentBlock — «Залік» of a copy (TASK-2048)", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  // TASK-2049: an offset that carries BOTH a return and the other order is the
+  // return's credit moving into its replacement order.
+  it("names a return's offset «Залік на заміну», with both links", async () => {
+    serveMoney(
+      makeMoney({
+        totals: { paidKop: 50000, balanceKop: 0 },
+        entries: [
+          makeEntry({
+            id: "e-off",
+            direction: "OUT",
+            kind: "OFFSET_TO_ORDER",
+            returnId: "return-uuid-1",
+            counterpartOrderId: COPY,
+          }),
+        ],
+      }),
+    );
+    renderBlock();
+
+    const [row] = await screen.findAllByTestId("money-entry");
+    expect(within(row).getByText(m.offsetReplacementOut)).toBeInTheDocument();
+    expect(
+      within(row).queryByText(m.kindLabels.OFFSET_TO_ORDER),
+    ).not.toBeInTheDocument();
+    expect(
+      within(row).getByRole("link", { name: m.forReturn }),
+    ).toHaveAttribute("href", "/returns/return-uuid-1");
+    expect(
+      within(row).getByRole("link", { name: m.offsetToOrder("#A1B2C3D4") }),
+    ).toHaveAttribute("href", `/orders/${COPY}`);
+  });
 });

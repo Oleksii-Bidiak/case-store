@@ -31,6 +31,8 @@ export const RETURN_ERROR_CODE = {
   REPAIR_STEP_INVALID: "RETURN_REPAIR_STEP_INVALID",
   REPAIR_RESULT_REQUIRED: "RETURN_REPAIR_RESULT_REQUIRED",
   REPAIR_RESULT_NOT_ALLOWED: "RETURN_REPAIR_RESULT_NOT_ALLOWED",
+  // TASK-2049: the decision is frozen once the replacement order exists.
+  REPLACEMENT_EXISTS: "RETURN_REPLACEMENT_EXISTS",
 } as const;
 
 export type ReturnErrorCode =
@@ -141,6 +143,10 @@ const REFUSALS: Record<
   // The form sends a result only on the step that takes one — the step moved.
   RETURN_REPAIR_RESULT_NOT_ALLOWED: {
     message: () => d.repairStepInvalid,
+    refetch: true,
+  },
+  RETURN_REPLACEMENT_EXISTS: {
+    message: () => d.decideReplacementExists,
     refetch: true,
   },
 };

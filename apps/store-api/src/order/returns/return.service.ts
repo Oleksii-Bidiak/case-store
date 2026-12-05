@@ -14,6 +14,7 @@ import { ReturnEntity } from './entities';
 import {
   RESTOCK_ON_STATUS,
   canTransitionReturn,
+  carriesCredit,
   decisionPermitsTransition,
   nextRepairStep,
   repairAcceptsSteps,
@@ -41,6 +42,7 @@ import {
   decisionUnchangedError,
   invalidReturnTransitionError,
   refundIsDerivedError,
+  replacementExistsError,
   returnQuantityExceededOnReopenError,
   useDecisionEndpointError,
   orderNotReturnableError,
@@ -504,8 +506,8 @@ export class ReturnService {
    *
    * @throws NotFoundException RETURN_NOT_FOUND
    * @throws BadRequestException RETURN_DECISION_REASON_REQUIRED
-   * @throws ConflictException RETURN_DECISION_LOCKED, RETURN_REFUND_RECORDED,
-   *   RETURN_DECISION_UNCHANGED, RETURN_TRANSITION_INVALID, RETURN_QUANTITY_EXCEEDED
+   * @throws ConflictException RETURN_DECISION_LOCKED, RETURN_REPLACEMENT_EXISTS
+   *   (TASK-2049), RETURN_REFUND_RECORDED, RETURN_DECISION_UNCHANGED, RETURN_TRANSITION_INVALID, RETURN_QUANTITY_EXCEEDED
    */
   async decideReturn(
     returnId: string,
@@ -520,6 +522,10 @@ export class ReturnService {
 
     if (existing.status === ReturnStatus.REFUNDED) {
       throw decisionLockedError();
+    }
+    // TASK-2049: the replacement order was paid with this return's credit.
+    if ((existing.replacementOrderId ?? null) !== null) {
+      throw replacementExistsError();
     }
 
     const reason = dto.reason ?? null;
@@ -540,7 +546,13 @@ export class ReturnService {
     const reclaimsUnits =
       existing.status === ReturnStatus.REJECTED && status !== ReturnStatus.REJECTED;
     const wasRefund = existing.decision === ReturnDecision.REFUND;
-    const isRefund = dto.decision === ReturnDecision.REFUND;
+    // TASK-2049: the credit is carried by a REFUND and by a REPLACEMENT (it is
+    // what the replacement order is paid with). A REPLACEMENT decided before
+    // that has none yet, so it counts as not carrying one.
+    const carriedCredit =
+      wasRefund ||
+      (existing.decision === ReturnDecision.REPLACEMENT && (existing.creditKop ?? null) !== null);
+    const carriesNow = carriesCredit(dto.decision);
 
     const options: ReturnDecideOptions = {
       ...(reclaimsUnits ? { assertClaimable: assertReturnReclaimable(existing) } : {}),
@@ -552,9 +564,12 @@ export class ReturnService {
       (dto.decision === ReturnDecision.REPLACEMENT || dto.decision === ReturnDecision.REPAIR)
         ? { refuseIfPaidOut: true }
         : {}),
-      // «До повернення» exists exactly while the decision is REFUND.
-      ...(isRefund && !wasRefund ? { credit: 'compute' as const, actorId } : {}),
-      ...(!isRefund && wasRefund ? { credit: 'clear' as const, actorId } : {}),
+      // «До повернення» exists exactly while the decision carries a credit; a
+      // switch between REFUND and REPLACEMENT keeps it as it is (lowered or not).
+      ...(carriesNow && !carriedCredit ? { credit: 'compute' as const, actorId } : {}),
+      ...(!carriesNow && carriesCredit(existing.decision)
+        ? { credit: 'clear' as const, actorId }
+        : {}),
     };
 
     const decided = await this.returnRepository.decide(
@@ -610,7 +625,7 @@ export class ReturnService {
     if (!existing) {
       throw returnNotFoundError();
     }
-    if (existing.decision !== ReturnDecision.REFUND || existing.creditKop == null) {
+    if (!carriesCredit(existing.decision) || existing.creditKop == null) {
       throw creditNotRefundError();
     }
 

@@ -17,6 +17,7 @@ import {
   directionOf,
   ledgerTotals,
   offsetAmountKop,
+  replacementOffsetKop,
   offsetOutTotal,
   providerRefundAvailableKop,
   reversalDraft,
@@ -503,6 +504,38 @@ describe('order-money', () => {
         expect(() => offsetAmountKop({ paidKop: 1.5, refundedKop: 0, copyTotalKop: 10 })).toThrow(
           RangeError,
         );
+      });
+    });
+
+    // TASK-2049: a replacement order is paid with what the return still owes —
+    // but only with money the original actually holds.
+    describe('replacementOffsetKop (TASK-2049)', () => {
+      it.each<[string, number, number, number, number, number]>([
+        ['the whole credit on a paid original', 40_000, 0, 100_000, 0, 40_000],
+        [
+          'the credit less what was already paid out on the return',
+          40_000,
+          15_000,
+          100_000,
+          15_000,
+          25_000,
+        ],
+        ['nothing on an unpaid original', 40_000, 0, 0, 0, 0],
+        ['only what the original still holds when it was part-paid', 40_000, 0, 30_000, 0, 30_000],
+        ['net of what the original already gave back', 40_000, 0, 100_000, 70_000, 30_000],
+        ['nothing once the credit was paid out in full', 40_000, 40_000, 100_000, 40_000, 0],
+        ['never negative when payouts exceed a lowered credit', 10_000, 15_000, 100_000, 15_000, 0],
+        ['nothing for a credit lowered to zero', 0, 0, 100_000, 0, 0],
+      ])('%s', (_label, creditKop, paidOutKop, paidKop, refundedKop, expected) => {
+        expect(replacementOffsetKop({ creditKop, paidOutKop, paidKop, refundedKop })).toBe(
+          expected,
+        );
+      });
+
+      it('refuses anything but integer kopecks', () => {
+        expect(() =>
+          replacementOffsetKop({ creditKop: 1.5, paidOutKop: 0, paidKop: 10, refundedKop: 0 }),
+        ).toThrow(RangeError);
       });
     });
   });

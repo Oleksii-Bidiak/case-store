@@ -57,6 +57,7 @@ interface ReturnDecideFormProps {
  * - Behind `returns:write`; nothing while the grant set loads (`can()` answers
  *   false in that window for everyone).
  * - Gone on a REFUNDED return: the decision is locked once money went back.
+ * - Gone once a replacement order exists (TASK-2049): the API freezes it too.
  * - Folded behind «Змінити рішення…» while a decision stands, so the card reads
  *   as a fact first and an editor second.
  * - The reason rule (zod) mirrors the API: required on «Відмова» and on any
@@ -66,6 +67,8 @@ export function ReturnDecideForm({ rma }: ReturnDecideFormProps) {
   const { can, arePermissionsLoading } = useAuth();
   if (arePermissionsLoading || !can(PERM.returnsWrite)) return null;
   if (availableDecisions(rma.status).length === 0) return null;
+  // TASK-2049: the replacement order was paid with this return's credit.
+  if (rma.replacementOrderId) return null;
   return <ReturnDecideEditor rma={rma} />;
 }
 

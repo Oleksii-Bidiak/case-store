@@ -444,8 +444,14 @@ export function createOrderValuesToDto(
    * but `AddressDto` refuses an empty city or address line.
    */
   pickupPoint?: { city: string; address: string },
-  /** «Створити копію» (TASK-2048): the original, and whether it is cancelled. */
-  copy?: { copyOfOrderId: string; cancelOriginal: boolean },
+  /**
+   * «Створити копію» (TASK-2048): the original, and whether it is cancelled —
+   * or «Заміна із заліком» (TASK-2049): the return this order replaces the
+   * goods of. The API refuses the two together, so it is one or the other.
+   */
+  copy?:
+    | { copyOfOrderId: string; cancelOriginal: boolean }
+    | { replacementOfReturnId: string },
 ): CreateManualOrderDto {
   const optional = (value: string) => (value === "" ? undefined : value);
   const isNp = values.deliveryMethod === "NOVA_POSHTA";
@@ -519,11 +525,13 @@ export function createOrderValuesToDto(
     ...(optional(values.internalNotes)
       ? { internalNotes: values.internalNotes }
       : {}),
-    ...(copy
-      ? {
-          copyOfOrderId: copy.copyOfOrderId,
-          cancelOriginal: copy.cancelOriginal,
-        }
-      : {}),
+    ...(!copy
+      ? {}
+      : "replacementOfReturnId" in copy
+        ? { replacementOfReturnId: copy.replacementOfReturnId }
+        : {
+            copyOfOrderId: copy.copyOfOrderId,
+            cancelOriginal: copy.cancelOriginal,
+          }),
   };
 }

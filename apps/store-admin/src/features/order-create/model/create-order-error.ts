@@ -105,6 +105,8 @@ export function readCreateOrderRefusal(
   error: unknown,
   lines: readonly DraftLine[],
   placed: AppliedServerFieldErrors = { mapped: [], unmapped: [] },
+  /** The form is a replacement for a return (TASK-2049), not a copy. */
+  replacement = false,
 ): CreateOrderRefusal | null {
   // TASK-2048: «Скасувати #старе», but the original shipped or was cancelled
   // after the copy form opened — nothing was written.
@@ -115,12 +117,31 @@ export function readCreateOrderRefusal(
     return { lines: {}, summary: t.copyOriginalGone };
   }
   // TASK-2048: the copy would cancel the original or take its money, but the
-  // operator changed who it is for — nothing was written.
+  // operator changed who it is for — nothing was written. A replacement
+  // (TASK-2049) is refused the same way, and worded as what it is.
   if (
     apiErrorStatus(error) === 409 &&
     apiErrorCode(error) === "ORDER_COPY_CUSTOMER_CHANGED"
   ) {
-    return { lines: {}, summary: t.copyCustomerChanged };
+    return {
+      lines: {},
+      summary: replacement
+        ? t.replacementCustomerChanged
+        : t.copyCustomerChanged,
+    };
+  }
+  // TASK-2049: the replacement is cheaper than what the return carries, the
+  // return already has one, or it stopped being an approved / received
+  // «Заміна» while the form was open — nothing was written.
+  if (apiErrorStatus(error) === 409) {
+    switch (apiErrorCode(error)) {
+      case "REPLACEMENT_CHEAPER_UNSUPPORTED":
+        return { lines: {}, summary: t.replacementCheaper };
+      case "RETURN_REPLACEMENT_EXISTS":
+        return { lines: {}, summary: t.replacementExists };
+      case "RETURN_NOT_REPLACEABLE":
+        return { lines: {}, summary: t.replacementNotReplaceable };
+    }
   }
   const status = apiErrorStatus(error);
   const code = apiErrorCode(error);

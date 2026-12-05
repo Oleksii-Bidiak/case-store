@@ -306,6 +306,12 @@ enum OrderHistoryNote {
   /// the order (`refusalReason`); the stock comes back later, by hand
   /// (PARCEL_RETURNED_TO_STOCK).
   PARCEL_REFUSED
+  /// «Заміна із заліком» (TASK-2049): a replacement order was created for one of
+  /// this order's returns — on a current → current row of the ORIGINAL.
+  REPLACEMENT_ORDER_CREATED
+  /// This order was born as the replacement for a return (TASK-2049) — on its
+  /// creation row.
+  REPLACEMENT_FOR_RETURN
 }
 
 /// Why a shipped parcel never reached the buyer (TASK-2050) — the operator picks
@@ -1027,6 +1033,8 @@ model Order {
   statusHistory     OrderStatusHistory[]
   payments          Payment[]
   returns           Return[]
+  /// The return this order replaces the goods of (TASK-2049), if any.
+  replacementOf     Return?                    @relation("ReturnReplacementOrder")
   /// Telegram chats a guest connected from the order-success page (TASK-675/679).
   chatBindings      NotificationBinding[]
   chatTokens        NotificationBindingToken[]
@@ -2830,9 +2838,19 @@ model Return {
   /// «До повернення» (TASK-2046, R2): what is owed back for these goods, in
   /// kopecks — the lines' value minus their share of the promo discount
   /// (largest-remainder split, `allocateReturnCredit`). Null unless the decision
-  /// is REFUND. The operator may only lower it, with `creditReason`.
+  /// is REFUND or REPLACEMENT (TASK-2049; a REPLACEMENT decided before that gets
+  /// it when its replacement order is created). The operator may only lower it,
+  /// with `creditReason`.
   creditKop        Int?            @map("credit_kop")
   creditReason     String?         @map("credit_reason")
+  /// The order created to replace these goods (TASK-2049), paid with this
+  /// return's credit as a «Залік» pair. Unique: an order replaces at most one
+  /// return. One replacement per return (the double click) is guarded in
+  /// `createManualReplacement`: the order-row lock plus a write conditional on
+  /// this column still being NULL. While set, the decision cannot change.
+  /// Restrict for the same reason as Order.copiedFromId.
+  replacementOrderId String?       @unique @map("replacement_order_id")
+  replacementOrder   Order?        @relation("ReturnReplacementOrder", fields: [replacementOrderId], references: [id], onDelete: Restrict)
   createdAt        DateTime        @default(now()) @map("created_at")
   updatedAt        DateTime        @updatedAt @map("updated_at")
 

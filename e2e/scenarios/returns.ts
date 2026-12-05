@@ -394,16 +394,23 @@ export const RETURNS_E2E: ScenarioE2E<ReturnsState> = {
         const returnId = need(state.branchReturnId, "branchReturnId");
         await decide(page, r.decisionREPLACEMENT);
         await expect(returnStatus(page, returnId)).toHaveText(r.statusAPPROVED);
-        await expect(region(page, money.heading)).toHaveCount(0);
+        // TASK-2049: a replacement carries its credit, labelled as an offset.
+        await expect(
+          region(page, money.heading).getByText(money.replacementCreditLabel),
+        ).toBeVisible();
 
         await page
           .getByRole("button", { name: r.markReceived, exact: true })
           .click();
         await expect(returnStatus(page, returnId)).toHaveText(r.statusRECEIVED);
         await expect(
-          page.getByText(r.nextReceivedNoRefund(r.decisionREPLACEMENT)),
+          page.getByText(r.nextReceivedReplacement(false)),
         ).toBeVisible();
-        await expect(region(page, money.heading)).toHaveCount(0);
+        await expect(
+          region(page, r.replacementHeading).getByRole("link", {
+            name: r.replacementCreate,
+          }),
+        ).toBeVisible();
       },
     },
 

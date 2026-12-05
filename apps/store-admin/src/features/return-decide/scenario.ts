@@ -50,6 +50,9 @@ const repairFirstStep = ui(
 );
 const repairAnyStep = ui("returns", "repairSubmit", "…");
 const unrepairable = ui("returns", "repairResultUNREPAIRABLE");
+// TASK-2049: «Заміна із заліком».
+const replacementCreate = ui("returns", "replacementCreate");
+const replacementCredit = ui("returnMoney", "replacementCreditLabel");
 
 /** Rights, worded exactly as the section help words them (`help-content.ts`). */
 const processReturns = {
@@ -124,8 +127,8 @@ export const RETURNS_SCENARIO: Scenario = {
       route: "/returns/[id]",
       entry: "/returns",
       target: { role: "radio", label: replacement },
-      do: `Гілка «${replacement.text}»: «${decideHeading.text}» → «${replacement.text}» → «${decideSubmit.text}», а коли товар прийде — «${markReceived.text}».`,
-      expect: `Картки «${moneyCard.text}» немає: за заміною гроші не повертають.`,
+      do: `Гілка «${replacement.text}»: «${decideHeading.text}» → «${replacement.text}» → «${decideSubmit.text}», а коли товар прийде — «${markReceived.text}». Заміну оформлюють окремим замовленням: «${replacementCreate.text}».`,
+      expect: `У картці «${moneyCard.text}» — «${replacementCredit.text}» без кнопки «${payout.text}»: за заміною гроші не повертають, сума йде в оплату замовлення на заміну.`,
       rights: [processReturns],
     },
     {

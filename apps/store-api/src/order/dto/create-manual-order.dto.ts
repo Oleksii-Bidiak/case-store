@@ -245,4 +245,37 @@ export class CreateManualOrderDto {
     },
   })
   cancelOriginal?: boolean;
+
+  /**
+   * «Заміна із заліком» (TASK-2049): the return this order replaces the goods
+   * of. The return's credit pays for it as «Залік»; a replacement is not a copy,
+   * so the two origins exclude each other.
+   */
+  @ApiPropertyOptional({
+    description:
+      'TASK-2049 «Заміна із заліком»: the return this order replaces the goods of (404 ' +
+      'RETURN_NOT_FOUND if unknown). The return must be decided REPLACEMENT and be APPROVED or ' +
+      'RECEIVED (409 RETURN_NOT_REPLACEABLE), have no replacement yet (409 ' +
+      'RETURN_REPLACEMENT_EXISTS), and the order must keep the customer of the original (409 ' +
+      'ORDER_COPY_CUSTOMER_CHANGED). What the return still owes (credit − paid out), capped by ' +
+      'what the original holds, moves over as a pair of OFFSET money entries: equal to the new ' +
+      'total → PAID; less → PARTIALLY_PAID, the rest is an ordinary debt; more → 409 ' +
+      'REPLACEMENT_CHEAPER_UNSUPPORTED. Refused (400) together with `copyOfOrderId` or ' +
+      '`cancelOriginal`.',
+    format: 'uuid',
+  })
+  @IsOptional()
+  @IsUUID('loose', { message: 'replacementOfReturnId must be a valid UUID' })
+  @ValidateBy({
+    name: 'replacementExcludesCopy',
+    validator: {
+      validate: (_value: unknown, args) => {
+        const body = args?.object as CreateManualOrderDto;
+        return !body.copyOfOrderId && body.cancelOriginal !== true;
+      },
+      defaultMessage: () =>
+        'replacementOfReturnId cannot be combined with copyOfOrderId or cancelOriginal',
+    },
+  })
+  replacementOfReturnId?: string;
 }

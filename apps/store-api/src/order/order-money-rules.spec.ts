@@ -335,6 +335,43 @@ describe('order-money — operator rules (R2 A3)', () => {
         }),
       ).toBe(ReturnStatus.RECEIVED);
     });
+
+    // TASK-2049: a REPLACEMENT return carries a credit too, and the «Залік» to
+    // its replacement order counts as its payout — it still never reads REFUNDED.
+    it('leaves a REPLACEMENT return RECEIVED even when the offset covers its credit', () => {
+      expect(
+        returnStatusAfterPayouts({
+          ...received,
+          decision: ReturnDecision.REPLACEMENT,
+          paidOutKop: 40_000,
+        }),
+      ).toBe(ReturnStatus.RECEIVED);
+    });
+  });
+
+  describe('a REPLACEMENT return with a credit (TASK-2049)', () => {
+    const basis: PayoutBasis = {
+      orderStatus: OrderStatus.DELIVERED,
+      paidKop: 100_000,
+      refundedKop: 0,
+      balanceKop: -40_000,
+      outstandingReturnCreditKop: 40_000,
+    };
+
+    it('is never paid out in money — its credit leaves only as an offset', () => {
+      expect(
+        assessPayout(basis, 1, {
+          decision: ReturnDecision.REPLACEMENT,
+          status: ReturnStatus.RECEIVED,
+          creditKop: 40_000,
+          paidOutKop: 0,
+        }),
+      ).toEqual({ ok: false, refusal: 'RETURN_NOT_REFUND', availableKop: 0 });
+    });
+
+    it('keeps its credit out of the «overpayment» that may leave without a return', () => {
+      expect(outWithoutReturnMaxKop(basis)).toBe(0);
+    });
   });
 
   describe('returnCreditFor (TASK-2046: «до повернення»)', () => {

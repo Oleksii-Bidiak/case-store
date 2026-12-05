@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  ReturnDecision,
   ReturnEntityStatus,
   returnLinesValueKop,
   returnStatusBadgeVariant,
@@ -64,6 +65,18 @@ function goodsValue(rma: ReturnEntity): string {
 function CreditCell({ rma }: { rma: ReturnEntity }) {
   if (rma.creditKop == null) {
     return <span className="text-muted-foreground">—</span>;
+  }
+  // TASK-2049: a replacement's credit is never paid out — it goes into the
+  // replacement order as an offset, which the ledger also counts as paid-out.
+  if (rma.decision === ReturnDecision.REPLACEMENT) {
+    return (
+      <span className="flex flex-col items-end gap-0.5">
+        <span className="text-foreground">{formatKop(rma.creditKop)}</span>
+        <span className="text-xs text-muted-foreground">
+          {d.creditReplacement}
+        </span>
+      </span>
+    );
   }
   const paidOutKop = rma.paidOutKop ?? 0;
   const owedKop = Math.max(0, rma.creditKop - paidOutKop);

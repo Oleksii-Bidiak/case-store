@@ -675,7 +675,12 @@ describe('ReturnRepository.decide — one transaction per decision (TASK-1961, T
 
   const txMock = {
     $queryRaw: jest.fn(),
-    return: { findMany: jest.fn(), updateMany: jest.fn(), findUniqueOrThrow: jest.fn() },
+    return: {
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+      findUnique: jest.fn(),
+    },
     returnDecisionEvent: { create: jest.fn() },
   };
   const txPrismaMock = {
@@ -773,7 +778,14 @@ describe('ReturnRepository.decide — one transaction per decision (TASK-1961, T
     await repository.decide(current, change);
 
     expect(txMock.return.updateMany).toHaveBeenCalledWith({
-      where: { id: RETURN_ID, status: ReturnStatus.REJECTED, decision: ReturnDecision.REJECT },
+      where: {
+        id: RETURN_ID,
+        status: ReturnStatus.REJECTED,
+        decision: ReturnDecision.REJECT,
+        // TASK-2049: a replacement order created since the service's read
+        // freezes the decision — the write must not land on top of it.
+        replacementOrderId: null,
+      },
       data: {
         status: ReturnStatus.APPROVED,
         decision: ReturnDecision.REFUND,
@@ -818,6 +830,21 @@ describe('ReturnRepository.decide — one transaction per decision (TASK-1961, T
     expect(caught).toBeInstanceOf(ConflictException);
     expect((caught as ConflictException).getResponse()).toMatchObject({
       error: 'RETURN_TRANSITION_INVALID',
+    });
+    expect(txMock.returnDecisionEvent.create).not.toHaveBeenCalled();
+  });
+
+  // TASK-2049: the loser of a race with «Створити замовлення на заміну» is told
+  // the real reason, not a generic "the return changed".
+  it('409 RETURN_REPLACEMENT_EXISTS when a replacement order was created meanwhile', async () => {
+    txMock.return.updateMany.mockResolvedValue({ count: 0 });
+    txMock.return.findUnique.mockResolvedValue({ replacementOrderId: 'replacement-order-1' });
+
+    const caught = await repository.decide(current, change).catch((error: unknown) => error);
+
+    expect(caught).toBeInstanceOf(ConflictException);
+    expect((caught as ConflictException).getResponse()).toMatchObject({
+      error: 'RETURN_REPLACEMENT_EXISTS',
     });
     expect(txMock.returnDecisionEvent.create).not.toHaveBeenCalled();
   });

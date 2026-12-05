@@ -5,8 +5,17 @@ import NewOrderPage from "./page";
 // The form itself is never reached in these tests; stub the view so the page's
 // own decision is the only thing under test.
 jest.mock("@/widgets", () => ({
-  OrderCreateView: ({ copyOf }: { copyOf?: string }) => (
-    <p>Форма нового замовлення{copyOf ? ` · копія ${copyOf}` : ""}</p>
+  OrderCreateView: ({
+    copyOf,
+    replacementOf,
+  }: {
+    copyOf?: string;
+    replacementOf?: string;
+  }) => (
+    <p>
+      Форма нового замовлення{copyOf ? ` · копія ${copyOf}` : ""}
+      {replacementOf ? ` · заміна ${replacementOf}` : ""}
+    </p>
   ),
 }));
 
@@ -58,6 +67,20 @@ describe("NewOrderPage — orders:write gate (TASK-715)", () => {
 
     expect(
       screen.getByText("Форма нового замовлення · копія order-1"),
+    ).toBeInTheDocument();
+  });
+
+  // TASK-2049: «Створити замовлення на заміну» opens it at ?replacementOf=<id>.
+  it("hands ?replacementOf to the view", async () => {
+    renderWithProviders(
+      await NewOrderPage({
+        searchParams: Promise.resolve({ replacementOf: "return-1" }),
+      }),
+      { auth: { permissions: ["orders:read", "orders:write"] } },
+    );
+
+    expect(
+      screen.getByText("Форма нового замовлення · заміна return-1"),
     ).toBeInTheDocument();
   });
 });

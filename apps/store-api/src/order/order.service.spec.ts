@@ -17,6 +17,8 @@ import {
   PaymentMethod,
   PaymentStatus,
   PaymentAttemptStatus,
+  ReturnDecision,
+  ReturnStatus,
 } from '@prisma/client';
 import { OrderRepository } from './order.repository';
 import { OrderLookupRepository } from './order-lookup.repository';
@@ -218,6 +220,9 @@ const orderRepositoryMock = {
   // TASK-2048: «Створити копію».
   findCopySource: jest.fn(),
   createManualCopy: jest.fn(),
+  // TASK-2049: «Заміна із заліком».
+  findReplacementSource: jest.fn(),
+  createManualReplacement: jest.fn(),
   claimGuestOrders: jest.fn(),
   updateStatus: jest.fn(),
   cancelAndRestock: jest.fn(),
@@ -7124,6 +7129,245 @@ describe('OrderService', () => {
         mailOutboxServiceMock.enqueueOrderReplaced.mockRejectedValueOnce(new Error('db down'));
 
         await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow('db down');
+      });
+    });
+
+    // ─── TASK-2049: «Заміна із заліком» ─────────────────────────────────────
+
+    describe('replacement for a return (TASK-2049)', () => {
+      const RETURN_ID = 'return-uuid-1';
+
+      /** A delivered, fully paid 549 ₴ order whose one line came back as a REPLACEMENT. */
+      const makeReplacementSource = (over: Record<string, unknown> = {}) => ({
+        returnId: RETURN_ID,
+        status: ReturnStatus.RECEIVED,
+        decision: ReturnDecision.REPLACEMENT,
+        replacementOrderId: null,
+        creditKop: 54_900,
+        paidOutKop: 0,
+        lines: [sourceLine()],
+        order: makeSource({
+          status: OrderStatus.DELIVERED,
+          paidKop: 54_900,
+          items: [sourceLine(), sourceLine({ productId: 'product-uuid-2' })],
+        }),
+        ...over,
+      });
+
+      describe('adminGetReplacementDraft', () => {
+        it('is a 404 RETURN_NOT_FOUND for an unknown return', async () => {
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(null);
+
+          await expect(service.adminGetReplacementDraft(RETURN_ID)).rejects.toMatchObject({
+            response: { error: 'RETURN_NOT_FOUND' },
+          });
+        });
+
+        it('prefills the customer and delivery of the original, the RETURNED lines at today’s price and the offset', async () => {
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(makeReplacementSource());
+
+          const draft = await service.adminGetReplacementDraft(RETURN_ID);
+
+          expect(draft).toMatchObject({
+            sourceOrderId: SOURCE_ID,
+            sourceStatus: OrderStatus.DELIVERED,
+            replacementOfReturnId: RETURN_ID,
+            offsetKop: 54_900,
+            // A replacement never cancels the original, and takes none of its
+            // money beyond the return's credit.
+            canCancelOriginal: false,
+            heldKop: 0,
+            contact: {
+              name: 'Гість Гостьович',
+              phone: '+380671112233',
+              email: 'guest@example.com',
+            },
+            deliveryMethod: DeliveryMethod.NOVA_POSHTA,
+            shippingAddress: { npCityRef: 'city-ref-1', npWarehouseRef: 'wh-ref-1' },
+            // Only the returned line — not the second line of the order.
+            items: [{ productId: 'product-uuid-1', price: '549.00', quantity: 1 }],
+            dropped: [],
+          });
+        });
+
+        it('counts only the shelf — nothing is released by a replacement', async () => {
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(
+            makeReplacementSource({ lines: [sourceLine({ stock: 0 })] }),
+          );
+
+          const draft = await service.adminGetReplacementDraft(RETURN_ID);
+
+          expect(draft.items).toEqual([]);
+          expect(draft.dropped).toEqual([
+            expect.objectContaining({ productId: 'product-uuid-1', reason: 'OUT_OF_STOCK' }),
+          ]);
+        });
+
+        it.each([
+          ['what was already paid out on the return', { paidOutKop: 20_000 }, 34_900],
+          ['an unpaid original', { order: makeSource({ status: OrderStatus.DELIVERED }) }, 0],
+        ])('the offset is net of %s', async (_label, over, offsetKop) => {
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(makeReplacementSource(over));
+
+          expect((await service.adminGetReplacementDraft(RETURN_ID)).offsetKop).toBe(offsetKop);
+        });
+
+        it('is a 409 RETURN_REPLACEMENT_EXISTS once the replacement was created', async () => {
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(
+            makeReplacementSource({ replacementOrderId: 'replacement-uuid-1' }),
+          );
+
+          await expect(service.adminGetReplacementDraft(RETURN_ID)).rejects.toMatchObject({
+            response: { error: 'RETURN_REPLACEMENT_EXISTS' },
+          });
+        });
+
+        it.each([
+          ['a REFUND decision', { decision: ReturnDecision.REFUND }],
+          ['an undecided request', { decision: null, status: ReturnStatus.REQUESTED }],
+          [
+            'a refused return',
+            { decision: ReturnDecision.REPLACEMENT, status: ReturnStatus.REJECTED },
+          ],
+        ])('is a 409 RETURN_NOT_REPLACEABLE for %s', async (_label, over) => {
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(makeReplacementSource(over));
+
+          await expect(service.adminGetReplacementDraft(RETURN_ID)).rejects.toMatchObject({
+            response: { error: 'RETURN_NOT_REPLACEABLE' },
+          });
+        });
+      });
+
+      describe('adminCreateOrder with replacementOfReturnId', () => {
+        const catalogueProduct = {
+          id: 'product-uuid-1',
+          name: 'iPhone 15 Pro Case',
+          price: { toString: () => '549.00' },
+          stock: 3,
+          isActive: true,
+          category: { isActive: true, ancestorsActive: true },
+        };
+
+        const dto = {
+          contact: guestContact,
+          shippingAddress: address,
+          items: [{ productId: 'product-uuid-1', quantity: 1 }],
+          replacementOfReturnId: RETURN_ID,
+        };
+
+        beforeEach(() => {
+          configValues.set('STORE_CLIENT_URL', 'https://shop.test');
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(makeReplacementSource());
+          orderRepositoryMock.findOrderableProducts.mockResolvedValue([catalogueProduct]);
+          orderRepositoryMock.createManualReplacement.mockResolvedValue({
+            order: makeOrder({ id: 'replacement-uuid-1' }),
+            offsetKop: 54_900,
+          });
+        });
+
+        it('creates the replacement in one repository call, never a plain create or a copy', async () => {
+          const result = await service.adminCreateOrder(dto, ADMIN_ID);
+
+          expect(orderRepositoryMock.createManualReplacement).toHaveBeenCalledWith(
+            expect.objectContaining({
+              items: [expect.objectContaining({ productId: 'product-uuid-1', price: '549.00' })],
+            }),
+            { returnId: RETURN_ID, orderId: SOURCE_ID },
+            ADMIN_ID,
+          );
+          expect(orderRepositoryMock.createManual).not.toHaveBeenCalled();
+          expect(orderRepositoryMock.createManualCopy).not.toHaveBeenCalled();
+          expect(result.order.id).toBe('replacement-uuid-1');
+        });
+
+        it('logs order.replacement_created with the offset', async () => {
+          await service.adminCreateOrder(dto, ADMIN_ID);
+
+          expect(pinoLoggerMock.info).toHaveBeenCalledWith(
+            expect.objectContaining({
+              event: 'order.replacement_created',
+              orderId: 'replacement-uuid-1',
+              sourceOrderId: SOURCE_ID,
+              returnId: RETURN_ID,
+              offsetKop: 54_900,
+              adminUserId: ADMIN_ID,
+            }),
+            expect.any(String),
+          );
+        });
+
+        it('sends the ordinary confirmation letter and no «replaced» one', async () => {
+          await service.adminCreateOrder(dto, ADMIN_ID);
+
+          expect(mailOutboxServiceMock.enqueueOrderConfirmation).toHaveBeenCalledTimes(1);
+          expect(mailOutboxServiceMock.enqueueOrderReplaced).not.toHaveBeenCalled();
+        });
+
+        it('is a 404 RETURN_NOT_FOUND for an unknown return', async () => {
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(null);
+
+          await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toMatchObject({
+            response: { error: 'RETURN_NOT_FOUND' },
+          });
+          expect(orderRepositoryMock.createManualReplacement).not.toHaveBeenCalled();
+        });
+
+        it('is a 409 when the replacement is made out to another customer — the credit is not theirs', async () => {
+          await expect(
+            service.adminCreateOrder(
+              { ...dto, contact: { ...guestContact, phone: '+380509998877' } },
+              ADMIN_ID,
+            ),
+          ).rejects.toMatchObject({ response: { error: 'ORDER_COPY_CUSTOMER_CHANGED' } });
+          expect(orderRepositoryMock.createManualReplacement).not.toHaveBeenCalled();
+        });
+
+        it('is a 409 when an account order’s replacement names another account', async () => {
+          userRepositoryMock.findById.mockResolvedValue(recipient);
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(
+            makeReplacementSource({
+              order: makeSource({ status: OrderStatus.DELIVERED, userId: 'someone-else' }),
+            }),
+          );
+
+          await expect(
+            service.adminCreateOrder({ ...dto, contact: undefined, userId: USER_ID }, ADMIN_ID),
+          ).rejects.toMatchObject({ response: { error: 'ORDER_COPY_CUSTOMER_CHANGED' } });
+          expect(orderRepositoryMock.createManualReplacement).not.toHaveBeenCalled();
+        });
+
+        it('answers fast with 409 RETURN_REPLACEMENT_EXISTS on a second click', async () => {
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(
+            makeReplacementSource({ replacementOrderId: 'replacement-uuid-1' }),
+          );
+
+          await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toMatchObject({
+            response: { error: 'RETURN_REPLACEMENT_EXISTS' },
+          });
+          expect(orderRepositoryMock.createManualReplacement).not.toHaveBeenCalled();
+        });
+
+        it('answers fast with 409 RETURN_NOT_REPLACEABLE for a return that is not an open REPLACEMENT', async () => {
+          orderRepositoryMock.findReplacementSource.mockResolvedValue(
+            makeReplacementSource({ decision: ReturnDecision.REPAIR }),
+          );
+
+          await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toMatchObject({
+            response: { error: 'RETURN_NOT_REPLACEABLE' },
+          });
+          expect(orderRepositoryMock.createManualReplacement).not.toHaveBeenCalled();
+        });
+
+        it('counts only the shelf: the returned unit is not on it until the operator restocks it', async () => {
+          orderRepositoryMock.findOrderableProducts.mockResolvedValue([
+            { ...catalogueProduct, stock: 0 },
+          ]);
+
+          await expect(service.adminCreateOrder(dto, ADMIN_ID)).rejects.toThrow(
+            OrderLinesRefusedException,
+          );
+          expect(orderRepositoryMock.createManualReplacement).not.toHaveBeenCalled();
+        });
       });
     });
   });

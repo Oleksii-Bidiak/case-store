@@ -42,6 +42,7 @@ import { ReturnDatesCard } from "./return-dates-card";
 import { ReturnDecisionCard } from "./return-decision-card";
 import { ReturnDetailSkeleton } from "./return-detail-skeleton";
 import { ReturnMoneyCard } from "./return-money-card";
+import { ReturnReplacementPanel } from "./return-replacement-panel";
 
 const d = dict.returns;
 
@@ -215,6 +216,9 @@ export function ReturnDetailView({ returnId }: ReturnDetailViewProps) {
 
           {/* TASK-2045 — renders only under a REPAIR decision. */}
           <ReturnRepairPanel rma={rma} decisionAnchorId={DECISION_ANCHOR_ID} />
+
+          {/* TASK-2049 — renders only under a REPLACEMENT decision. */}
+          <ReturnReplacementPanel rma={rma} />
 
           <RequestCard rma={rma} />
 
