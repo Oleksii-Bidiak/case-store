@@ -234,9 +234,44 @@ describe("ReturnDecideForm — changing a decision (TASK-2044)", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   });
+
+  it("is gone once the replacement order exists — it was paid with this credit (TASK-2049)", () => {
+    renderAsWriter(
+      <ReturnDecideForm
+        rma={makeReturn({
+          status: "APPROVED",
+          decision: "REPLACEMENT",
+          replacementOrderId: "order-uuid-9999",
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  });
 });
 
 describe("ReturnDecideForm — the server's refusals (TASK-2044)", () => {
+  it("says a replacement was already created on RETURN_REPLACEMENT_EXISTS (TASK-2049)", async () => {
+    stubDecide(() =>
+      HttpResponse.json(
+        {
+          error: "RETURN_REPLACEMENT_EXISTS",
+          message: "exists",
+          statusCode: 409,
+        },
+        { status: 409 },
+      ),
+    );
+    renderAsWriter(<ReturnDecideForm rma={makeReturn()} />);
+
+    await userEvent.click(radio(d.decisionREFUND));
+    await submit();
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(d.decideReplacementExists),
+    );
+  });
+
   it("puts RETURN_DECISION_REASON_REQUIRED under the reason", async () => {
     stubDecide(() =>
       HttpResponse.json(

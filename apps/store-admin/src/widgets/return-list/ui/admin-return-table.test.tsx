@@ -208,6 +208,37 @@ describe("AdminReturnTable — sorting and refresh (TASK-354)", () => {
     expect(plain(cells[1])).toBe("799 ₴винні 699 ₴");
     expect(plain(cells[2])).toBe("799 ₴виплачено 799 ₴");
   });
+
+  it("calls a replacement's credit an offset — never owed, never paid out (TASK-2049)", async () => {
+    stubReturns([
+      // Received, no replacement order yet: nothing can be paid out on it.
+      makeReturnRow({
+        status: "RECEIVED",
+        decision: "REPLACEMENT",
+        creditKop: 79900,
+        paidOutKop: 0,
+      }),
+      // The replacement exists: the offset counts as the return's paid-out,
+      // but no money went to the buyer.
+      makeReturnRow({
+        id: "replaced-uuid-2",
+        status: "RECEIVED",
+        decision: "REPLACEMENT",
+        creditKop: 79900,
+        paidOutKop: 79900,
+        replacementOrderId: "order-uuid-99999999",
+      }),
+    ]);
+
+    const { container } = renderWithProviders(<AdminReturnTable />);
+    await screen.findByText(ROW_NUMBER);
+
+    const cells = container.querySelectorAll('td[data-column-id="refunded"]');
+    const plain = (node: Element) =>
+      (node.textContent ?? "").replace(/[  ]/g, " ");
+    expect(plain(cells[0])).toBe(`799 ₴${d.creditReplacement}`);
+    expect(plain(cells[1])).toBe(`799 ₴${d.creditReplacement}`);
+  });
 });
 
 /**

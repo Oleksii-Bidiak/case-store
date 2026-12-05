@@ -263,7 +263,9 @@ export function OrderCreateForm({
   // TASK-2049: the return this order replaces the goods of, when it does.
   const replacementOfReturnId = copyDraft?.replacementOfReturnId ?? null;
   // Rule 1a: the local state follows a NEW original, never a refetch of it.
-  const copyId = copyDraft?.sourceOrderId ?? null;
+  // A replacement is seeded per RETURN: one original can have several (TASK-2049).
+  const copyId =
+    copyDraft?.replacementOfReturnId ?? copyDraft?.sourceOrderId ?? null;
   const [seededCopyId, setSeededCopyId] = useState<string | null>(null);
   if (copyDraft && copyId !== seededCopyId) {
     setSeededCopyId(copyId);
@@ -280,8 +282,8 @@ export function OrderCreateForm({
   // Rule 2b: the form values are reset once per original id.
   const resetFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!copyDraft || resetFor.current === copyDraft.sourceOrderId) return;
-    resetFor.current = copyDraft.sourceOrderId;
+    if (!copyDraft || resetFor.current === copyId) return;
+    resetFor.current = copyId;
     const seeded = copyDraftToFormValues(copyDraft);
     form.reset(seeded);
     // What the account seeded is the picker's own, as if it had been picked.
@@ -293,7 +295,7 @@ export function OrderCreateForm({
           contactEmail: seeded.contactEmail,
         }
       : {};
-  }, [copyDraft, form]);
+  }, [copyDraft, copyId, form]);
 
   // `useWatch`, not `form.watch` — memoization-safe. The summary's checklist
   // reads most of the form, so the whole value set is watched once here.

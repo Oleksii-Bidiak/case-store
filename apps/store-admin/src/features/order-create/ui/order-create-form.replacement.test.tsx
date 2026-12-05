@@ -179,6 +179,38 @@ describe("OrderCreateForm — a replacement for a return (TASK-2049)", () => {
     expect(await screen.findByText(message)).toBeVisible();
   });
 
+  it("re-seeds for another return of the same original", async () => {
+    const OTHER_RETURN = "b4a19e23-0000-4000-8000-000000000003";
+    const { rerender } = renderWithProviders(
+      <OrderCreateForm copyDraft={draft()} />,
+    );
+    await ready();
+
+    rerender(
+      <OrderCreateForm
+        copyDraft={draft({
+          replacementOfReturnId: OTHER_RETURN,
+          contact: {
+            name: "Ірина Мельник",
+            phone: "380671112233",
+            email: null,
+          },
+          shippingAddress: {
+            ...draft().shippingAddress!,
+            firstName: "Ірина",
+            lastName: "Мельник",
+          },
+          items: [{ ...draft().items[0], price: "799.00" }],
+          offsetKop: 79900,
+        })}
+      />,
+    );
+
+    await waitFor(() => expect(field("contactFirstName")).toHaveValue("Ірина"));
+    expect(summaryValue(t.summaryOffset)).toBe(plain(`−${formatKop(79900)}`));
+    expect(summaryValue(t.summaryToPay)).toBe(plain(formatKop(0)));
+  });
+
   it("a plain copy shows neither the offset nor «До сплати»", async () => {
     renderWithProviders(
       <OrderCreateForm
