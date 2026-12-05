@@ -67,6 +67,8 @@ export {
 } from "./lib/payment-countdown";
 export { useNow, NOW_TICK_MS } from "./lib/use-now";
 export { novaPoshtaTrackingUrl } from "./lib/tracking";
+// TASK-2051: «#10045» — the one way an order is named on screen.
+export { formatOrderNumber } from "./lib/format-order-number";
 export { OrderTrackingNumber } from "./ui/order-tracking-number";
 export { OrderItemThumb } from "./ui/order-item-thumb";
 export { orderUnitCount } from "./lib/order-units";

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { OrderConfirmationHeader } from "./order-confirmation-header";
 
 const base = {
-  orderId: "550e8400-e29b-41d4-a716-446655440000",
+  orderNumber: 10045,
   paymentStatus: "PAID",
   createdAt: "2026-10-01T10:00:00.000Z",
 } as const;

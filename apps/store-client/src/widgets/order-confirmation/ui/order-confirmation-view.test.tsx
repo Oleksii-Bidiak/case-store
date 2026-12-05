@@ -130,7 +130,7 @@ describe("OrderConfirmationView", () => {
 
   // ── TASK-609: the return door on the page the email links to ──────────────
   describe("return request", () => {
-    const trigger = dict.returnRequest.triggerAria("#ORDER-1");
+    const trigger = dict.returnRequest.triggerAria("#10045");
 
     it("offers a return on a delivered order", async () => {
       server.use(

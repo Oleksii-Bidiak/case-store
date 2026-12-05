@@ -13,6 +13,7 @@ import {
   paymentLapsePoll,
   useGetOrder,
   useNow,
+  formatOrderNumber,
 } from "@/entities/order";
 import { OrderReturnHistory } from "@/entities/return";
 import { CancelOrderButton } from "@/features/cancel-order";
@@ -27,6 +28,7 @@ import {
 } from "@/features/checkout";
 import { dict, H1_CLASS } from "@/shared/config";
 import { trackEvent } from "@/shared/lib";
+import { useTitlePart } from "@/shared/lib/use-title-part";
 import { Button } from "@/shared/ui";
 import {
   markPurchaseReported,
@@ -113,6 +115,16 @@ export function OrderConfirmationView({ orderId }: OrderConfirmationViewProps) {
     trackEvent("purchase", { orderId: loaded.id, amount: loaded.total });
   }, [data?.data]);
 
+  // TASK-2051: the server title has no number (it knows only the id) — add
+  // «#10045» to the tab once the order has loaded.
+  const loadedNumber = data?.data?.number;
+  useTitlePart(
+    dict.meta.orderTitlePending,
+    loadedNumber === undefined
+      ? null
+      : dict.meta.orderTitle(formatOrderNumber(loadedNumber)),
+  );
+
   if (isInitializing || !isAuthenticated || isLoading) {
     return <OrderConfirmationSkeleton />;
   }
@@ -171,7 +183,7 @@ export function OrderConfirmationView({ orderId }: OrderConfirmationViewProps) {
     <div className="flex flex-col gap-8">
       <OrderConfirmationHeader
         headingRef={headingRef}
-        orderId={order.id}
+        orderNumber={order.number}
         status={order.status}
         paymentStatus={order.paymentStatus}
         money={order}
@@ -241,7 +253,7 @@ export function OrderConfirmationView({ orderId }: OrderConfirmationViewProps) {
             {order.status === "DELIVERED" && (
               <ReturnRequestButton
                 source={{ kind: "account", orderId: order.id }}
-                orderNumber={`#${order.id.slice(0, 8).toUpperCase()}`}
+                orderNumber={formatOrderNumber(order.number)}
                 items={order.items}
               />
             )}

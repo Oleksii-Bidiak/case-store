@@ -14,6 +14,7 @@ import {
   useGetOrder,
   useNow,
   type OrderEntity,
+  formatOrderNumber,
 } from "@/entities/order";
 import { OrderReturnHistory } from "@/entities/return";
 import { CancelOrderButton } from "@/features/cancel-order";
@@ -27,6 +28,7 @@ import {
 import { ReturnRequestButton } from "@/features/return-request";
 import { dict, H1_CLASS, STICKY_ASIDE_TOP } from "@/shared/config";
 import { formatDate } from "@/shared/lib";
+import { useTitlePart } from "@/shared/lib/use-title-part";
 import { Button } from "@/shared/ui";
 import {
   DETAIL_CARD_CLASS,
@@ -86,6 +88,12 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
   useForgetSettledPaymentAttempt(orderId, data?.data?.paymentStatus);
 
   const order = data?.data;
+  // TASK-2051: the server title has no number (it knows only the id) — add
+  // «#10045» to the tab once the order has loaded.
+  useTitlePart(
+    dict.meta.accountOrderTitlePending,
+    order ? dict.meta.accountOrderTitle(formatOrderNumber(order.number)) : null,
+  );
   // The countdown clock runs only while the order waits for a card or
   // instalment payment — the same test as `awaitingPaymentMinutes`.
   const now = useNow(!!order && isUnpaidOnlineOrder(order));
@@ -150,7 +158,7 @@ function OrderDetailContent({
   watch: PaymentAttemptWatch;
   now: number;
 }) {
-  const ref = order.id.slice(0, 8).toUpperCase();
+  const ref = formatOrderNumber(order.number);
   const placedOn = formatDate(order.createdAt);
   // Where focus goes when the payment panel leaves under it (TASK-2083).
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -278,7 +286,7 @@ function OrderDetailContent({
               {canReturn && (
                 <ReturnRequestButton
                   source={{ kind: "account", orderId: order.id }}
-                  orderNumber={`#${ref}`}
+                  orderNumber={ref}
                   items={order.items}
                   className={ACTION_CLASS}
                 />

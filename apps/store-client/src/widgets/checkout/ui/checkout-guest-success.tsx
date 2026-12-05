@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { CheckCircle2, Mail, UserPlus } from "lucide-react";
-import type { OrderEntity } from "@/entities/order";
+import { formatOrderNumber, type OrderEntity } from "@/entities/order";
 import { CreateGuestAccount } from "@/features/guest-order-account";
 import { CheckoutTelegramCard } from "@/features/telegram-connect";
 import { Button } from "@/shared/ui";
@@ -61,7 +61,7 @@ export function CheckoutGuestSuccess({
   telegramPollIntervalMs,
   accountPending = false,
 }: CheckoutGuestSuccessProps) {
-  const orderNumber = order.id.slice(0, 8).toUpperCase();
+  const orderNumber = formatOrderNumber(order.number);
 
   return (
     <div className="flex flex-col gap-6">
@@ -83,7 +83,7 @@ export function CheckoutGuestSuccess({
             <dt className="text-muted-foreground">
               {dict.checkout.guest.successNumberLabel}
             </dt>
-            <dd className="font-medium text-foreground">#{orderNumber}</dd>
+            <dd className="font-medium text-foreground">{orderNumber}</dd>
           </div>
           <div className="flex gap-2">
             <dt className="text-muted-foreground">

@@ -58,7 +58,17 @@ const NOT_DELIVERED = [
   "CANCELLED",
 ] as const satisfies readonly OrderEntityStatus[];
 
-const order = (overrides: Partial<OrderEntity>) => makeOrder(overrides).data;
+/**
+ * `order-N` gets the human number 10044 + N (TASK-2051), so `order-1` is the
+ * fixture's own «#10045» and the cards of one page read differently.
+ */
+const order = (overrides: Partial<OrderEntity>) => {
+  const serial = /^order-(\d+)$/.exec(overrides.id ?? "");
+  return makeOrder({
+    ...(serial ? { number: 10044 + Number(serial[1]) } : {}),
+    ...overrides,
+  }).data;
+};
 
 /**
  * A small fake of `GET /api/orders`: filters by the repeated `status=` keys,
@@ -100,11 +110,11 @@ const renderHistory = (ui = <OrderHistoryView />) =>
     auth: { isAuthenticated: true, accessToken: "token" },
   });
 
-/** The rendered card of an order, found through its heading. */
-const card = (ref: string) =>
-  screen
-    .getByRole("heading", { name: `Замовлення #${ref}` })
-    .closest("article") as HTMLElement;
+/** The rendered card of an order, found by the order's id through its heading. */
+const card = (id: string) =>
+  document
+    .getElementById(`order-${id}-title`)
+    ?.closest("article") as HTMLElement;
 
 describe("OrderHistoryView — tabs and URL (TASK-217)", () => {
   it("asks for the active group as repeated status keys, page 1 of 10", async () => {
@@ -113,7 +123,7 @@ describe("OrderHistoryView — tabs and URL (TASK-217)", () => {
 
     renderHistory();
 
-    await screen.findByRole("heading", { name: "Замовлення #ORDER-1" });
+    await screen.findByRole("heading", { name: "Замовлення #10045" });
     const main = urls.find((u) => u.searchParams.get("limit") === "10");
     expect(main?.searchParams.getAll("status")).toEqual([
       "PENDING",
@@ -262,19 +272,21 @@ describe("OrderHistoryView — tabs and URL (TASK-217)", () => {
 
 describe("OrderHistoryView — the card (TASK-217)", () => {
   it("links the number and «Деталі» to the account order detail", async () => {
-    serveOrders([order({ id: "abcdef12-3456", status: "DELIVERED" })]);
+    serveOrders([
+      order({ id: "abcdef12-3456", number: 10099, status: "DELIVERED" }),
+    ]);
 
     renderHistory();
 
     const heading = await screen.findByRole("heading", {
-      name: "Замовлення #ABCDEF12",
+      name: "Замовлення #10099",
     });
     expect(within(heading).getByRole("link")).toHaveAttribute(
       "href",
       "/account/orders/abcdef12-3456",
     );
     expect(
-      screen.getByRole("link", { name: h.viewAria("ABCDEF12") }),
+      screen.getByRole("link", { name: h.viewAria("#10099") }),
     ).toHaveAttribute("href", "/account/orders/abcdef12-3456");
   });
 
@@ -293,7 +305,7 @@ describe("OrderHistoryView — the card (TASK-217)", () => {
     renderHistory();
 
     await screen.findAllByRole("article");
-    const article = card("ORDER-1");
+    const article = card("order-1");
     expect(article).toHaveTextContent(h.itemCount(3));
     expect(article).toHaveTextContent(/1\s633\s₴/);
     expect(article).toHaveTextContent(dict.order.paymentLabel("PENDING"));
@@ -312,7 +324,7 @@ describe("OrderHistoryView — the card (TASK-217)", () => {
     renderHistory();
 
     await screen.findAllByRole("article");
-    const article = card("ORDER-1");
+    const article = card("order-1");
     const thumbs = within(article).getAllByTestId("order-thumb");
     expect(thumbs).toHaveLength(4);
     // The 4th picture only from `sm` up…
@@ -363,19 +375,19 @@ describe("OrderHistoryView — the card (TASK-217)", () => {
     renderHistory();
     await screen.findAllByRole("article");
 
-    const buttons = (ref: string) =>
-      within(card(ref))
+    const buttons = (id: string) =>
+      within(card(id))
         .queryAllByRole("button")
         .map((b) => b.textContent);
 
-    const [pay, cancel] = buttons("AWAIT");
+    const [pay, cancel] = buttons("await");
     expect(pay).toMatch(/^Оплатити 998\s₴$/);
     expect(cancel).toBe(dict.cancelOrder.trigger);
-    expect(buttons("AWAIT")).toHaveLength(2);
-    expect(buttons("COD")).toEqual([dict.cancelOrder.trigger]);
-    expect(buttons("SHIP")).toEqual([]);
-    expect(buttons("DELIV")).toEqual([dict.returnRequest.trigger]);
-    expect(buttons("CANCEL")).toEqual([]);
+    expect(buttons("await")).toHaveLength(2);
+    expect(buttons("cod")).toEqual([dict.cancelOrder.trigger]);
+    expect(buttons("ship")).toEqual([]);
+    expect(buttons("deliv")).toEqual([dict.returnRequest.trigger]);
+    expect(buttons("cancel")).toEqual([]);
 
     for (const article of screen.getAllByRole("article")) {
       // «Деталі» is on every card, outline.
@@ -388,7 +400,7 @@ describe("OrderHistoryView — the card (TASK-217)", () => {
       ).toBeLessThanOrEqual(1);
     }
     expect(
-      card("AWAIT").querySelectorAll(
+      card("await").querySelectorAll(
         '[data-slot="button"][data-variant="default"]',
       ),
     ).toHaveLength(1);
@@ -727,7 +739,7 @@ describe("OrderHistoryView — return request (TASK-373)", () => {
 
     expect(
       await screen.findByRole("button", {
-        name: dict.returnRequest.triggerAria("#ORDER-1"),
+        name: dict.returnRequest.triggerAria("#10045"),
       }),
     ).toBeInTheDocument();
   });
@@ -739,7 +751,7 @@ describe("OrderHistoryView — return request (TASK-373)", () => {
 
       renderHistory();
 
-      await screen.findByRole("heading", { name: "Замовлення #ORDER-1" });
+      await screen.findByRole("heading", { name: "Замовлення #10045" });
       expect(
         screen.queryByRole("button", { name: RETURN_TRIGGER }),
       ).not.toBeInTheDocument();
@@ -814,7 +826,7 @@ describe("OrderHistoryView — return request (TASK-373)", () => {
       expect(badge).toHaveTextContent(
         `${dict.returnRequest.statusSr}: ${label}`,
       );
-      expect(card("ORDER-2")).toContainElement(badge as HTMLElement);
+      expect(card("order-2")).toContainElement(badge as HTMLElement);
     });
 
     it("paints a refunded return as the solid success badge", async () => {
@@ -854,7 +866,7 @@ describe("OrderHistoryView — return request (TASK-373)", () => {
       renderHistory();
 
       await waitFor(() => expect(returnBadges()).toHaveLength(2));
-      const summary = within(card("ORDER-1")).getByText(
+      const summary = within(card("order-1")).getByText(
         "Повернення: 2 погоджено · 1 відхилено",
       );
       expect(summary).toHaveAttribute("data-return-status", "MIXED");
@@ -864,7 +876,7 @@ describe("OrderHistoryView — return request (TASK-373)", () => {
         screen.queryByText(dict.returnRequest.statusLabels.REJECTED),
       ).not.toBeInTheDocument();
       // The other order keeps its own single status.
-      expect(card("ORDER-2")).toHaveTextContent(
+      expect(card("order-2")).toHaveTextContent(
         `${dict.returnRequest.statusSr}: ${dict.returnRequest.statusLabels.REQUESTED}`,
       );
     });
@@ -882,7 +894,7 @@ describe("OrderHistoryView — return request (TASK-373)", () => {
       renderHistory();
 
       await waitFor(() => expect(returnBadges()).toHaveLength(1));
-      expect(card("ORDER-1").querySelector("[data-return-status]")).toBeNull();
+      expect(card("order-1").querySelector("[data-return-status]")).toBeNull();
       expect(returnBadges()[0]).toHaveAttribute("data-variant", "outline");
     });
 
@@ -898,7 +910,7 @@ describe("OrderHistoryView — return request (TASK-373)", () => {
       renderHistory();
 
       expect(
-        await screen.findByRole("heading", { name: "Замовлення #ORDER-1" }),
+        await screen.findByRole("heading", { name: "Замовлення #10045" }),
       ).toBeInTheDocument();
       expect(screen.queryByText(h.loadError)).not.toBeInTheDocument();
     });
@@ -909,7 +921,7 @@ describe("OrderHistoryView — return request (TASK-373)", () => {
 
     renderHistory();
 
-    await screen.findByRole("heading", { name: "Замовлення #ORDER-1" });
+    await screen.findByRole("heading", { name: "Замовлення #10045" });
     expect(
       screen.getAllByRole("button", { name: RETURN_TRIGGER }),
     ).toHaveLength(1);

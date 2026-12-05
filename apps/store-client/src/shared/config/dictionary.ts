@@ -851,7 +851,7 @@ export const dict = {
     fieldEmailPlaceholder: "you@example.com",
     fieldOrder: "Номер замовлення",
     fieldOrderOptional: "(необовʼязково)",
-    fieldOrderPlaceholder: "#000000",
+    fieldOrderPlaceholder: "#10045",
     fieldMessage: "Повідомлення",
     fieldMessagePlaceholder: "Опишіть ваше питання…",
     consentBefore: "Я погоджуюсь на обробку персональних даних відповідно до ",
@@ -2251,8 +2251,9 @@ export const dict = {
         settings: "Налаштування",
       },
       navAria: "Розділи кабінету",
-      // TASK-217 — the order detail's h1 (`#` + the first 8 id chars).
-      orderHeading: (ref: string) => `Замовлення #${ref}`,
+      // TASK-217 — the order detail's h1. `ref` is the formatted number,
+      // «#10045» — `formatOrderNumber` adds the «#» (TASK-2051).
+      orderHeading: (ref: string) => `Замовлення ${ref}`,
       // Profile section
       profileHeading: "Особисті дані",
       contactHeading: "Контактна інформація",
@@ -2350,7 +2351,7 @@ export const dict = {
     total: "Разом",
     statusSr: "Статус замовлення",
     view: "Деталі",
-    viewAria: (ref: string) => `Деталі замовлення #${ref}`,
+    viewAria: (ref: string) => `Деталі замовлення ${ref}`,
     // Units on the card's meta line: Σ quantity, so «2 × кабель» is 2 товари.
     itemCount: (n: number) =>
       `${n} ${pluralUk(n, "товар", "товари", "товарів")}`,
@@ -2797,6 +2798,9 @@ export const dict = {
     checkoutTitle: "Оформлення замовлення",
     checkoutDescription: "Завершіть оформлення покупки.",
     orderTitle: (ref: string) => `Замовлення ${ref} прийнято`,
+    // TASK-2051: what the server renders before the order (and its number) has
+    // loaded — the client swaps it for `orderTitle("#10045")`.
+    orderTitlePending: "Замовлення прийнято",
     // Deliberately carries no order reference: the URL that reaches this page is
     // a bearer token from an email, so the title must stay uninformative to
     // anyone the link is forwarded to (TASK-338).
@@ -2828,6 +2832,8 @@ export const dict = {
     // TASK-217 — the order history as a section of the account.
     accountOrdersTitle: "Історія замовлень",
     accountOrderTitle: (ref: string) => `Замовлення ${ref}`,
+    // TASK-2051: the same, for the order page inside the account.
+    accountOrderTitlePending: "Замовлення",
     blogTitle: "Блог",
     // TASK-1639 — the blog / contact hub fallbacks name the admin-managed
     // store; `buildHubMetadata` passes the name it resolves.
@@ -3092,7 +3098,7 @@ export const dict = {
     guest: {
       heading: "Стежте за замовленням у Telegram",
       body: (orderNumber: string) =>
-        `Напишемо в Telegram підсумок замовлення #${orderNumber} і коли його відправлять. Лист на пошту все одно прийде.`,
+        `Напишемо в Telegram підсумок замовлення ${orderNumber} і коли його відправлять. Лист на пошту все одно прийде.`,
       connected: (email: string) =>
         `Підключено. Повідомлення про це замовлення прийдуть у Telegram і на ${email}.`,
     },
