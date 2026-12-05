@@ -82,6 +82,26 @@ describe("OrderLookupForm (TASK-483)", () => {
     expect(captured.current).toMatchObject({ number: "94f5f971" });
   });
 
+  it("sends the human number, so the form does not stop it (TASK-2051)", async () => {
+    const captured: { current: unknown } = { current: null };
+    respondWith([{ ...order, number: "10045" }], captured);
+    const user = userEvent.setup();
+
+    renderWithProviders(<OrderLookupForm />);
+    await user.type(
+      screen.getByRole("textbox", { name: d.fieldNumber }),
+      "#10045",
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: d.fieldPhone }),
+      "501112233",
+    );
+    await user.click(screen.getByRole("button", { name: d.submit }));
+
+    await screen.findByText("#10045");
+    expect(captured.current).toMatchObject({ number: "10045" });
+  });
+
   it("renders the order: statuses, lines, total, branch and ТТН", async () => {
     respondWith([order]);
     const user = userEvent.setup();

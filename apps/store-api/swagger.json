@@ -14309,10 +14309,10 @@
             "name": "search",
             "required": false,
             "in": "query",
-            "description": "Free-text search across order number (id prefix), email and phone — for account AND guest orders (TASK-336). This is what an operator actually has when a customer rings up: \"my order ABC12345\", or a phone number. Never a UUID. The number may be pasted as the admin prints it — \"#0871A795\": surrounding spaces and a leading \"#\" are dropped, and the id is matched case-insensitively (TASK-1976).",
+            "description": "Free-text search across order number, email and phone — for account AND guest orders (TASK-336). This is what an operator actually has when a customer rings up: \"my order 10045\", or a phone number. Never a UUID. The number is the human one (TASK-2051) or the 8-character id prefix of an older order, and may be pasted as the admin prints it — \"#10045\", \"#0871A795\": surrounding spaces and a leading \"#\" are dropped, and the id is matched case-insensitively (TASK-1976).",
             "schema": {
               "maxLength": 120,
-              "example": "ABC12345",
+              "example": "10045",
               "type": "string"
             }
           },
@@ -14654,10 +14654,10 @@
             "name": "search",
             "required": false,
             "in": "query",
-            "description": "Free-text search across order number (id prefix), email and phone — for account AND guest orders (TASK-336). This is what an operator actually has when a customer rings up: \"my order ABC12345\", or a phone number. Never a UUID. The number may be pasted as the admin prints it — \"#0871A795\": surrounding spaces and a leading \"#\" are dropped, and the id is matched case-insensitively (TASK-1976).",
+            "description": "Free-text search across order number, email and phone — for account AND guest orders (TASK-336). This is what an operator actually has when a customer rings up: \"my order 10045\", or a phone number. Never a UUID. The number is the human one (TASK-2051) or the 8-character id prefix of an older order, and may be pasted as the admin prints it — \"#10045\", \"#0871A795\": surrounding spaces and a leading \"#\" are dropped, and the id is matched case-insensitively (TASK-1976).",
             "schema": {
               "maxLength": 120,
-              "example": "ABC12345",
+              "example": "10045",
               "type": "string"
             }
           },
@@ -14893,10 +14893,10 @@
             "name": "search",
             "required": false,
             "in": "query",
-            "description": "Free-text search across order number (id prefix), email and phone — for account AND guest orders (TASK-336). This is what an operator actually has when a customer rings up: \"my order ABC12345\", or a phone number. Never a UUID. The number may be pasted as the admin prints it — \"#0871A795\": surrounding spaces and a leading \"#\" are dropped, and the id is matched case-insensitively (TASK-1976).",
+            "description": "Free-text search across order number, email and phone — for account AND guest orders (TASK-336). This is what an operator actually has when a customer rings up: \"my order 10045\", or a phone number. Never a UUID. The number is the human one (TASK-2051) or the 8-character id prefix of an older order, and may be pasted as the admin prints it — \"#10045\", \"#0871A795\": surrounding spaces and a leading \"#\" are dropped, and the id is matched case-insensitively (TASK-1976).",
             "schema": {
               "maxLength": 120,
-              "example": "ABC12345",
+              "example": "10045",
               "type": "string"
             }
           },
@@ -25481,6 +25481,11 @@
             "description": "Order id",
             "example": "550e8400-e29b-41d4-a716-446655440000"
           },
+          "number": {
+            "type": "integer",
+            "description": "The human order number (TASK-2051)",
+            "example": 10045
+          },
           "status": {
             "type": "string",
             "description": "Order status",
@@ -25533,6 +25538,7 @@
         },
         "required": [
           "id",
+          "number",
           "status",
           "paymentStatus",
           "deliveryMethod",
@@ -25627,6 +25633,12 @@
             "description": "Order this coupon was applied to",
             "example": "order-uuid-1"
           },
+          "orderNumber": {
+            "type": "integer",
+            "description": "The human number of `orderId` (TASK-2051); null when that order is gone",
+            "nullable": true,
+            "example": 10045
+          },
           "redeemedAt": {
             "format": "date-time",
             "type": "string",
@@ -25640,6 +25652,7 @@
           "type",
           "value",
           "orderId",
+          "orderNumber",
           "redeemedAt"
         ]
       },
@@ -32293,6 +32306,11 @@
             "description": "Order unique identifier",
             "example": "550e8400-e29b-41d4-a716-446655440000"
           },
+          "number": {
+            "type": "integer",
+            "description": "The human order number, printed as «#10045» (TASK-2051). Sequential from 10001; the id stays the key in every URL.",
+            "example": 10045
+          },
           "userId": {
             "type": "string",
             "description": "Owning user ID, or null for a guest order (TASK-338). A null `userId` always comes with a `guest` block; the reverse does not hold — an order placed as a guest and later claimed by a registering account carries both, and keeps its contact snapshot.",
@@ -32537,6 +32555,12 @@
             "nullable": true,
             "format": "uuid"
           },
+          "copiedFromNumber": {
+            "type": "integer",
+            "description": "TASK-2051: the human number of `copiedFromId`, or null when this is not a copy. Admin reads only — absent elsewhere.",
+            "nullable": true,
+            "example": 10045
+          },
           "copyIds": {
             "description": "TASK-2048: the copies made of this order, oldest first («Замінено на #нове» / «Копії»). Admin reads only — absent elsewhere.",
             "type": "array",
@@ -32544,11 +32568,27 @@
               "type": "string"
             }
           },
+          "copyNumbers": {
+            "type": "array",
+            "description": "TASK-2051: the human numbers of `copyIds`, in the same order. Admin reads only — absent elsewhere.",
+            "items": {
+              "type": "integer"
+            },
+            "example": [
+              10046
+            ]
+          },
           "replacedById": {
             "type": "string",
             "description": "TASK-2048: the copy whose «Скасувати #старе — замінено» cancelled this order («Замінено на»), or null — a copy of an order cancelled earlier replaced nothing. Admin reads only — absent elsewhere.",
             "nullable": true,
             "format": "uuid"
+          },
+          "replacedByNumber": {
+            "type": "integer",
+            "description": "TASK-2051: the human number of `replacedById`, or null. Admin reads only — absent elsewhere.",
+            "nullable": true,
+            "example": 10046
           },
           "canReturnParcel": {
             "type": "boolean",
@@ -32575,6 +32615,7 @@
         },
         "required": [
           "id",
+          "number",
           "userId",
           "status",
           "paymentStatus",
@@ -32615,6 +32656,11 @@
             "description": "Order unique identifier",
             "example": "550e8400-e29b-41d4-a716-446655440000"
           },
+          "number": {
+            "type": "integer",
+            "description": "The human order number, printed as «#10045» (TASK-2051). Sequential from 10001; the id stays the key in every URL.",
+            "example": 10045
+          },
           "userId": {
             "type": "string",
             "description": "Owning user ID, or null for a guest order (TASK-338). A null `userId` always comes with a `guest` block; the reverse does not hold — an order placed as a guest and later claimed by a registering account carries both, and keeps its contact snapshot.",
@@ -32859,6 +32905,12 @@
             "nullable": true,
             "format": "uuid"
           },
+          "copiedFromNumber": {
+            "type": "integer",
+            "description": "TASK-2051: the human number of `copiedFromId`, or null when this is not a copy. Admin reads only — absent elsewhere.",
+            "nullable": true,
+            "example": 10045
+          },
           "copyIds": {
             "description": "TASK-2048: the copies made of this order, oldest first («Замінено на #нове» / «Копії»). Admin reads only — absent elsewhere.",
             "type": "array",
@@ -32866,11 +32918,27 @@
               "type": "string"
             }
           },
+          "copyNumbers": {
+            "type": "array",
+            "description": "TASK-2051: the human numbers of `copyIds`, in the same order. Admin reads only — absent elsewhere.",
+            "items": {
+              "type": "integer"
+            },
+            "example": [
+              10046
+            ]
+          },
           "replacedById": {
             "type": "string",
             "description": "TASK-2048: the copy whose «Скасувати #старе — замінено» cancelled this order («Замінено на»), or null — a copy of an order cancelled earlier replaced nothing. Admin reads only — absent elsewhere.",
             "nullable": true,
             "format": "uuid"
+          },
+          "replacedByNumber": {
+            "type": "integer",
+            "description": "TASK-2051: the human number of `replacedById`, or null. Admin reads only — absent elsewhere.",
+            "nullable": true,
+            "example": 10046
           },
           "canReturnParcel": {
             "type": "boolean",
@@ -32910,6 +32978,7 @@
         },
         "required": [
           "id",
+          "number",
           "userId",
           "status",
           "paymentStatus",
@@ -33098,8 +33167,8 @@
         "properties": {
           "number": {
             "type": "string",
-            "description": "The 8-character order number printed on the confirmation email",
-            "example": "94F5F971"
+            "description": "The order number as the buyer reads it (TASK-2051): the digits of the sequential number, without the \"#\". A string, as it was when it held the 8-character code",
+            "example": "10045"
           },
           "createdAt": {
             "format": "date-time",
@@ -33541,8 +33610,8 @@
         "properties": {
           "number": {
             "type": "string",
-            "description": "Order number as printed on the confirmation email — the 8-character code, with or without a leading \"#\", spaces or letter case.",
-            "example": "#94F5F971",
+            "description": "Order number as printed on the confirmation email — `#10045`, or the 8-character code of an older order — with or without a leading \"#\", spaces or letter case.",
+            "example": "#10045",
             "maxLength": 64
           },
           "phone": {
@@ -34407,6 +34476,11 @@
             "type": "string",
             "format": "uuid"
           },
+          "sourceOrderNumber": {
+            "type": "integer",
+            "description": "The human number of the source order (TASK-2051)",
+            "example": 10045
+          },
           "sourceStatus": {
             "allOf": [
               {
@@ -34510,6 +34584,7 @@
         },
         "required": [
           "sourceOrderId",
+          "sourceOrderNumber",
           "sourceStatus",
           "canCancelOriginal",
           "userId",
@@ -34880,6 +34955,12 @@
             "nullable": true,
             "format": "uuid"
           },
+          "counterpartOrderNumber": {
+            "type": "integer",
+            "description": "The human number of `counterpartOrderId` (TASK-2051); null on every other row",
+            "nullable": true,
+            "example": 10046
+          },
           "legacy": {
             "type": "boolean",
             "description": "Inferred by the R2 backfill from pre-ledger labels"
@@ -34911,6 +34992,7 @@
           "voidedAt",
           "voidReason",
           "counterpartOrderId",
+          "counterpartOrderNumber",
           "legacy",
           "occurredAt",
           "createdAt"
@@ -35449,6 +35531,11 @@
             "description": "The order these goods came from",
             "format": "uuid"
           },
+          "orderNumber": {
+            "type": "integer",
+            "description": "Admin only. The human number of `orderId` (TASK-2051).",
+            "example": 10045
+          },
           "status": {
             "type": "string",
             "description": "Return status",
@@ -35524,9 +35611,9 @@
           },
           "replacementOrderNumber": {
             "type": "string",
-            "description": "Admin only. The human number of the replacement order — the same 8 characters every letter and list shows; null while there is none.",
+            "description": "Admin only. The human number of the replacement order — its digits, without the \"#\" (TASK-2051); null while there is none.",
             "nullable": true,
-            "example": "AB12CD34"
+            "example": "10046"
           },
           "createdByUserId": {
             "type": "string",
@@ -37545,8 +37632,8 @@
           },
           "orderNumber": {
             "type": "string",
-            "description": "Short order number (first 8 id characters, uppercased), without \"#\"",
-            "example": "0871A795"
+            "description": "The human order number — its digits, without \"#\" (TASK-2051)",
+            "example": "10045"
           },
           "direction": {
             "allOf": [
