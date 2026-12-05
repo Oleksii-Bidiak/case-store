@@ -503,7 +503,7 @@ function CustomerHistorySections({ card }: { card: UserAdminCardEntity }) {
                       href={`/orders/${order.id}`}
                       className="rounded-xs text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
                     >
-                      <OrderNumber id={order.id} />
+                      <OrderNumber number={order.number} id={order.id} />
                     </Link>
                   </TableCell>
                   <TableCell>
@@ -613,7 +613,10 @@ function CustomerHistorySections({ card }: { card: UserAdminCardEntity }) {
                       href={`/orders/${coupon.orderId}`}
                       className="rounded-xs text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
                     >
-                      <OrderNumber id={coupon.orderId} />
+                      <OrderNumber
+                        number={coupon.orderNumber}
+                        id={coupon.orderId}
+                      />
                     </Link>
                     <span className="text-xs text-muted-foreground tabular-nums">
                       {formatDate(coupon.redeemedAt)}

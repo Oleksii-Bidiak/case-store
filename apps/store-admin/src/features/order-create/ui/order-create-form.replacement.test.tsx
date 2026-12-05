@@ -30,6 +30,7 @@ function draft(
 ): OrderCopyDraftEntity {
   return {
     sourceOrderId: SOURCE,
+    sourceOrderNumber: 10045,
     sourceStatus: "DELIVERED",
     canCancelOriginal: false,
     userId: null,
@@ -106,11 +107,11 @@ describe("OrderCreateForm — a replacement for a return (TASK-2049)", () => {
     ).toHaveAttribute("href", `/returns/${RETURN}`);
     expect(
       screen.getByRole("link", {
-        name: t.replacementOriginalLink("#7C1E9A42"),
+        name: t.replacementOriginalLink("#10045"),
       }),
     ).toHaveAttribute("href", `/orders/${SOURCE}`);
     expect(screen.queryByRole("checkbox", { name: /Скасувати/ })).toBeNull();
-    expect(screen.queryByText(t.copyHeading("#7C1E9A42"))).toBeNull();
+    expect(screen.queryByText(t.copyHeading("#10045"))).toBeNull();
   });
 
   it("an equal replacement leaves nothing to pay and is sent as a replacement", async () => {

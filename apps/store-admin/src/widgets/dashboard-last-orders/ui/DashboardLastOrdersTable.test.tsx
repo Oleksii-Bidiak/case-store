@@ -12,14 +12,17 @@ import { DashboardLastOrdersTable } from "./DashboardLastOrdersTable";
 
 interface MockOrder {
   id: string;
+  /** The human number (TASK-2051); rows that do not assert it leave it out. */
+  number?: number;
   status: string;
   total: string;
   email: string;
 }
 
-function makeOrder({ id, status, total, email }: MockOrder) {
+function makeOrder({ id, number, status, total, email }: MockOrder) {
   return {
     id,
+    number,
     userId: `user-${id}`,
     status,
     paymentStatus: "PENDING",
@@ -133,10 +136,11 @@ describe("DashboardLastOrdersTable (TASK-249)", () => {
     ).toBeInTheDocument();
   });
 
-  it("names each order «#AAAAAAAA» with the full id in the title, no «…» (TASK-1038)", async () => {
+  it("names each order by its number, with the full id in the title (TASK-2051)", async () => {
     mockOrders([
       {
         id: "7c1e9a42-4b2e-9f1a-0000-000000000001",
+        number: 10045,
         status: "PENDING",
         total: "100.00",
         email: "a@test.local",
@@ -146,7 +150,7 @@ describe("DashboardLastOrdersTable (TASK-249)", () => {
     renderWithProviders(<DashboardLastOrdersTable />);
 
     const table = await screen.findByRole("table");
-    const number = within(table).getByText("#7C1E9A42");
+    const number = within(table).getByText("#10045");
     expect(number).toHaveAttribute(
       "title",
       "7c1e9a42-4b2e-9f1a-0000-000000000001",

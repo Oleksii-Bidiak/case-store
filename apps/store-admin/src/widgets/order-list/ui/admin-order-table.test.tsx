@@ -66,8 +66,8 @@ afterAll(() => {
   window.matchMedia = originalMatchMedia;
 });
 
-/** «#ORDER-UU» — how the registry names the default row. */
-const ROW_NUMBER = "#ORDER-UU";
+/** «#10045» — how the registry names the default row (TASK-2051). */
+const ROW_NUMBER = "#10045";
 
 /** One admin order row with a joined customer (TASK-125). */
 function makeOrderRow(
@@ -76,6 +76,7 @@ function makeOrderRow(
 ) {
   return {
     id: "order-uuid-12345678",
+    number: 10045,
     userId: "user-uuid-87654321",
     status: "PENDING",
     paymentStatus: "PENDING",
@@ -1080,6 +1081,7 @@ describe("AdminOrderTable — page totals and pagination", () => {
       }),
       makeOrderRow(null, {
         id: "second-uuid-0000",
+        number: 10046,
         total: "999.50",
         items: [{ id: "c" }],
       }),

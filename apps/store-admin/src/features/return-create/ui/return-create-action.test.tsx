@@ -24,13 +24,14 @@ const WRITER = {
 function makeOrder(status = "DELIVERED") {
   return {
     id: ORDER_ID,
+    number: 10045,
     status,
     items: [
       { id: "line-1", productName: "Чохол", quantity: 3 },
       { id: "line-2", productName: "Скло", quantity: 1 },
       { id: "line-3", productName: "Кабель", quantity: 2 },
     ],
-  } as unknown as Pick<OrderEntity, "id" | "items" | "status">;
+  } as unknown as Pick<OrderEntity, "id" | "number" | "items" | "status">;
 }
 
 /** Earlier requests on the order: line-2 fully claimed, line-3 refused. */
@@ -463,7 +464,7 @@ describe("ReturnCreateAction — the dialog (TASK-1963)", () => {
     );
 
     expect(
-      await screen.findByRole("dialog", { name: d.createTitle("#ORDER-UU") }),
+      await screen.findByRole("dialog", { name: d.createTitle("#10045") }),
     ).toBeInTheDocument();
   });
 });

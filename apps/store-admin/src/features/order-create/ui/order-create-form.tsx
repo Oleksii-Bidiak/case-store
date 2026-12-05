@@ -254,6 +254,7 @@ export function OrderCreateForm({
   // TASK-484: the created order plus its ONE-TIME buyer link. Never cached.
   const [created, setCreated] = useState<{
     id: string;
+    number: number;
     accessUrl: string | null;
     emailed: boolean;
   } | null>(null);
@@ -461,6 +462,7 @@ export function OrderCreateForm({
           // TASK-484: DO NOT navigate yet — `meta.accessUrl` exists only here.
           setCreated({
             id: response.data.id,
+            number: response.data.number,
             accessUrl: response.meta.accessUrl,
             // Only a walk-in's email is sent (the picker may have filled the
             // field from an account; that order goes to the account instead).
@@ -983,7 +985,7 @@ function CopyOrigin({
   cancelOriginal: boolean;
   onCancelOriginalChange: (checked: boolean) => void;
 }) {
-  const number = formatOrderNumber(draft.sourceOrderId);
+  const number = formatOrderNumber(draft.sourceOrderNumber);
   // TASK-2049: a replacement for a return — the same block, named after the
   // return; the original is neither cancelled nor drained by it.
   const returnId = draft.replacementOfReturnId;
@@ -1124,7 +1126,12 @@ function OrderCreated({
   created,
   onOpen,
 }: {
-  created: { id: string; accessUrl: string | null; emailed: boolean };
+  created: {
+    id: string;
+    number: number;
+    accessUrl: string | null;
+    emailed: boolean;
+  };
   onOpen: (id: string) => void;
 }) {
   return (
@@ -1133,7 +1140,7 @@ function OrderCreated({
         {t.createdHeading}
       </h3>
       <p className="font-mono text-sm text-muted-foreground">
-        {t.createdNumber(created.id.slice(0, 8).toUpperCase())}
+        {t.createdNumber(String(created.number))}
       </p>
 
       {created.accessUrl ? (

@@ -10,15 +10,12 @@ interface OrderDetailPageProps {
   searchParams: Promise<{ from?: string | string[] }>;
 }
 
-export async function generateMetadata({
-  params,
-}: OrderDetailPageProps): Promise<Metadata> {
-  const { id } = await params;
-
-  return {
-    title: dict.orders.metaTitleDetail(id.slice(0, 8)),
-  };
-}
+// TASK-2051: an order is named by its human number, and this runs on the
+// server with no session — it knows the id and nothing else. So the tab starts
+// generic and `OrderDetailView` puts «#10045» in once the order is loaded.
+export const metadata: Metadata = {
+  title: dict.orders.metaTitleDetailPending,
+};
 
 export default async function OrderDetailPage({
   params,

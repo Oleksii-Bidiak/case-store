@@ -8,7 +8,7 @@ import {
 import { server } from "@/shared/test/msw-server";
 import { dict } from "@/shared/config";
 import { formatDateTime, formatKop } from "@/shared/lib";
-import { formatOrderNumber } from "@/entities/order";
+import { formatShortId } from "@/shared/lib/short-id";
 import { returnDecisionLabel, returnStatusLabel } from "@/entities/return";
 import { OrderReturnsSection } from "./order-returns-section";
 
@@ -74,7 +74,7 @@ function serveReturns(rows: unknown[]): { count: number } {
 
 /** The return's name as the /returns/[id] header writes it. */
 function returnName(id: string): string {
-  return `${dict.returns.heading} ${formatOrderNumber(id)}`;
+  return `${dict.returns.heading} ${formatShortId(id)}`;
 }
 
 async function findRow(id: string): Promise<HTMLElement> {
@@ -250,7 +250,7 @@ describe("OrderReturnsSection — what each return holds (TASK-1962)", () => {
     const row = await findRow("ret00001-aaaa");
     const lines = within(row).getByRole("list", {
       name: dict.orders.returnsForOrderItemsAria(
-        formatOrderNumber("ret00001-aaaa"),
+        formatShortId("ret00001-aaaa"),
       ),
     });
     expect(

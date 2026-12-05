@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { CopyIcon, CopyPlusIcon } from "lucide-react";
 import {
   formatOrderNumber,
+  orderLabel,
   isPreShipmentStatus,
   isShippingCostPending,
   npPaidAtBranch,
@@ -103,7 +104,7 @@ const phoneText = (raw: string) =>
   isValidUAPhone(raw) ? formatUAPhone(raw) : raw;
 
 function copyNumber(order: OrderEntity) {
-  const number = formatOrderNumber(order.id);
+  const number = formatOrderNumber(order.number);
   const write = navigator.clipboard?.writeText(number);
   if (!write) {
     toast.error(d.copyFailed);
@@ -122,38 +123,52 @@ function copyNumber(order: OrderEntity) {
 function CopyLinks({
   order,
 }: {
-  order: Pick<OrderEntity, "copiedFromId" | "copyIds" | "replacedById">;
+  order: Pick<
+    OrderEntity,
+    | "copiedFromId"
+    | "copiedFromNumber"
+    | "copyIds"
+    | "copyNumbers"
+    | "replacedById"
+    | "replacedByNumber"
+  >;
 }) {
   // «Замінено на» only for the copy whose «Скасувати #старе» cancelled this
   // order (the server's `replacedById`); every other copy — made while it
   // stayed live, or of it once cancelled — is listed under «Копії».
   const replacedById = order.replacedById ?? null;
-  const copies = (order.copyIds ?? []).filter((id) => id !== replacedById);
+  // TASK-2051: `copyNumbers` runs parallel to `copyIds` — pair them before
+  // filtering, or the numbers would shift by one past the replacing copy.
+  const copies = (order.copyIds ?? [])
+    .map((id, index) => ({ id, number: order.copyNumbers?.[index] }))
+    .filter((copy) => copy.id !== replacedById);
   if (!order.copiedFromId && !replacedById && copies.length === 0) return null;
-  const orderLink = (id: string) => (
+  const orderLink = (id: string, number: number | null | undefined) => (
     <Link
       key={id}
       href={`/orders/${id}`}
+      title={id}
       className="font-mono text-primary hover:underline"
     >
-      {formatOrderNumber(id)}
+      {orderLabel(number, id)}
     </Link>
   );
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
       {order.copiedFromId ? (
         <span className="flex items-center gap-1.5">
-          {d.copyOf} {orderLink(order.copiedFromId)}
+          {d.copyOf} {orderLink(order.copiedFromId, order.copiedFromNumber)}
         </span>
       ) : null}
       {replacedById ? (
         <span className="flex items-center gap-1.5">
-          {d.replacedBy} {orderLink(replacedById)}
+          {d.replacedBy} {orderLink(replacedById, order.replacedByNumber)}
         </span>
       ) : null}
       {copies.length ? (
         <span className="flex flex-wrap items-center gap-1.5">
-          {d.copiesLabel} {copies.map(orderLink)}
+          {d.copiesLabel}{" "}
+          {copies.map((copy) => orderLink(copy.id, copy.number))}
         </span>
       ) : null}
     </div>
@@ -251,6 +266,14 @@ export function OrderDetailView({ orderId, from }: OrderDetailViewProps) {
     }
   }, [isNotFound, router, listHref]);
 
+  // TASK-2051: the tab names the order by its human number. The server cannot
+  // (no session there — see the page's metadata), so it is set once loaded.
+  const loadedNumber = data?.data?.number;
+  useEffect(() => {
+    if (loadedNumber === undefined) return;
+    document.title = d.metaTitleDetail(formatOrderNumber(loadedNumber));
+  }, [loadedNumber]);
+
   if (isLoading) {
     return <OrderDetailSkeleton />;
   }
@@ -285,7 +308,8 @@ export function OrderDetailView({ orderId, from }: OrderDetailViewProps) {
     ? order.items.reduce((sum, item) => sum + item.quantity, 0)
     : 0;
 
-  const heading = d.title(formatOrderNumber(order.id).slice(1));
+  // `d.title` adds the «#» itself.
+  const heading = d.title(String(order.number));
   const hashAt = heading.lastIndexOf("#");
 
   // «⋯ Інші дії» — only what exists today. The buyer link is issued for guest

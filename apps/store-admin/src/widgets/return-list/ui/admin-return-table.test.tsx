@@ -63,12 +63,13 @@ afterAll(() => {
 
 /** How the registry names the default row — the shared «#XXXXXXXX» canon. */
 const ROW_NUMBER = "#RETURN-U";
-const ORDER_NUMBER = "#ORDER-UU";
+const ORDER_NUMBER = "#10045";
 
 function makeReturnRow(overrides: Record<string, unknown> = {}) {
   return {
     id: "return-uuid-12345678",
     orderId: "order-uuid-87654321",
+    orderNumber: 10045,
     userId: "user-uuid-1",
     status: "REQUESTED",
     reason: "Не підійшов розмір",

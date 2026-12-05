@@ -4408,6 +4408,9 @@ export const dict = {
     parcelRefusalFactsAria: "Відмова від посилки",
     parcelRefusalReasonTerm: "Причина відмови:",
     parcelRefusalNoteTerm: "Примітка:",
+    // TASK-2051: заголовок вкладки, поки картка не завантажилась — сервер не
+    // знає номера замовлення, лише його id.
+    metaTitleDetailPending: "Замовлення — Адмін",
   },
 
   reviews: {
@@ -6703,7 +6706,7 @@ export const dict = {
     chipEntity: (label: string) => `Що змінювали: ${label}`,
     chipPeriod: (range: string) => `Період: ${range}`,
     chipAction: (label: string) => `Дія: ${label}`,
-    // Об'єкт запису в реченні: «Змінено статус замовлення #7C1E4B2A». Назви
+    // Об'єкт запису в реченні: «Змінено статус замовлення #10045». Назви
     // об'єкта в записі немає (хвіст API), тож іменник + короткий номер.
     entityNouns: {
       addonService: "послуга",
@@ -8971,18 +8974,18 @@ export const dict = {
     eventOrder: "Нове замовлення",
     eventOrderHint:
       "Онлайн-оплата — коли гроші надійшли, а не коли покупець натиснув «Оформити».",
-    previewOrderTitle: "Нове замовлення #A1B2C3D4",
+    previewOrderTitle: "Нове замовлення #10045",
     previewOrderSum: (sum: string) => `Сума: ${sum} · 2 шт.`,
     previewOrderDelivery: "Оплата: післяплата · Доставка: Нова Пошта",
     previewOrderBuyer: "Покупець: Олена Коваль · Київ",
     eventMessage: "Нове звернення",
     previewMessageTitle: "Нове повідомлення",
     previewMessageFrom: "від Андрій",
-    previewMessageSubject: "Тема: Замовлення · Замовлення: #B7E2F019",
+    previewMessageSubject: "Тема: Замовлення · Замовлення: #10046",
     previewMessageText: "«Чи можна забрати сьогодні після 19:00?»",
     eventReturn: "Заявка на повернення",
     previewReturnTitle: "Заявка на повернення",
-    previewReturnOrder: "до замовлення #C33D9A20",
+    previewReturnOrder: "до замовлення #10047",
   },
 
   // --- Homepage blocks — names and positions (plan 186, TASK-664) -------------

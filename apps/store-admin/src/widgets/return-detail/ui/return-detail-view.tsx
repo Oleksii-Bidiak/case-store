@@ -16,11 +16,11 @@ import {
 } from "@/entities/return";
 import {
   OrderNumber,
-  formatOrderNumber,
   useAdminOrderControllerFindById,
   type OrderEntity,
 } from "@/entities/order";
 import { PERM } from "@/entities/permission";
+import { formatShortId } from "@/shared/lib/short-id";
 import { useAuth } from "@/entities/session";
 import { ReturnResolveForm } from "@/features/return-resolve";
 import { ReturnRepairPanel } from "@/features/return-repair";
@@ -150,7 +150,7 @@ export function ReturnDetailView({ returnId }: ReturnDetailViewProps) {
   const order = orderQuery.data?.data;
   const client = clientLine(order);
   const orderHref = `/orders/${rma.orderId}`;
-  const number = formatOrderNumber(rma.id);
+  const number = formatShortId(rma.id);
 
   return (
     <div className="flex flex-col gap-6">
@@ -187,7 +187,8 @@ export function ReturnDetailView({ returnId }: ReturnDetailViewProps) {
             href={orderHref}
             className="inline-flex items-center gap-1 rounded-xs text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            {d.viewOrder} <OrderNumber id={rma.orderId} />
+            {d.viewOrder}{" "}
+            <OrderNumber number={rma.orderNumber} id={rma.orderId} />
             <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
           </Link>
           <span className="text-xs text-muted-foreground">

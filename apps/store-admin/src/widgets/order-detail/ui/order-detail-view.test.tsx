@@ -30,6 +30,7 @@ function makeOrder(
 ) {
   return {
     id: "order-uuid-12345678",
+    number: 10045,
     userId: "user-uuid-87654321",
     status: overrides.status ?? "PENDING",
     paymentStatus: "PENDING",
@@ -932,7 +933,7 @@ describe("OrderDetailView — «Оформити повернення» (TASK-19
 
     expect(
       await screen.findByRole("dialog", {
-        name: dict.returns.createTitle("#ORDER-UU"),
+        name: dict.returns.createTitle("#10045"),
       }),
     ).toBeInTheDocument();
   });
@@ -1068,7 +1069,7 @@ describe("OrderDetailView — the card by mockup (TASK-1046)", () => {
     renderWithProviders(<OrderDetailView orderId="order-uuid-12345678" />);
 
     expect(
-      await screen.findByRole("heading", { name: "Замовлення #ORDER-UU" }),
+      await screen.findByRole("heading", { name: "Замовлення #10045" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: dict.orders.rowCopyNumber }),
@@ -1256,10 +1257,16 @@ describe("OrderDetailView — order copy (TASK-2048)", () => {
   });
 
   it("names the original on a copy, as a link", async () => {
-    serveOrder({ id: COPY, copiedFromId: ORIGINAL, copyIds: [] });
+    serveOrder({
+      id: COPY,
+      copiedFromId: ORIGINAL,
+      copiedFromNumber: 10001,
+      copyIds: [],
+      copyNumbers: [],
+    });
     renderWithProviders(<OrderDetailView orderId={COPY} />);
 
-    const link = await screen.findByRole("link", { name: "#7C1E9A42" });
+    const link = await screen.findByRole("link", { name: "#10001" });
     expect(link).toHaveAttribute("href", `/orders/${ORIGINAL}`);
     expect(link.parentElement).toHaveTextContent(dict.orders.copyOf);
   });
@@ -1270,15 +1277,19 @@ describe("OrderDetailView — order copy (TASK-2048)", () => {
       id: ORIGINAL,
       status: "CANCELLED",
       copyIds: [COPY, OTHER],
+      // TASK-2051: parallel to `copyIds` — the pairing must survive the filter.
+      copyNumbers: [10046, 10047],
       replacedById: COPY,
+      replacedByNumber: 10046,
     });
     renderWithProviders(<OrderDetailView orderId={ORIGINAL} />);
 
-    const link = await screen.findByRole("link", { name: "#A1B2C3D4" });
+    const link = await screen.findByRole("link", { name: "#10046" });
     expect(link).toHaveAttribute("href", `/orders/${COPY}`);
     expect(link.parentElement).toHaveTextContent(dict.orders.replacedBy);
     // Any other copy is just a copy.
-    const other = screen.getByRole("link", { name: "#B2C3D4E5" });
+    const other = screen.getByRole("link", { name: "#10047" });
+    expect(other).toHaveAttribute("href", `/orders/${OTHER}`);
     expect(other.parentElement).toHaveTextContent(dict.orders.copiesLabel);
     expect(other.parentElement).not.toHaveTextContent(dict.orders.replacedBy);
   });
@@ -1288,20 +1299,26 @@ describe("OrderDetailView — order copy (TASK-2048)", () => {
       id: ORIGINAL,
       status: "CANCELLED",
       copyIds: [COPY],
+      copyNumbers: [10046],
       replacedById: null,
     });
     renderWithProviders(<OrderDetailView orderId={ORIGINAL} />);
 
-    const link = await screen.findByRole("link", { name: "#A1B2C3D4" });
+    const link = await screen.findByRole("link", { name: "#10046" });
     expect(link.parentElement).toHaveTextContent(dict.orders.copiesLabel);
     expect(screen.queryByText(dict.orders.replacedBy)).not.toBeInTheDocument();
   });
 
   it("lists the copies of an original that stayed live", async () => {
-    serveOrder({ id: ORIGINAL, status: "PENDING", copyIds: [COPY] });
+    serveOrder({
+      id: ORIGINAL,
+      status: "PENDING",
+      copyIds: [COPY],
+      copyNumbers: [10046],
+    });
     renderWithProviders(<OrderDetailView orderId={ORIGINAL} />);
 
-    const link = await screen.findByRole("link", { name: "#A1B2C3D4" });
+    const link = await screen.findByRole("link", { name: "#10046" });
     expect(link.parentElement).toHaveTextContent(dict.orders.copiesLabel);
   });
 });

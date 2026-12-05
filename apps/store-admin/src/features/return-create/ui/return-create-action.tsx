@@ -20,7 +20,7 @@ const RETURNABLE_STATUSES: readonly string[] = [
 ];
 
 interface ReturnCreateActionProps {
-  order: Pick<OrderEntity, "id" | "items" | "status">;
+  order: Pick<OrderEntity, "id" | "number" | "items" | "status">;
   /**
    * Controlled mode — the order card opens the same dialog from the REFUNDED
    * warning of the status control (TASK-469 → TASK-1963). Uncontrolled when

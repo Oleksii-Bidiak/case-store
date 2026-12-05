@@ -716,14 +716,14 @@ describe("ReturnMoneyCard — a replacement's credit (TASK-2049)", () => {
       makeReturn({
         decision: "REPLACEMENT",
         replacementOrderId: "9b1c4d7e-0000-4000-8000-000000000003",
-        replacementOrderNumber: "9B1C4D7E",
+        replacementOrderNumber: "10046",
       }),
     );
 
     const region = await card();
     expect(
       within(region).getByRole("link", {
-        name: r.replacementOffsetTo("#9B1C4D7E"),
+        name: r.replacementOffsetTo("#10046"),
       }),
     ).toHaveAttribute("href", "/orders/9b1c4d7e-0000-4000-8000-000000000003");
     expect(

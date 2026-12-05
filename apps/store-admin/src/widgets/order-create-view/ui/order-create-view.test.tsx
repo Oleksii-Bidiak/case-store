@@ -13,6 +13,7 @@ const t = dict.orderCreate;
 
 const DRAFT = {
   sourceOrderId: SOURCE,
+  sourceOrderNumber: 10045,
   sourceStatus: "CANCELLED",
   canCancelOriginal: false,
   userId: null,
@@ -41,7 +42,7 @@ describe("OrderCreateView — copyOf", () => {
     renderWithProviders(<OrderCreateView copyOf={SOURCE} />);
 
     expect(
-      await screen.findByText(t.copyHeading("#7C1E9A42")),
+      await screen.findByText(t.copyHeading("#10045")),
     ).toBeInTheDocument();
   });
 

@@ -12,7 +12,7 @@ import {
   type ReturnEntity,
 } from "@/entities/return";
 import {
-  formatOrderNumber,
+  orderLabel,
   getAdminOrderControllerFindAllQueryKey,
   getAdminOrderControllerFindByIdQueryKey,
   getAdminOrderControllerGetAllowedTransitionsQueryKey,
@@ -188,9 +188,7 @@ export function ReturnMoneyCard({ rma }: { rma: ReturnEntity }) {
             className="w-fit rounded-xs text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             {r.replacementOffsetTo(
-              formatOrderNumber(
-                rma.replacementOrderNumber ?? rma.replacementOrderId,
-              ),
+              orderLabel(rma.replacementOrderNumber, rma.replacementOrderId),
             )}
           </Link>
         ) : (

@@ -7,7 +7,7 @@ import {
   ReturnEntityStatus,
   type ReturnEntity,
 } from "@/entities/return";
-import { formatOrderNumber } from "@/entities/order";
+import { orderLabel } from "@/entities/order";
 import { PERM } from "@/entities/permission";
 import { useAuth } from "@/entities/session";
 import { Button } from "@/shared/ui";
@@ -57,9 +57,7 @@ export function ReturnReplacementPanel({ rma }: { rma: ReturnEntity }) {
             title={rma.replacementOrderId}
             className="rounded-xs font-mono font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            {formatOrderNumber(
-              rma.replacementOrderNumber ?? rma.replacementOrderId,
-            )}
+            {orderLabel(rma.replacementOrderNumber, rma.replacementOrderId)}
           </Link>
         </p>
       ) : canCreate ? (

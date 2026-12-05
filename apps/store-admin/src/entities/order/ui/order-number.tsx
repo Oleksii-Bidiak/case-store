@@ -1,17 +1,19 @@
 import { cn } from "@/shared/lib/utils";
-import { formatOrderNumber } from "../lib/format-order-number";
+import { orderLabel } from "../lib/format-order-number";
 
 export interface OrderNumberProps {
+  /** The human order number (TASK-2051); without it the short id is shown. */
+  number?: number | string | null;
   /** The order's full id (UUID). */
   id: string;
   className?: string;
 }
 
 /**
- * «#7C1E9A42» in mono 13 px, the full id in the `title` (TASK-1038). Mono so
- * the eight characters line up down a column and «0»/«O» stay distinct.
+ * «#10045» in mono 13 px, the full id in the `title` (TASK-1038, TASK-2051).
+ * Mono so the digits line up down a column.
  */
-export function OrderNumber({ id, className }: OrderNumberProps) {
+export function OrderNumber({ number, id, className }: OrderNumberProps) {
   return (
     <span
       title={id}
@@ -20,7 +22,7 @@ export function OrderNumber({ id, className }: OrderNumberProps) {
         className,
       )}
     >
-      {formatOrderNumber(id)}
+      {orderLabel(number, id)}
     </span>
   );
 }

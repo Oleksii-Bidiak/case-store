@@ -130,8 +130,8 @@ export {
   isRefusedPaymentEvent,
 } from "./history-label";
 
-// TASK-1038 (wave 198): «#7C1E9A42» — the one way an order is named on screen.
-export { formatOrderNumber } from "./lib/format-order-number";
+// TASK-2051: «#10045» — the one way an order is named on screen.
+export { formatOrderNumber, orderLabel } from "./lib/format-order-number";
 // TASK-1977: card ↔ list links that keep the list's filters.
 export { orderCardHref, orderListHref } from "./lib/order-list-href";
 // TASK-1972: the colleague's version, fetched after an edit was refused as stale.

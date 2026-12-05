@@ -8,6 +8,7 @@ import {
   getAdminOrderControllerFindByIdQueryKey,
   type OrderEntity,
 } from "@/entities/order";
+import { formatShortId } from "@/shared/lib/short-id";
 import {
   clampQuantity,
   getAdminOrderReturnControllerFindForOrderQueryKey,
@@ -68,7 +69,7 @@ const OUTCOME_OPTIONS: ReadonlyArray<{ value: OutcomeChoice; label: string }> =
     { value: ReturnOutcome.REPAIR, label: returnOutcomeLabel("REPAIR") },
   ];
 
-export type ReturnCreateOrder = Pick<OrderEntity, "id" | "items">;
+export type ReturnCreateOrder = Pick<OrderEntity, "id" | "number" | "items">;
 
 interface ReturnCreateDialogProps {
   open: boolean;
@@ -156,7 +157,7 @@ function ReturnCreateForm({
   const nothingSelected = picked.length === 0;
   const claimsLoading = canReadReturns && claims.isLoading;
 
-  const orderNumber = formatOrderNumber(order.id);
+  const orderNumber = formatOrderNumber(order.number);
 
   // A filed request is not a draft any more.
   const dirty =
@@ -168,7 +169,8 @@ function ReturnCreateForm({
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   if (created) {
-    const number = formatOrderNumber(created.id);
+    // A return has no number of its own — the short id names it.
+    const number = formatShortId(created.id);
     return (
       <>
         <DialogHeader>

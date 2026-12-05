@@ -124,7 +124,7 @@ export function DashboardLastOrdersTable() {
               className="flex flex-col gap-2 rounded-md border border-border p-3 text-foreground outline-none transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span className="flex items-center justify-between gap-2">
-                <OrderNumber id={order.id} />
+                <OrderNumber number={order.number} id={order.id} />
                 <Badge variant={orderStatusBadgeVariant(order.status)}>
                   {orderStatusLabelFor(order.status, order.deliveryMethod)}
                 </Badge>
@@ -161,7 +161,7 @@ export function DashboardLastOrdersTable() {
             {orders.map((order) => (
               <TableRow key={order.id}>
                 <TableCell>
-                  <OrderNumber id={order.id} />
+                  <OrderNumber number={order.number} id={order.id} />
                 </TableCell>
                 <TableCell>
                   {order.customer ? (
