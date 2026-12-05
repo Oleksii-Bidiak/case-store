@@ -854,7 +854,7 @@ const VARS = [
     effect:
       "Адреса відправника. Домен має збігатися з тим, для якого налаштовані SPF/DKIM, інакше листи підуть у спам.",
     howTo:
-      "`Магазин <no-reply@<DOMAIN>>` — див. docs/deploy/02-domain-dns.md §5.",
+      "`Магазин <no-reply@mail.<DOMAIN>>` — див. docs/deploy/02-domain-dns.md §5.",
   },
   {
     name: "MAIL_REPLY_TO",
