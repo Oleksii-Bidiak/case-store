@@ -3,6 +3,7 @@ import {
   E2E_MANAGER_RO_EMAIL,
   E2E_MANAGER_RO_PASSWORD,
   E2E_ORDER_PENDING_ID,
+  E2E_ORDER_PENDING_NUMBER,
 } from "./fixtures/seed-e2e";
 import { loginAsAdmin, loginAsStaff } from "./fixtures/admin-session";
 
@@ -28,7 +29,7 @@ import { loginAsAdmin, loginAsStaff } from "./fixtures/admin-session";
 
 /** A PENDING order: the address is still editable, so its absence means something. */
 const ORDER_URL = `/orders/${E2E_ORDER_PENDING_ID}`;
-const ORDER_HEADING = `Замовлення #${E2E_ORDER_PENDING_ID.slice(0, 8)}`;
+const ORDER_HEADING = `Замовлення #${E2E_ORDER_PENDING_NUMBER}`;
 
 const VIEW_ONLY = "Ви можете переглядати, але не змінювати.";
 // Wave 198 (TASK-1046): the status picker is a menu-button «Змінити статус ▾».
@@ -98,7 +99,7 @@ test.describe("order card without orders:write (TASK-715)", () => {
 
     await page.goto("/orders");
     await expect(
-      page.getByText(E2E_ORDER_PENDING_ID.slice(0, 8)),
+      page.getByText(`#${E2E_ORDER_PENDING_NUMBER}`),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: CREATE_CTA })).toHaveCount(0);
 

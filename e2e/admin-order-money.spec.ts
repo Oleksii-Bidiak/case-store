@@ -10,6 +10,7 @@ import {
   E2E_SOLD_OUT_PRODUCT_SLUG,
   clearMoneyEntries,
   moneyColumns,
+  randomOrderNumber,
 } from "./fixtures/seed-e2e";
 
 /**
@@ -43,11 +44,12 @@ import {
 const RUN = `${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
 const CUSTOMER_EMAIL = `e2e-money-${RUN}@test.com`;
 const ORDER_ID = randomUUID();
+const ORDER_NUMBER = randomOrderNumber();
 const TOTAL = "898.00"; // 499 + 399
 const REVERSAL_REASON = `Касир видав не ту суму (${RUN})`;
 
 const A = {
-  orderHeading: `Замовлення #${ORDER_ID.slice(0, 8)}`,
+  orderHeading: `Замовлення #${ORDER_NUMBER}`,
   block: "Оплата",
   summary: "Підсумок оплати",
   receiptAction: "Записати надходження",
@@ -152,6 +154,7 @@ test.describe("order money — receipt, return payouts, reversal (R2)", () => {
       await prisma.order.create({
         data: {
           id: ORDER_ID,
+          number: ORDER_NUMBER,
           userId: customer.id,
           status: "DELIVERED",
           ...moneyColumns({ total: TOTAL, status: "DELIVERED" }),

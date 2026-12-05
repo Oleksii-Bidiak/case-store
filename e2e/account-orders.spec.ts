@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "./fixtures/test";
 import {
   E2E_ORDER_PENDING_ID,
+  E2E_ORDER_PENDING_NUMBER,
   E2E_USER_EMAIL,
   E2E_USER_PASSWORD,
 } from "./fixtures/seed-e2e";
@@ -22,7 +23,7 @@ import { waitForHydration } from "./fixtures/hydration";
 
 const VIEWPORT_HEIGHT = 900;
 const SECTIONS_NAV = "Розділи кабінету";
-const ORDER_REF = E2E_ORDER_PENDING_ID.slice(0, 8).toUpperCase();
+const ORDER_REF = String(E2E_ORDER_PENDING_NUMBER);
 
 async function signIn(page: Page): Promise<void> {
   const submitName = { name: /^увійти$/i };

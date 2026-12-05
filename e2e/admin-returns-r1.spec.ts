@@ -17,6 +17,7 @@ import {
   E2E_SOLD_OUT_PRODUCT_SLUG,
   clearMoneyEntries,
   moneyColumns,
+  randomOrderNumber,
 } from "./fixtures/seed-e2e";
 
 /**
@@ -52,7 +53,8 @@ const RUN = `${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
 const CUSTOMER_EMAIL = `e2e-returns-r1-${RUN}@test.com`;
 const CUSTOMER_PASSWORD = "E2eReturnsR1!";
 const ORDER_ID = randomUUID();
-const ORDER_REF = ORDER_ID.slice(0, 8).toUpperCase();
+const ORDER_NUMBER = randomOrderNumber();
+const ORDER_REF = String(ORDER_NUMBER);
 
 const OPERATOR_COMMENT = `Покупець подзвонив — не той колір (${RUN})`;
 const REFUSAL_REASON = `Сліди падіння на корпусі — не гарантійний випадок (${RUN})`;
@@ -172,6 +174,7 @@ test.describe("returns wave R1 — file, refuse, read (TASK-1963/1961/1962)", ()
       await prisma.order.create({
         data: {
           id: ORDER_ID,
+          number: ORDER_NUMBER,
           userId: customer.id,
           status: "DELIVERED",
           // R2: paid = a journal entry, the columns derived from it.

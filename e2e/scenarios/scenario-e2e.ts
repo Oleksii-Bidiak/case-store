@@ -118,6 +118,20 @@ export function withPrisma<T>(
 }
 
 /**
+ * «#10045» — how the panel names an order (TASK-2051). Read from the row: the
+ * database assigns the number, so a scenario cannot derive it from the id.
+ */
+export async function orderNumberOf(orderId: string): Promise<string> {
+  const row = await withPrisma((prisma) =>
+    prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { number: true },
+    }),
+  );
+  return `#${row.number}`;
+}
+
+/**
  * A scenario's checks with their state type erased, for the spec's registry:
  * each entry is typed by its own state, and the runner only passes that state
  * from `setup` back into the same entry's handlers.

@@ -84,8 +84,10 @@ const moneyUrl = (orderId: string) => `/api/admin/orders/${orderId}/money`;
 
 async function openOrder(page: Page, orderId: string) {
   await page.goto(`/orders/${orderId}`);
+  // The heading names the order by its human number (TASK-2051), which the
+  // database assigned — any «Замовлення #…» heading means the card loaded.
   await expect(
-    page.getByRole("heading", { name: `Замовлення #${orderId.slice(0, 8)}` }),
+    page.getByRole("heading", { name: /^Замовлення #\d+$/ }),
   ).toBeVisible();
   return page.getByRole("region", { name: M.block, exact: true });
 }

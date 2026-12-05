@@ -57,6 +57,7 @@ const METHODS = {
 
 const ORDER = {
   id: ORDER_ID,
+  number: 10045,
   userId: "e2e-new-account",
   status: "PENDING",
   paymentStatus: "PENDING",
@@ -257,8 +258,6 @@ test.describe("an account in checkout (TASK-2010)", () => {
     await expect(page).toHaveURL(
       new RegExp(`/orders/${ORDER_ID}/confirmation$`),
     );
-    await expect(page.getByRole("main")).toContainText(
-      ORDER_ID.slice(0, 8).toUpperCase(),
-    );
+    await expect(page.getByRole("main")).toContainText(`#${ORDER.number}`);
   });
 });

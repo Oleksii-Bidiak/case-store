@@ -18,6 +18,7 @@ import {
 import {
   ensureAt,
   exactName,
+  orderNumberOf,
   textPattern,
   withPrisma,
   type ScenarioE2E,
@@ -56,10 +57,6 @@ const o = dict.orders;
 const s = dict.orderStatus;
 const m = dict.orderMoney;
 const h = dict.header;
-
-function number(id: string): string {
-  return `#${id.slice(0, 8).toUpperCase()}`;
-}
 
 function region(page: Page, name: string): Locator {
   return page.getByRole("region", { name, exact: true });
@@ -177,7 +174,7 @@ export async function expectRightSentence(
     });
     await reader.goto(`/orders/${orderId}`);
     await expect(
-      reader.getByRole("heading", { name: number(orderId) }),
+      reader.getByRole("heading", { name: await orderNumberOf(orderId) }),
     ).toBeVisible();
 
     await reader
@@ -312,7 +309,7 @@ export const ORDERS_E2E: ScenarioE2E<OrdersState> = {
         await page.getByRole("tab", { name: o.tabNew, exact: true }).click();
         await expect(page).toHaveURL(/[?&]status=PENDING\b/);
         await page
-          .getByRole("link", { name: number(state.npOrderId), exact: true })
+          .getByRole("link", { name: await orderNumberOf(state.npOrderId), exact: true })
           .click();
         await expect(page).toHaveURL(new RegExp(`/orders/${state.npOrderId}`));
       },
@@ -458,7 +455,7 @@ export const ORDERS_E2E: ScenarioE2E<OrdersState> = {
         await expect(page).toHaveURL(/[?&]hasDebt=true\b/);
         // Found there — and opened from there, as the next step does.
         const link = page.getByRole("link", {
-          name: number(state.npOrderId),
+          name: await orderNumberOf(state.npOrderId),
           exact: true,
         });
         await expect(link).toBeVisible();
@@ -497,7 +494,7 @@ export const ORDERS_E2E: ScenarioE2E<OrdersState> = {
         expect((await listed).ok()).toBe(true);
         await expect(
           page.getByRole("link", {
-            name: number(state.npOrderId),
+            name: await orderNumberOf(state.npOrderId),
             exact: true,
           }),
         ).toHaveCount(0);

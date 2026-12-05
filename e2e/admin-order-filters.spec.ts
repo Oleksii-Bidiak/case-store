@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "./fixtures/test";
 import {
-  E2E_ORDER_PENDING_ID,
-  E2E_ORDER_PROCESSING_ID,
+  E2E_ORDER_PENDING_NUMBER,
+  E2E_ORDER_PROCESSING_NUMBER,
 } from "./fixtures/seed-e2e";
 import { loginAsAdmin } from "./fixtures/admin-session";
 
@@ -27,9 +27,9 @@ import { loginAsAdmin } from "./fixtures/admin-session";
  * the app is not importable from the root-level Playwright suite.
  */
 
-/** The admin table prints `id.slice(0, 8)` — that prefix identifies a row. */
-const PROCESSING_ROW = E2E_ORDER_PROCESSING_ID.slice(0, 8);
-const PENDING_ROW = E2E_ORDER_PENDING_ID.slice(0, 8);
+/** The admin table prints the human number (TASK-2051) — it identifies a row. */
+const PROCESSING_ROW = `#${E2E_ORDER_PROCESSING_NUMBER}`;
+const PENDING_ROW = `#${E2E_ORDER_PENDING_NUMBER}`;
 
 const TAB_NEW = "Нові";
 const TAB_ALL = "Усі";

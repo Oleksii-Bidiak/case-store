@@ -5,7 +5,11 @@ import { Pool } from "pg";
 import { test, expect } from "./fixtures/test";
 import { loginAsAdmin } from "./fixtures/admin-session";
 import { waitForHydration } from "./fixtures/hydration";
-import { E2E_PRODUCT_SLUG, moneyColumns } from "./fixtures/seed-e2e";
+import {
+  E2E_PRODUCT_SLUG,
+  moneyColumns,
+  randomOrderNumber,
+} from "./fixtures/seed-e2e";
 
 /**
  * TASK-2048 «Створити копію» — the happy path on the real stack.
@@ -22,7 +26,8 @@ import { E2E_PRODUCT_SLUG, moneyColumns } from "./fixtures/seed-e2e";
  */
 
 const ORDER_ID = randomUUID();
-const NUMBER = `#${ORDER_ID.slice(0, 8).toUpperCase()}`;
+const ORDER_NUMBER = randomOrderNumber();
+const NUMBER = `#${ORDER_NUMBER}`;
 const TOTAL = "499.00";
 
 const T = {
@@ -51,6 +56,7 @@ test.describe("admin — «Створити копію» (TASK-2048)", () => {
       await prisma.order.create({
         data: {
           id: ORDER_ID,
+          number: ORDER_NUMBER,
           guestName: "Олена Коваль",
           guestPhone: "380501234567",
           status: "PENDING",

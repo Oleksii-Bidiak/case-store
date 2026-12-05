@@ -3,7 +3,12 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { dict } from "../../apps/store-admin/src/shared/config";
 import { E2E_PRODUCT_SLUG, moneyColumns } from "../fixtures/seed-e2e";
 import { waitForHydration } from "../fixtures/hydration";
-import { ensureAt, withPrisma, type ScenarioE2E } from "./scenario-e2e";
+import {
+  ensureAt,
+  orderNumberOf,
+  withPrisma,
+  type ScenarioE2E,
+} from "./scenario-e2e";
 
 /**
  * Сц1 «Запуск магазину з нуля» in a browser
@@ -510,7 +515,7 @@ export const LAUNCH_E2E: ScenarioE2E<LaunchState> = {
         await expect(
           page
             .getByRole("row")
-            .filter({ hasText: new RegExp(state.orderId.slice(0, 8), "i") }),
+            .filter({ hasText: await orderNumberOf(state.orderId) }),
         ).toBeVisible();
       },
     },
