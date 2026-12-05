@@ -39,7 +39,7 @@ describe("CheckoutGuestSuccess (TASK-610)", () => {
     expect(
       screen.getByRole("heading", { name: d.successHeading }),
     ).toBeInTheDocument();
-    expect(screen.getByText("#94F5F971")).toBeInTheDocument();
+    expect(screen.getByText("#10045")).toBeInTheDocument();
     expect(screen.getByText(d.successTotal)).toBeInTheDocument();
     expect(
       screen.getAllByText(byStrippedText(formatMoney(order.total))).length,
@@ -84,7 +84,7 @@ describe("CheckoutGuestSuccess (TASK-610)", () => {
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(message);
-    expect(screen.getByText("#94F5F971")).toBeInTheDocument();
+    expect(screen.getByText("#10045")).toBeInTheDocument();
     expect(screen.getByText(d.successEmail(email))).toBeInTheDocument();
   });
 
@@ -153,7 +153,7 @@ describe("CheckoutGuestSuccess — Telegram card (TASK-679)", () => {
     expect(
       await screen.findByRole("heading", { name: tg.guest.heading }),
     ).toBeInTheDocument();
-    expect(screen.getByText(tg.guest.body("94F5F971"))).toBeInTheDocument();
+    expect(screen.getByText(tg.guest.body("#10045"))).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: tg.connectGuest }),
     ).toBeInTheDocument();

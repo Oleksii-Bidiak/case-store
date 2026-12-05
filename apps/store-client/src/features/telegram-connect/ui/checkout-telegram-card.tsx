@@ -12,7 +12,7 @@ import { TelegramConnect } from "./telegram-connect";
 interface CheckoutTelegramCardProps {
   /** The guest's order access token from the create call. */
   token: string;
-  /** Short order number, as on the success card («7F3A91C2»). */
+  /** The order number as on the success card, with its «#» («#10045»). */
   orderNumber: string;
   /** Where the confirmation letter went — Telegram is added to it. */
   email: string;

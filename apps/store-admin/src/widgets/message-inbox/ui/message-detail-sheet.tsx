@@ -20,7 +20,7 @@ import {
   UpdateContactMessageDtoStatus,
   type ContactMessageEntity,
 } from "@/entities/contact";
-import { OrderNumber } from "@/entities/order";
+import { OrderNumber, orderLabel } from "@/entities/order";
 import { PERM } from "@/entities/permission";
 import { useAuth } from "@/entities/session";
 import {
@@ -99,12 +99,12 @@ export function OrderRef({
   if (!orderRef) return <span className="text-muted-foreground">—</span>;
   const target = orderRefTarget(orderRef);
   if (!target) return <span className="break-all">{orderRef}</span>;
-  const number = <OrderNumber id={target.id} />;
+  const number = <OrderNumber number={target.number} id={target.id} />;
   if (!canReadOrders) return number;
   return (
     <Link
       href={target.href}
-      aria-label={d.orderLinkAria(`#${target.id.slice(0, 8).toUpperCase()}`)}
+      aria-label={d.orderLinkAria(orderLabel(target.number, target.id))}
       className={linkClass}
     >
       {number}

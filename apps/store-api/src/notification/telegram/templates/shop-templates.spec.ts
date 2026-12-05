@@ -44,6 +44,7 @@ describe('Telegram shop pings (TASK-677)', () => {
   describe('shop-new-order', () => {
     const payload = {
       orderId: ORDER_ID,
+      orderNumber: '10045',
       total: '1299.00',
       paymentMethod: 'ON_DELIVERY',
       deliveryMethod: 'NOVA_POSHTA',
@@ -57,7 +58,7 @@ describe('Telegram shop pings (TASK-677)', () => {
 
       expect(text).toBe(
         [
-          '🛒 <b>Нове замовлення #AB12CD34</b>',
+          '🛒 <b>Нове замовлення #10045</b>',
           'Сума: 1 299 ₴ · 2 шт.',
           'Оплата: післяплата · Доставка: Нова Пошта',
           'Покупець: Іван · Київ',
@@ -101,7 +102,8 @@ describe('Telegram shop pings (TASK-677)', () => {
       expect(text).toContain('Оплата: CRYPTO&lt;&gt;');
     });
 
-    it('tolerates a payload missing its optional fields', () => {
+    // TASK-2051: a row queued before the number existed carries only the id.
+    it('tolerates a payload missing its optional fields — the number falls back to the id', () => {
       const text = renderShopNewOrder(
         row('shop-new-order', { orderId: ORDER_ID, total: '10.00' }),
         withoutAdmin,
@@ -184,6 +186,7 @@ describe('Telegram shop pings (TASK-677)', () => {
     const payload = {
       returnId: RETURN_ID,
       orderId: ORDER_ID,
+      orderNumber: '10045',
       itemsCount: 1,
       reason: 'Не підійшов розмір',
     };
@@ -191,7 +194,7 @@ describe('Telegram shop pings (TASK-677)', () => {
     it('renders the order number, units, reason and the return link', () => {
       expect(renderShopReturnRequested(row('shop-return-requested', payload), withAdmin)).toBe(
         [
-          '↩️ <b>Заявка на повернення</b> до замовлення #AB12CD34',
+          '↩️ <b>Заявка на повернення</b> до замовлення #10045',
           'Повертають: 1 шт.',
           'Причина: «Не підійшов розмір»',
           `<a href="https://admin.example.com/returns/${RETURN_ID}">Відкрити в адмінці</a>`,
@@ -211,6 +214,15 @@ describe('Telegram shop pings (TASK-677)', () => {
     it('leaves out the reason when none was given, and the link without an origin', () => {
       const text = renderShopReturnRequested(
         row('shop-return-requested', { ...payload, reason: null }),
+        withoutAdmin,
+      );
+
+      expect(text).toBe('↩️ <b>Заявка на повернення</b> до замовлення #10045\nПовертають: 1 шт.');
+    });
+
+    it('falls back to the 8-character number for a row queued before TASK-2051', () => {
+      const text = renderShopReturnRequested(
+        row('shop-return-requested', { returnId: RETURN_ID, orderId: ORDER_ID, itemsCount: 1 }),
         withoutAdmin,
       );
 

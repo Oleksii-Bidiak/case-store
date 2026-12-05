@@ -112,6 +112,7 @@ export function makeOrder(overrides: Partial<OrderEntity> = {}): {
   return {
     data: {
       id: "order-1",
+      number: 10045,
       userId: "user-1",
       status: "PENDING",
       paymentStatus: "PENDING",

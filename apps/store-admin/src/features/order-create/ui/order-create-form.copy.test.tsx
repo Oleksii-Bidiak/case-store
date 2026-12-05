@@ -27,6 +27,7 @@ function draft(
 ): OrderCopyDraftEntity {
   return {
     sourceOrderId: SOURCE,
+    sourceOrderNumber: 10045,
     sourceStatus: "PROCESSING",
     canCancelOriginal: true,
     userId: null,
@@ -72,7 +73,7 @@ const field = (name: string) =>
 
 const cancelBox = () =>
   screen.queryByRole("checkbox", {
-    name: t.copyCancelOriginal("#7C1E9A42"),
+    name: t.copyCancelOriginal("#10045"),
   });
 
 function capturePost(): Array<Record<string, unknown>> {
@@ -135,7 +136,7 @@ describe("OrderCreateForm — a copy of an order (TASK-2048)", () => {
   it("offers «Скасувати #старе», ticked, while the original is pre-shipment", async () => {
     renderWithProviders(<OrderCreateForm copyDraft={draft()} />);
 
-    expect(await screen.findByText(t.copyHeading("#7C1E9A42"))).toBeVisible();
+    expect(await screen.findByText(t.copyHeading("#10045"))).toBeVisible();
     expect(cancelBox()).toBeChecked();
   });
 
@@ -149,7 +150,7 @@ describe("OrderCreateForm — a copy of an order (TASK-2048)", () => {
       />,
     );
 
-    expect(await screen.findByText(t.copyHeading("#7C1E9A42"))).toBeVisible();
+    expect(await screen.findByText(t.copyHeading("#10045"))).toBeVisible();
     expect(cancelBox()).not.toBeInTheDocument();
   });
 

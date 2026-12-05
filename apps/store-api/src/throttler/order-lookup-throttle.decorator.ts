@@ -21,6 +21,15 @@ export const ORDER_LOOKUP_NUMBER_THROTTLER = 'orderLookupNumber';
 export const ORDER_TRACKER_PREFIX = 'order:';
 
 /**
+ * Name of the throttler that counts lookups per PHONE (TASK-2051) — the other
+ * half of the credential. Same opt-in marker, same two readers as the one above.
+ */
+export const ORDER_LOOKUP_PHONE_THROTTLER = 'orderLookupPhone';
+
+/** Prefix of a tracker that counts a phone (as opposed to the `ip:` fallback). */
+export const PHONE_TRACKER_PREFIX = 'phone:';
+
+/**
  * Opt a route into the per-order-number lookup bucket (TASK-624).
  *
  * ## What it turns on

@@ -131,6 +131,14 @@ export class OrderMoneyEntryEntity {
   })
   counterpartOrderId!: string | null;
 
+  @ApiProperty({
+    description: 'The human number of `counterpartOrderId` (TASK-2051); null on every other row',
+    type: 'integer',
+    nullable: true,
+    example: 10046,
+  })
+  counterpartOrderNumber!: number | null;
+
   @ApiProperty({ description: 'Inferred by the R2 backfill from pre-ledger labels' })
   legacy!: boolean;
 
@@ -157,6 +165,7 @@ export class OrderMoneyEntryEntity {
     entity.voidedAt = row.voidedAt;
     entity.voidReason = row.voidReason;
     entity.counterpartOrderId = row.counterpartOrderId ?? null;
+    entity.counterpartOrderNumber = row.counterpartOrderNumber ?? null;
     entity.legacy = row.legacy;
     entity.occurredAt = row.occurredAt;
     entity.createdAt = row.createdAt;

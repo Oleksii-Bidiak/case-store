@@ -169,7 +169,7 @@ describe("MoneyFlowEntries — the register", () => {
 
     const reversal = within(rows[0]);
     expect(
-      reversal.getByRole("link", { name: d.moneyFlowOrderAria("AB12CD34") }),
+      reversal.getByRole("link", { name: d.moneyFlowOrderAria("10045") }),
     ).toHaveAttribute("href", "/orders/ord-1");
     expect(reversal.getByText(d.moneyFlowMarkReversal)).toBeInTheDocument();
     expect(
@@ -266,7 +266,7 @@ describe("MoneyFlowEntries — CSV", () => {
     expect(lines).toHaveLength(4);
     // 12:00 UTC is 15:00 in Kyiv in September.
     expect(lines[1]).toBe(
-      `2026-09-24 15:00,2026-09-24 15:00,#AB12CD34,Надходження,${k.LIQPAY_PAYMENT},1299,,${dict.orderMoney.actorLiqPay},`,
+      `2026-09-24 15:00,2026-09-24 15:00,#10045,Надходження,${k.LIQPAY_PAYMENT},1299,,${dict.orderMoney.actorLiqPay},`,
     );
     // Money out is negative…
     expect(lines[2]).toContain(

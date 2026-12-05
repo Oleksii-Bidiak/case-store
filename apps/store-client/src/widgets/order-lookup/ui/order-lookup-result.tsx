@@ -1,4 +1,8 @@
-import { OrderStatusBadge, type PublicOrderEntity } from "@/entities/order";
+import {
+  OrderStatusBadge,
+  formatOrderNumber,
+  type PublicOrderEntity,
+} from "@/entities/order";
 import { dict } from "@/shared/config";
 import { formatDate, formatMoney } from "@/shared/lib/format";
 
@@ -47,7 +51,7 @@ export function OrderLookupResult({ order }: { order: PublicOrderEntity }) {
           <div className="flex gap-2">
             <dt className="text-muted-foreground">{d.orderNumber}</dt>
             <dd className="font-mono font-semibold text-foreground">
-              #{order.number}
+              {formatOrderNumber(order.number)}
             </dd>
           </div>
           <div className="flex gap-2">

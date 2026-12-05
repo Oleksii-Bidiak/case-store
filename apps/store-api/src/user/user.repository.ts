@@ -287,6 +287,7 @@ export class UserRepository {
       take: limit,
       select: {
         id: true,
+        number: true,
         status: true,
         paymentStatus: true,
         deliveryMethod: true,
@@ -294,6 +295,20 @@ export class UserRepository {
         createdAt: true,
       },
     });
+  }
+
+  /**
+   * The human numbers of the given orders, by id (TASK-2051) — the card names a
+   * redeemed coupon's order by number, and a redemption holds only the id (no
+   * relation to join). Deleted orders included: the coupon was still used there.
+   */
+  async getOrderNumbers(orderIds: string[]): Promise<Map<string, number>> {
+    if (orderIds.length === 0) return new Map();
+    const rows = await this.prisma.order.findMany({
+      where: { id: { in: orderIds } },
+      select: { id: true, number: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.number]));
   }
 
   /**

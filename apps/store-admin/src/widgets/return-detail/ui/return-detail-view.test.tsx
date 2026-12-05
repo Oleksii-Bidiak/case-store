@@ -30,6 +30,7 @@ function makeReturn(overrides: Record<string, unknown> = {}) {
   return {
     id: RETURN_ID,
     orderId: ORDER_ID,
+    orderNumber: 10045,
     status: "APPROVED",
     reason: "Не підійшов колір",
     operatorNotes: "Клієнт відправляє Новою Поштою",
@@ -124,7 +125,7 @@ describe("ReturnDetailView — header (TASK-1038, Р3)", () => {
 
     const heading = await screen.findByRole("heading", { level: 2 });
     expect(heading.textContent).toBe(`${d.heading} #A3F08D12`);
-    expect(screen.getByRole("link", { name: /#72A8AFEC/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /#10045/ })).toHaveAttribute(
       "href",
       `/orders/${ORDER_ID}`,
     );
@@ -650,7 +651,7 @@ describe("ReturnDetailView — «Заміна» (TASK-2049)", () => {
         decision: "REPLACEMENT",
         status: "RECEIVED",
         replacementOrderId: REPLACEMENT_ORDER_ID,
-        replacementOrderNumber: "9B1C4D7E",
+        replacementOrderNumber: "10046",
       }),
     });
     renderWithProviders(<ReturnDetailView returnId={RETURN_ID} />, {
@@ -660,7 +661,7 @@ describe("ReturnDetailView — «Заміна» (TASK-2049)", () => {
     const region = await panel();
     expect(region).toHaveTextContent(d.replacementOrderLabel);
     expect(
-      within(region).getByRole("link", { name: "#9B1C4D7E" }),
+      within(region).getByRole("link", { name: "#10046" }),
     ).toHaveAttribute("href", `/orders/${REPLACEMENT_ORDER_ID}`);
     expect(
       within(region).queryByRole("link", { name: d.replacementCreate }),

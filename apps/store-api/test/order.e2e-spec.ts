@@ -268,6 +268,7 @@ describe('OrderController (e2e)', () => {
 
   const makeOrder = (overrides: Partial<OrderWithItems> = {}): OrderWithItems => ({
     id: 'order-e2e-1',
+    number: 10045,
     userId: userA.id,
     status: OrderStatus.PENDING,
     paymentStatus: PaymentStatus.PENDING,
@@ -1474,6 +1475,7 @@ describe('OrderController (e2e)', () => {
     /** One row of the slim export read (see ORDER_EXPORT_SELECT). */
     const makeExportRow = (overrides: Record<string, unknown> = {}) => ({
       id: 'abc12345-0000-0000-0000-000000000001',
+      number: 10045,
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       status: OrderStatus.PENDING,
       paymentStatus: PaymentStatus.PENDING,
@@ -1544,9 +1546,9 @@ describe('OrderController (e2e)', () => {
         'total',
         'trackingNumber',
       ]);
-      // The order NUMBER is the uppercased id prefix the customer reads off their
-      // email, and the full uuid is beside it for support.
-      expect(row).toContain('ABC12345,abc12345-0000-0000-0000-000000000001');
+      // The order NUMBER is the human one the customer reads off their email
+      // (TASK-2051), and the full uuid is beside it for support.
+      expect(row.startsWith('10045,abc12345-0000-0000-0000-000000000001,')).toBe(true);
       expect(row).toContain('ON_DELIVERY,Нова Пошта,');
       expect(row).toContain('ACCOUNT');
       expect(row).toContain('buyer@example.com');
@@ -3218,19 +3220,54 @@ describe('OrderController (e2e)', () => {
       expect(new Set(shapes).size).toBe(1);
     });
 
-    it('never reaches the database for a number that is not 8 characters', async () => {
+    it('never reaches the database for a number of neither accepted shape', async () => {
       // The shape check lives in the SERVICE, not the DTO, precisely so a
       // malformed number 404s like an unknown one instead of being 400'd by the
       // pipe. This is the other half of that: it also costs no query.
-      await post({ number: 'ZZZ', phone }).expect(404);
+      for (const number of ['ZZZ', '1234', '1234567890', '010045']) {
+        await post({ number, phone }).expect(404);
+      }
 
       expect(orderLookupRepositoryMock.findByNumberAndPhone).not.toHaveBeenCalled();
+    });
+
+    // TASK-2051: the sequential number is found, and a miss on it is the SAME 404.
+    it('looks an order up by its human number, typed as it is printed', async () => {
+      await post({ number: '#10045', phone }).expect(404);
+
+      expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
+        { number: 10045 },
+        '380501112233',
+      );
+    });
+
+    it('still looks an older order up by its 8-character number', async () => {
+      await post({ number: '#94F5F971', phone }).expect(404);
+
+      expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
+        { idPrefix: '94f5f971' },
+        '380501112233',
+      );
+    });
+
+    it('answers the same 404 body for an unknown human number as for a malformed one', async () => {
+      const unknown = await post({ number: '99999', phone });
+      const malformed = await post({ number: '1234', phone });
+
+      const shapes = [unknown, malformed].map((response) => {
+        expect(response.status).toBe(404);
+        const rest = { ...(response.body as Record<string, unknown>) };
+        delete rest.timestamp;
+        return JSON.stringify(rest);
+      });
+      expect(new Set(shapes).size).toBe(1);
     });
 
     it('returns the public projection — and nothing a stranger could use', async () => {
       orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([
         {
           id: '94f5f971-1111-2222-3333-444455556666',
+          number: 10045,
           status: OrderStatus.SHIPPED,
           paymentStatus: PaymentStatus.PAID,
           paymentMethod: 'ONLINE',
@@ -3263,9 +3300,9 @@ describe('OrderController (e2e)', () => {
       for (const secret of ['Olena', 'Shevchenko', '380501112233', 'Хрещатик']) {
         expect(body).not.toContain(secret);
       }
-      // And not the full id either — only the 8 characters the buyer already has.
-      expect(body).not.toContain('94f5f971-1111');
-      expect(response.body.data[0].number).toBe('94F5F971');
+      // And no part of the id either — only the number the buyer already has.
+      expect(body).not.toContain('94f5f971');
+      expect(response.body.data[0].number).toBe('10045');
       expect(response.body.data[0].delivery).toEqual({
         city: 'Київ',
         warehouse: 'Відділення №12',
@@ -3632,7 +3669,7 @@ describe('OrderController (e2e)', () => {
         recipientAddress: BUYER_CHAT,
         payload: {
           orderId: 'order-e2e-1',
-          orderNumber: 'ORDER-E2',
+          orderNumber: '10045',
           total: '59.98',
           itemsCount: 2,
           // Worded as a parcel; a PICKUP order would get the pickup line.
@@ -3736,7 +3773,7 @@ describe('OrderController (e2e)', () => {
             channel: 'TELEGRAM',
             payload: {
               orderId: 'order-e2e-1',
-              orderNumber: 'ORDER-E2',
+              orderNumber: '10045',
               trackingNumber: '20450000000001',
               deliveryMethod: 'NOVA_POSHTA',
               recipientOwner: { userId: userA.id, orderId: 'order-e2e-1' },

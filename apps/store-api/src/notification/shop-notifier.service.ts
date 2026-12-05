@@ -56,6 +56,7 @@ export class ShopNotifier {
   enqueueNewOrder(order: ShopNewOrderPayload, tx: Prisma.TransactionClient): Promise<number> {
     const payload: ShopNewOrderPayload = {
       orderId: order.orderId,
+      orderNumber: order.orderNumber ?? null,
       total: order.total,
       paymentMethod: order.paymentMethod,
       deliveryMethod: order.deliveryMethod,
@@ -92,6 +93,8 @@ export class ShopNotifier {
     const payload: ShopReturnRequestedPayload = {
       returnId: ret.returnId,
       orderId: ret.orderId,
+      orderNumber:
+        ret.orderNumber === null || ret.orderNumber === undefined ? null : String(ret.orderNumber),
       itemsCount: ret.itemsCount,
       reason,
     };

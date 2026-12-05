@@ -12,6 +12,7 @@ const createTransportMock = createTransport as jest.MockedFunction<typeof create
 
 const order = {
   id: 'order-uuid-1234-abcd',
+  number: 10045,
   createdAt: new Date('2026-06-11T12:00:00.000Z'),
   items: [
     {
@@ -83,7 +84,7 @@ describe('MailService', () => {
       const message = sendMail.mock.calls[0][0];
       expect(message.to).toBe('customer@example.com');
       expect(message.from).toBe('CaseStore <no-reply@example.com>');
-      expect(message.subject).toContain('ORDER-UU'); // first 8 chars, uppercased
+      expect(message.subject).toContain('#10045');
       expect(typeof message.html).toBe('string');
       expect(message.html.length).toBeGreaterThan(0);
       expect(message.html).toContain('iPhone 15 Pro Case');

@@ -9,6 +9,7 @@ const baseParams = (
   customerName: 'Олена',
   order: {
     id: '550e8400-e29b-41d4-a716-446655440000',
+    number: 10045,
     items: [
       { name: 'Чохол <iPhone 15>', quantity: 2, url: 'https://shop.test/products/case' },
       { name: 'Захисне скло', quantity: 1 },
@@ -29,8 +30,23 @@ describe('buildOrderPaymentExpiredEmail', () => {
   it('names the order in the subject and says it was cancelled', () => {
     const { subject } = buildOrderPaymentExpiredEmail(baseParams());
 
-    expect(subject).toContain('550E8400');
-    expect(subject).toContain('скасовано');
+    expect(subject).toBe('Замовлення #10045 скасовано: оплату не отримано');
+  });
+
+  it('names the order by its human number in both bodies (TASK-2051)', () => {
+    const { html, text } = buildOrderPaymentExpiredEmail(baseParams());
+
+    expect(html).toContain('<strong>#10045</strong>');
+    expect(text).toContain('Замовлення #10045:');
+  });
+
+  it('falls back to the 8-character number for a row queued before TASK-2051', () => {
+    const { subject, text } = buildOrderPaymentExpiredEmail(
+      baseParams({ order: { id: '550e8400-e29b-41d4-a716-446655440000', items: [] } }),
+    );
+
+    expect(subject).toContain('#550E8400');
+    expect(text).toContain('#550E8400');
   });
 
   it('says the three facts: no payment, cancelled, goods back on sale', () => {

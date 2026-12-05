@@ -82,12 +82,24 @@ const E2E_MANAGER_ANALYTICS_PERMISSIONS = ["analytics:read"];
  * `@IsUUID(4)` on the order id path params these rows are reachable through, and
  * the demo-run triage found non-v4 ids sitting in a seed for exactly that reason.
  *
- * The admin table prints `id.slice(0, 8)`, so the two ids MUST differ inside
- * their first eight characters: that prefix is how a spec tells one row from the
- * other on screen.
+ * The admin table prints the human number (TASK-2051) — `#900040501` — and
+ * that is how a spec tells one row from the other on screen. The numbers are
+ * FIXED and nine digits long: the sequence behind `Order.number` starts at
+ * 10001 and will not reach them, so they can never collide with an order the
+ * suite creates.
  */
 export const E2E_ORDER_PROCESSING_ID = "e2e40501-0000-4000-8000-000000000001";
 export const E2E_ORDER_PENDING_ID = "e2e40502-0000-4000-8000-000000000002";
+export const E2E_ORDER_PROCESSING_NUMBER = 900040501;
+export const E2E_ORDER_PENDING_NUMBER = 900040502;
+
+/**
+ * A human order number for an order a spec creates itself: random, nine digits,
+ * far above the sequence — the counterpart of `randomUUID()` for the id.
+ */
+export function randomOrderNumber(): number {
+  return 800_000_000 + Math.floor(Math.random() * 99_999_999);
+}
 const E2E_ORDER_PROCESSING_ITEM_ID = "e2e40511-0000-4000-8000-000000000011";
 const E2E_ORDER_PENDING_ITEM_ID = "e2e40512-0000-4000-8000-000000000012";
 
@@ -328,11 +340,13 @@ export default async function globalSetup(): Promise<void> {
     const orderFixtures = [
       {
         id: E2E_ORDER_PROCESSING_ID,
+        number: E2E_ORDER_PROCESSING_NUMBER,
         itemId: E2E_ORDER_PROCESSING_ITEM_ID,
         status: "PROCESSING" as const,
       },
       {
         id: E2E_ORDER_PENDING_ID,
+        number: E2E_ORDER_PENDING_NUMBER,
         itemId: E2E_ORDER_PENDING_ITEM_ID,
         status: "PENDING" as const,
       },
@@ -349,6 +363,7 @@ export default async function globalSetup(): Promise<void> {
       await prisma.order.upsert({
         where: { id: fixture.id },
         update: {
+          number: fixture.number,
           status: fixture.status,
           ...money,
           deletedAt: null,
@@ -356,6 +371,7 @@ export default async function globalSetup(): Promise<void> {
         },
         create: {
           id: fixture.id,
+          number: fixture.number,
           userId: user.id,
           status: fixture.status,
           ...money,

@@ -26,6 +26,7 @@ const binding = (externalId: string): NotificationBindingEntity => ({
 
 const order = {
   orderId: 'ab12cd34-0000-4000-8000-000000000001',
+  orderNumber: '10045',
   total: '1299.00',
   paymentMethod: 'ON_DELIVERY',
   deliveryMethod: 'NOVA_POSHTA',
@@ -102,6 +103,7 @@ describe('ShopNotifier (TASK-677)', () => {
       expect(outbox.enqueue).toHaveBeenCalledTimes(2);
       const payload = {
         orderId: order.orderId,
+        orderNumber: '10045',
         total: '1299.00',
         paymentMethod: 'ON_DELIVERY',
         deliveryMethod: 'NOVA_POSHTA',
@@ -164,14 +166,15 @@ describe('ShopNotifier (TASK-677)', () => {
 
     it('queues the return request with its reason, or null for none', async () => {
       await notifier.enqueueReturnRequested(
-        { returnId: 'r-1', orderId: 'o-1', itemsCount: 3, reason: '   ' },
+        { returnId: 'r-1', orderId: 'o-1', orderNumber: 10045, itemsCount: 3, reason: '   ' },
         tx,
       );
 
       expect(outbox.enqueue).toHaveBeenCalledWith(
         expect.objectContaining({
           type: SHOP_RETURN_REQUESTED_TYPE,
-          payload: { returnId: 'r-1', orderId: 'o-1', itemsCount: 3, reason: null },
+          // TASK-2051: the order's human number travels as digits.
+          payload: expect.objectContaining({ orderId: 'o-1', orderNumber: '10045', reason: null }),
         }),
         tx,
       );

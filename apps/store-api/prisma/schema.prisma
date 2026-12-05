@@ -898,6 +898,10 @@ model CartItem {
 
 model Order {
   id                   String         @id @default(uuid())
+  /// The number a human reads and dictates: `#10045` (TASK-2051). The sequence
+  /// starts at 10001 so the number does not reveal how many orders the shop has
+  /// taken. The UUID stays the id and the key in every URL.
+  number               Int            @unique @default(autoincrement())
   // Nullable since TASK-338: a guest checkout produces a real order with no
   // account behind it. Exactly one of `userId` and the guest contact block is
   // populated — the application enforces that, since Prisma cannot express "one

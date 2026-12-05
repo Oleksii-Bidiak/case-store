@@ -81,6 +81,17 @@ describe('AdminOrderMoneyController (OpenAPI contract, R2 A3)', () => {
     );
   });
 
+  // TASK-2051: the generated client must type the number as a nullable integer.
+  it('describes the counterpart order number of a «Залік» row as a nullable integer', () => {
+    const entry = schemas.OrderMoneyEntryEntity;
+
+    expect(entry.properties?.counterpartOrderNumber).toMatchObject({
+      type: 'integer',
+      nullable: true,
+    });
+    expect(entry.required).toContain('counterpartOrderNumber');
+  });
+
   it('takes integer kopecks and a required lock token on every write', () => {
     for (const dto of ['RecordMoneyInDto', 'RecordMoneyOutDto']) {
       expect(schemas[dto].properties?.amountKop.type).toBe('integer');

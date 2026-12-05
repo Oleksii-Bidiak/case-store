@@ -111,8 +111,18 @@ describe('Order lookup is rate-limited per order number (e2e, TASK-624)', () => 
     warn.mockRestore();
   });
 
+  /**
+   * A phone no other request in this file uses. Since TASK-2051 the phone is a
+   * bucket too, so a test about another bucket must not spend one phone's ten.
+   */
+  let phoneSeq = 0;
+  const freshPhone = (): string => {
+    phoneSeq += 1;
+    return `+38067${String(phoneSeq).padStart(7, '0')}`;
+  };
+
   /** Supertest talks over loopback, so Caddy's appended real peer is simulated. */
-  const lookup = (number: string, ip: string, phone = '+380501112233') =>
+  const lookup = (number: string, ip: string, phone = freshPhone()) =>
     request(app.getHttpServer())
       .post('/orders/lookup')
       .set('X-Forwarded-For', ip)
@@ -158,6 +168,41 @@ describe('Order lookup is rate-limited per order number (e2e, TASK-624)', () => 
       await lookup(`d000000${i}`, ip).expect(200);
     }
     await lookup('d0000005', ip).expect(429);
+  });
+
+  // ─── TASK-2051: the per-phone bucket ─────────────────────────────────────────
+  // Sequential numbers made the opposite walk cheap: a known phone, numbers
+  // 10001…N, each a fresh per-number bucket, each from a fresh address.
+
+  it('locks one phone out after ten lookups, however many numbers and addresses are tried', async () => {
+    // The spelling rotates: the guard runs before the DTO's transform.
+    const spellings = ['050 111 22 33', '+380501112233', '0501112233'];
+    for (let i = 0; i < 10; i += 1) {
+      await lookup(String(10001 + i), `198.18.0.${i + 1}`, spellings[i % spellings.length]).expect(
+        200,
+      );
+    }
+
+    // The eleventh: a number and an address never seen before.
+    await lookup('10011', '198.18.0.200', '+380501112233').expect(429);
+    expect(orderService.lookupOrders).toHaveBeenCalledTimes(10);
+
+    const lockouts = warn.mock.calls.filter(
+      ([fields]) => (fields as { event?: string }).event === 'order.lookup_phone_throttled',
+    );
+    expect(lockouts).toHaveLength(1);
+    const fields = lockouts[0][0] as { target: string };
+    expect(fields.target).toMatch(/^[0-9a-f]{16}$/);
+    expect(JSON.stringify(lockouts[0])).not.toMatch(/501112233/);
+  });
+
+  it('locks out that PHONE only — another phone from that same address is served', async () => {
+    for (let i = 0; i < 10; i += 1) {
+      await lookup(String(20001 + i), `198.18.1.${i + 1}`, '0931112233').expect(200);
+    }
+    await lookup('20011', '198.18.1.250', '0931112233').expect(429);
+
+    await lookup('20012', '198.18.1.250', '0931112234').expect(200);
   });
 
   it('leaves other routes alone — ten an hour must not leak onto them', async () => {

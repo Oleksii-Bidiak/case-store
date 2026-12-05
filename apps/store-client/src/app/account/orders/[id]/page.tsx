@@ -6,17 +6,13 @@ interface AccountOrderPageProps {
   params: Promise<{ id: string }>;
 }
 
-const orderRef = (id: string) => id.slice(0, 8).toUpperCase();
-
-export async function generateMetadata({
-  params,
-}: AccountOrderPageProps): Promise<Metadata> {
-  const { id } = await params;
-  return {
-    title: dict.meta.accountOrderTitle(orderRef(id)),
-    robots: { index: false, follow: false },
-  };
-}
+// TASK-2051: an order is named by its human number, and the server knows only
+// the id (no session here). The tab starts as «Замовлення»; `OrderDetailView`
+// adds «#10045» once the order has loaded (`useTitlePart`).
+export const metadata: Metadata = {
+  title: dict.meta.accountOrderTitlePending,
+  robots: { index: false, follow: false },
+};
 
 /**
  * `/account/orders/[id]` — one order inside the account (TASK-217). The frame,

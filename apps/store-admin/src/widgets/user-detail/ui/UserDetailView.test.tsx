@@ -106,6 +106,7 @@ const FULL_CARD: Required<CardOverrides> = {
   recentOrders: [
     {
       id: "order-aaaaaaaa",
+      number: 10045,
       status: "DELIVERED",
       paymentStatus: "PAID",
       total: 129.99,
@@ -133,6 +134,7 @@ const FULL_CARD: Required<CardOverrides> = {
       type: "PERCENT",
       value: 20,
       orderId: "order-aaaaaaaa",
+      orderNumber: 10045,
       redeemedAt: "2026-03-01T10:00:00.000Z",
     },
   ],
@@ -236,10 +238,10 @@ describe("UserDetailView (customer card, TASK-252)", () => {
       await screen.findByText(dict.users.cardRecentOrders),
     ).toBeInTheDocument();
     expect(screen.getByText(orderStatusLabel("DELIVERED"))).toBeInTheDocument();
-    // The number IS the link to the order (TASK-1038 format), replacing the
+    // The number IS the link to the order (TASK-2051 format), replacing the
     // separate «Переглянути» button.
     const numberLinks = screen.getAllByRole("link", {
-      name: formatOrderNumber("order-aaaaaaaa"),
+      name: formatOrderNumber(10045),
     });
     expect(numberLinks[0]).toHaveAttribute("href", "/orders/order-aaaaaaaa");
     // Header "view all" deep link into the filtered order list.
@@ -816,7 +818,7 @@ describe("UserDetailView — card by mockup (wave 198)", () => {
 
     await screen.findByText("SUMMER20");
     const links = screen.getAllByRole("link", {
-      name: formatOrderNumber("order-aaaaaaaa"),
+      name: formatOrderNumber(10045),
     });
     expect(links).toHaveLength(2);
     for (const link of links) {

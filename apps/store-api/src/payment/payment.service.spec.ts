@@ -122,6 +122,7 @@ function duplicateKeyError(): Prisma.PrismaClientKnownRequestError {
 function makeOrder(overrides: Partial<OrderEntity> = {}): OrderEntity {
   return {
     id: 'order-1',
+    number: 10045,
     status: OrderStatus.PENDING,
     paymentStatus: PaymentStatus.PENDING,
     deliveryMethod: DeliveryMethod.NOVA_POSHTA,
@@ -159,6 +160,16 @@ describe('PaymentService', () => {
       // The bug this guards: an order id burned by the first declined card
       // leaves the customer permanently unable to pay.
       expect(providerMock.createCheckout.mock.calls[0][0].paymentId).not.toBe('order-1');
+    });
+
+    // TASK-2051: the bank statement and the LiqPay page name the order the way
+    // the letter does — it used to be a third format, «№0871a795» in lower case.
+    it('describes the payment by the human order number', async () => {
+      await buildService().createCheckout(makeOrder());
+
+      expect(providerMock.createCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({ description: 'Замовлення #10045' }),
+      );
     });
 
     it('opens a NEW attempt on every call — that is how retry works', async () => {

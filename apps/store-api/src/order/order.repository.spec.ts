@@ -2736,6 +2736,24 @@ describe('OrderRepository', () => {
         expect(where.OR).toContainEqual({ id: { startsWith: 'abc12345' } });
       });
 
+      // TASK-2051: the human number — equality on the column, digits only.
+      it('matches the human number when the term is 5–9 digits', async () => {
+        const where = await whereFor({ search: '10045' });
+
+        expect(where.OR).toContainEqual({ number: 10045 });
+        // The legacy prefix arm stays: 8 digits can also be an old number.
+        expect(where.OR).toContainEqual({ id: { startsWith: '10045' } });
+      });
+
+      it.each([['ABC12345'], ['1234'], ['1234567890'], ['olena@example.com'], ['10045a']])(
+        'adds no number arm for %s',
+        async (search) => {
+          const where = await whereFor({ search });
+
+          expect(JSON.stringify(where.OR)).not.toContain('"number"');
+        },
+      );
+
       it('searches the guest email and the account email, case-insensitively', async () => {
         const where = await whereFor({ search: 'Olena@Example.com' });
 

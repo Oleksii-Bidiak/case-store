@@ -5,7 +5,6 @@ export type { SendOrderConfirmationParams } from './mail.service';
 export {
   buildOrderConfirmationEmail,
   formatMoney,
-  orderNumber,
   type OrderConfirmationParams,
   type OrderConfirmationMailPayload,
   type MailTemplate,

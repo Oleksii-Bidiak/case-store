@@ -16,6 +16,7 @@ import {
 import {
   ensureAt,
   exactName,
+  orderNumberOf,
   textPattern,
   withPrisma,
   type ScenarioE2E,
@@ -70,10 +71,6 @@ const o = dict.orders;
 const c = dict.orderCreate;
 const m = dict.orderMoney;
 
-function number(id: string): string {
-  return `#${id.slice(0, 8).toUpperCase()}`;
-}
-
 function need(id: string | null, what: string): string {
   expect(id, `${what} — an earlier step did not record it`).toBeTruthy();
   return id!;
@@ -120,7 +117,7 @@ async function expectWrite(
 async function openCard(page: Page, orderId: string): Promise<void> {
   await ensureAt(page, `/orders/${orderId}`);
   await expect(
-    page.getByRole("heading", { name: number(orderId) }),
+    page.getByRole("heading", { name: await orderNumberOf(orderId) }),
   ).toBeVisible();
 }
 
@@ -378,7 +375,10 @@ export const PHONE_E2E: ScenarioE2E<PhoneState> = {
       async act({ page, state, target }) {
         const orderId = need(state.createdId, "the phone order");
         await expect(
-          page.getByText(c.createdNumber(orderId.slice(0, 8).toUpperCase())),
+          // `createdNumber` adds the «#» itself.
+          page.getByText(
+            c.createdNumber((await orderNumberOf(orderId)).slice(1)),
+          ),
         ).toBeVisible();
         // The buyer link — or, on a server without a storefront address, why
         // there is none. Either way the screen says it, once.
@@ -391,7 +391,7 @@ export const PHONE_E2E: ScenarioE2E<PhoneState> = {
         await target.click();
         await expect(page).toHaveURL(new RegExp(`/orders/${orderId}$`));
         await expect(
-          page.getByRole("heading", { name: number(orderId) }),
+          page.getByRole("heading", { name: await orderNumberOf(orderId) }),
         ).toBeVisible();
       },
     },
@@ -407,7 +407,7 @@ export const PHONE_E2E: ScenarioE2E<PhoneState> = {
         await expect(page).toHaveURL(new RegExp(`copyOf=${originalId}`));
 
         const cancelOriginal = page.getByRole("checkbox", {
-          name: c.copyCancelOriginal(number(originalId)),
+          name: c.copyCancelOriginal(await orderNumberOf(originalId)),
           exact: true,
         });
         await expect(cancelOriginal).toBeChecked();

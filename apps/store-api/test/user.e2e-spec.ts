@@ -67,6 +67,8 @@ describe('UserController (e2e)', () => {
     getLtv: jest.fn(),
     getOrderCount: jest.fn(),
     getRecentOrders: jest.fn(),
+    // TASK-2051: the coupons' order numbers. Empty unless a test stubs it.
+    getOrderNumbers: jest.fn().mockResolvedValue(new Map()),
     getReviewsByUserId: jest.fn(),
     getContactMessagesByEmail: jest.fn(),
   };
@@ -499,12 +501,14 @@ describe('UserController (e2e)', () => {
       userRepositoryMock.getRecentOrders.mockResolvedValue([
         {
           id: 'order-1',
+          number: 10045,
           status: 'DELIVERED',
           paymentStatus: 'PAID',
           total: 129.99,
           createdAt: new Date('2026-01-01T00:00:00.000Z'),
         },
       ]);
+      userRepositoryMock.getOrderNumbers.mockResolvedValue(new Map([['order-1', 10045]]));
       userRepositoryMock.getReviewsByUserId.mockResolvedValue([
         {
           id: 'review-1',
@@ -587,6 +591,7 @@ describe('UserController (e2e)', () => {
       expect(Array.isArray(card.redeemedCoupons)).toBe(true);
       expect(Array.isArray(card.contactMessages)).toBe(true);
       expect(card.recentOrders[0].total).toBe(129.99);
+      expect(card.recentOrders[0].number).toBe(10045);
       // The coupons block's exact wire shape — unchanged by moving its read
       // into the discount module (TASK-827). `value` is a number, not a
       // Decimal string; `redeemedAt` is the redemption's `createdAt`.
@@ -597,6 +602,7 @@ describe('UserController (e2e)', () => {
           type: 'PERCENT',
           value: 20,
           orderId: 'order-1',
+          orderNumber: 10045,
           redeemedAt: '2026-01-01T00:00:00.000Z',
         },
       ]);

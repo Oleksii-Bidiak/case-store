@@ -1,7 +1,7 @@
 "use client";
 
 import type { AuditEntry } from "@/entities/audit";
-import { formatOrderNumber } from "@/entities/order";
+import { formatShortId } from "@/shared/lib/short-id";
 import { useAuth } from "@/entities/session";
 import { CopyButton } from "@/shared/ui";
 import { dict } from "@/shared/config";
@@ -74,7 +74,7 @@ export function AuditEntryDetails({ entry }: { entry: AuditEntry }) {
                 label={d.copyId}
                 copiedLabel={d.copiedId}
                 failedLabel={d.copyIdFailed}
-                ariaLabel={d.copyIdAria(formatOrderNumber(entry.entityId))}
+                ariaLabel={d.copyIdAria(formatShortId(entry.entityId))}
               />
             ) : null}
           </div>

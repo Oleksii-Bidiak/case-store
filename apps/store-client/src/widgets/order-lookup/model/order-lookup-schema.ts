@@ -6,28 +6,37 @@ import { dict } from "@/shared/config";
 import { phoneField } from "@/shared/lib/phone-field";
 
 /**
- * How many characters the order number on the confirmation email has
- * (TASK-483). The same 8 as `id.slice(0, 8)` on the backend.
- */
-export const ORDER_NUMBER_LENGTH = 8;
-
-/**
  * Strip what a human types around the number before measuring it.
  *
  * Mirrors `normalizeOrderNumber` in
  * `apps/store-api/src/order/dto/order-lookup.dto.ts` — the buyer copies
- * `#94F5F971` out of an email or a Viber message, so the "#", the spaces and
- * the case are decoration, not part of the number. Validating the decoration is
- * how a form refuses a perfectly correct number.
+ * `#10045` (or the older `#94F5F971`) out of an email or a Viber message, so
+ * the "#", the spaces and the case are decoration, not part of the number.
+ * Validating the decoration is how a form refuses a perfectly correct number.
  */
 export function normalizeOrderNumber(value: string): string {
   return value.replace(/[^0-9a-zA-Z]/g, "").toLowerCase();
 }
 
 /**
+ * Whether a typed number has the shape of an order number (TASK-2051).
+ *
+ * Mirrors `parseOrderNumber` in the same backend file: the human number is 5–9
+ * digits with no leading zero, the legacy one is exactly eight hex characters.
+ * Whatever the API can read as a number must pass here, or the form refuses a
+ * correct number before asking.
+ */
+export function isOrderNumber(value: string): boolean {
+  const normalized = normalizeOrderNumber(value);
+  return (
+    /^[1-9][0-9]{4,8}$/.test(normalized) || /^[0-9a-f]{8}$/.test(normalized)
+  );
+}
+
+/**
  * Validation for the public "check my order" form.
  *
- * Deliberately only checks SHAPE — eight hex characters and a Ukrainian phone —
+ * Deliberately only checks SHAPE — an order number and a Ukrainian phone —
  * and never tries to be clever about whether such an order could exist. The
  * server answers one identical 404 for every kind of miss, and a client that
  * distinguished them would leak exactly what the server refuses to.
@@ -51,10 +60,7 @@ export const orderLookupSchema = z.object({
     .string()
     .trim()
     .max(ORDER_LOOKUP_NUMBER_MAX, dict.orderLookup.errors.numberRequired)
-    .refine(
-      (value) => /^[0-9a-f]{8}$/.test(normalizeOrderNumber(value)),
-      dict.orderLookup.errors.numberRequired,
-    ),
+    .refine(isOrderNumber, dict.orderLookup.errors.numberRequired),
   // TASK-1984 (Rule 5b): the shared UA `phoneField` — shape before digits, so
   // `050 111 2233 ccc` is refused instead of having its letters stripped. Orders
   // are taken for UA numbers at checkout, which is why the UA rule is the one.

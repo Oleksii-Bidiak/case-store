@@ -23,6 +23,13 @@ export class CustomerCardOrderEntity {
   @ApiProperty({ description: 'Order id', example: '550e8400-e29b-41d4-a716-446655440000' })
   id!: string;
 
+  @ApiProperty({
+    description: 'The human order number (TASK-2051)',
+    type: 'integer',
+    example: 10045,
+  })
+  number!: number;
+
   @ApiProperty({ description: 'Order status', enum: OrderStatus, example: OrderStatus.DELIVERED })
   status!: OrderStatus;
 
@@ -106,6 +113,14 @@ export class CustomerCardCouponEntity {
   @ApiProperty({ description: 'Order this coupon was applied to', example: 'order-uuid-1' })
   orderId!: string;
 
+  @ApiProperty({
+    description: 'The human number of `orderId` (TASK-2051); null when that order is gone',
+    type: 'integer',
+    nullable: true,
+    example: 10045,
+  })
+  orderNumber!: number | null;
+
   @ApiProperty({ description: 'Redemption timestamp', example: '2026-01-01T00:00:00.000Z' })
   redeemedAt!: Date;
 }
@@ -150,6 +165,8 @@ export interface UserAdminCardParts {
   recentOrders: AdminCardOrderRow[];
   reviews: AdminCardReviewRow[];
   redeemedCoupons: AdminCardCouponRow[];
+  /** Order id → human number, for the coupons' orders (TASK-2051). */
+  couponOrderNumbers: ReadonlyMap<string, number>;
   contactMessages: ContactMessage[];
 }
 
@@ -202,6 +219,7 @@ export class UserAdminCardEntity {
     entity.orderCount = parts.orderCount;
     entity.recentOrders = parts.recentOrders.map((order) => ({
       id: order.id,
+      number: order.number,
       status: order.status,
       paymentStatus: order.paymentStatus,
       deliveryMethod: order.deliveryMethod,
@@ -223,6 +241,7 @@ export class UserAdminCardEntity {
       type: coupon.type,
       value: Number(coupon.value),
       orderId: coupon.orderId,
+      orderNumber: parts.couponOrderNumbers.get(coupon.orderId) ?? null,
       redeemedAt: coupon.redeemedAt,
     }));
     entity.contactMessages = parts.contactMessages.map((message) => ({

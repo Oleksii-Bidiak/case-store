@@ -161,6 +161,7 @@ const cartWithLowStock: CartWithItems = {
 
 const makeOrder = (overrides: Partial<OrderWithItems> = {}): OrderWithItems => ({
   id: 'order-uuid-1',
+  number: 10045,
   userId: USER_ID,
   status: OrderStatus.PENDING,
   paymentStatus: PaymentStatus.PENDING,
@@ -1582,6 +1583,8 @@ describe('OrderService', () => {
       expect(tx).toBe(txMock);
       expect(payload).toEqual({
         orderId: 'order-uuid-1',
+        // TASK-2051: the digits of the human number; the template adds the «#».
+        orderNumber: '10045',
         total: '69.97',
         paymentMethod: 'ON_DELIVERY',
         deliveryMethod: 'NOVA_POSHTA',
@@ -1686,7 +1689,13 @@ describe('OrderService', () => {
 
       expect(customerNotifierMock.enqueueOrderConfirmation).toHaveBeenCalledWith(
         // deliveryMethod: a pickup is worded as a pickup, not a parcel (TASK-680 review).
-        { orderId: 'order-uuid-1', total: '69.97', itemsCount: 2, deliveryMethod: 'PICKUP' },
+        {
+          orderId: 'order-uuid-1',
+          orderNumber: 10045,
+          total: '69.97',
+          itemsCount: 2,
+          deliveryMethod: 'PICKUP',
+        },
         // The buyer's account only — never an order a guest could not prove.
         { userId: USER_ID },
         txMock,
@@ -2681,6 +2690,7 @@ describe('OrderService', () => {
         const call = customerNotifierMock.enqueueOrderConfirmation.mock.calls[0];
         expect(call[0]).toEqual({
           orderId: 'order-uuid-1',
+          orderNumber: 10045,
           total: '69.97',
           itemsCount: 2,
           deliveryMethod: 'NOVA_POSHTA',
@@ -3872,7 +3882,12 @@ describe('OrderService', () => {
       expect(mailOutboxServiceMock.enqueueOrderShipped).toHaveBeenCalledWith({
         to: 'buyer@example.com',
         customerName: 'Olena',
-        order: { id: 'order-uuid-1', trackingNumber: '20450000000001', deliveryMethod: null },
+        order: {
+          id: 'order-uuid-1',
+          number: 10045,
+          trackingNumber: '20450000000001',
+          deliveryMethod: null,
+        },
       });
     });
 
@@ -3886,7 +3901,12 @@ describe('OrderService', () => {
 
       expect(mailOutboxServiceMock.enqueueOrderShipped).toHaveBeenCalledWith(
         expect.objectContaining({
-          order: { id: 'order-uuid-1', trackingNumber: null, deliveryMethod: 'PICKUP' },
+          order: {
+            id: 'order-uuid-1',
+            number: 10045,
+            trackingNumber: null,
+            deliveryMethod: 'PICKUP',
+          },
         }),
       );
     });
@@ -3902,7 +3922,7 @@ describe('OrderService', () => {
       // "On its way" with no number still beats silence.
       expect(mailOutboxServiceMock.enqueueOrderShipped).toHaveBeenCalledWith(
         expect.objectContaining({
-          order: { id: 'order-uuid-1', trackingNumber: null, deliveryMethod: null },
+          order: { id: 'order-uuid-1', number: 10045, trackingNumber: null, deliveryMethod: null },
         }),
       );
     });
@@ -3951,6 +3971,7 @@ describe('OrderService', () => {
         expect(customerNotifierMock.enqueueOrderShipped).toHaveBeenCalledWith(
           {
             orderId: 'order-uuid-1',
+            orderNumber: 10045,
             trackingNumber: '20450000000001',
             deliveryMethod: 'NOVA_POSHTA',
           },
@@ -4029,6 +4050,7 @@ describe('OrderService', () => {
         customerName: 'Olena',
         order: {
           id: order.id,
+          number: order.number,
           items: order.items.map((item) => ({
             name: item.productName,
             quantity: item.quantity,
@@ -4153,7 +4175,12 @@ describe('OrderService', () => {
 
       expect(mailOutboxServiceMock.enqueueOrderShipped).toHaveBeenCalledWith(
         expect.objectContaining({
-          order: { id: 'order-uuid-1', trackingNumber: '20450000000001', deliveryMethod: null },
+          order: {
+            id: 'order-uuid-1',
+            number: 10045,
+            trackingNumber: '20450000000001',
+            deliveryMethod: null,
+          },
         }),
       );
     });
@@ -4972,6 +4999,7 @@ describe('OrderService', () => {
 
     const makeRow = (overrides: Partial<PublicOrderRow> = {}): PublicOrderRow => ({
       id: ORDER_ID,
+      number: 10045,
       createdAt: now,
       status: OrderStatus.SHIPPED,
       paymentStatus: PaymentStatus.PENDING,
@@ -5007,10 +5035,51 @@ describe('OrderService', () => {
       await service.lookupOrders({ number: '# 94F5 F971 ', phone: '+380671112233' });
 
       expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
-        '94f5f971',
+        { idPrefix: '94f5f971' },
         '380671112233',
       );
     });
+
+    // TASK-2051: the human number, typed the way it is printed.
+    it('queries by the human number, with the "#" and spaces stripped', async () => {
+      orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([makeRow()]);
+
+      await service.lookupOrders({ number: '# 10 045 ', phone: '+380671112233' });
+
+      expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
+        { number: 10045 },
+        '380671112233',
+      );
+    });
+
+    it('queries by both readings when 8 digits could be either number', async () => {
+      orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([makeRow()]);
+
+      await service.lookupOrders({ number: '12345678', phone: '+380671112233' });
+
+      expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
+        { number: 12345678, idPrefix: '12345678' },
+        '380671112233',
+      );
+    });
+
+    it.each(['1234', '1234567890', '010045'])(
+      '404s on %p WITHOUT querying anything — the same answer as an unknown number',
+      async (number) => {
+        const malformed = await service
+          .lookupOrders({ number, phone: '+380671112233' })
+          .catch((err: Error) => err);
+
+        orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([]);
+        const unknown = await service
+          .lookupOrders({ number: '99999', phone: '+380671112233' })
+          .catch((err: Error) => err);
+
+        expect(malformed).toBeInstanceOf(NotFoundException);
+        expect((malformed as Error).message).toBe((unknown as Error).message);
+        expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it('normalises the phone the way the columns were normalised (TASK-466)', async () => {
       orderLookupRepositoryMock.findByNumberAndPhone.mockResolvedValue([makeRow()]);
@@ -5021,7 +5090,7 @@ describe('OrderService', () => {
       await service.lookupOrders({ number: '94f5f971', phone: '067 111 22 33' });
 
       expect(orderLookupRepositoryMock.findByNumberAndPhone).toHaveBeenCalledWith(
-        '94f5f971',
+        { idPrefix: '94f5f971' },
         '380671112233',
       );
     });
@@ -5080,7 +5149,7 @@ describe('OrderService', () => {
         phone: '+380671112233',
       });
 
-      expect(order.number).toBe('94F5F971');
+      expect(order.number).toBe('10045');
       expect(order.status).toBe(OrderStatus.SHIPPED);
       expect(order.paymentStatus).toBe(PaymentStatus.PENDING);
       expect(order.items).toEqual([
@@ -5816,6 +5885,7 @@ describe('OrderService', () => {
         expect(tx).toBe(repoTx);
         expect(payload).toEqual({
           orderId: 'order-uuid-1',
+          orderNumber: '10045',
           total: '69.97',
           paymentMethod: PaymentMethod.ONLINE,
           deliveryMethod: 'NOVA_POSHTA',
@@ -5933,6 +6003,7 @@ describe('OrderService', () => {
   describe('adminExportOrdersCsv — delivery method column (TASK-648)', () => {
     const exportRow = (deliveryMethod: string) => ({
       id: 'abcdef12-0000-4000-8000-000000000001',
+      number: 10045,
       createdAt: new Date('2026-10-01T10:00:00Z'),
       status: 'PENDING',
       paymentStatus: 'PENDING',
@@ -5960,6 +6031,18 @@ describe('OrderService', () => {
       const lines = csv.replace(/^﻿/, '').split('\r\n').filter(Boolean);
       return { header: lines[0].split(','), rows: lines.slice(1).map((l) => l.split(',')) };
     };
+
+    // TASK-2051: the digits alone — a «#» would make the column text in a
+    // spreadsheet, and the operator sorts by it.
+    it('puts the human order number in the first column, without the «#»', async () => {
+      orderRepositoryMock.findAllForExport.mockResolvedValue([exportRow('PICKUP')]);
+
+      const { header, rows } = parse(await service.adminExportOrdersCsv({}));
+
+      expect(header[0]).toBe('orderNumber');
+      expect(rows[0][0]).toBe('10045');
+      expect(rows[0][1]).toBe('abcdef12-0000-4000-8000-000000000001');
+    });
 
     it('adds a «Спосіб доставки» column right after the payment method', async () => {
       orderRepositoryMock.findAllForExport.mockResolvedValue([exportRow('PICKUP')]);
@@ -6765,6 +6848,7 @@ describe('OrderService', () => {
 
     const makeSource = (over: Record<string, unknown> = {}) => ({
       id: SOURCE_ID,
+      number: 10045,
       status: OrderStatus.PROCESSING,
       restockedAt: null,
       userId: null,
@@ -6806,6 +6890,7 @@ describe('OrderService', () => {
 
         expect(draft).toMatchObject({
           sourceOrderId: SOURCE_ID,
+          sourceOrderNumber: 10045,
           sourceStatus: OrderStatus.PROCESSING,
           canCancelOriginal: true,
           userId: null,
@@ -7026,6 +7111,9 @@ describe('OrderService', () => {
             customerName: 'Гість Гостьович',
             oldOrderId: SOURCE_ID,
             newOrderId: 'copy-uuid-1',
+            // TASK-2051: the letter names both orders by their human numbers.
+            oldOrderNumber: expect.any(Number),
+            newOrderNumber: expect.any(Number),
             orderStatusUrl: expect.stringContaining('/orders/guest/'),
           },
           txMock,
@@ -7046,6 +7134,8 @@ describe('OrderService', () => {
             customerName: 'Olena',
             oldOrderId: SOURCE_ID,
             newOrderId: 'copy-uuid-1',
+            oldOrderNumber: expect.any(Number),
+            newOrderNumber: expect.any(Number),
           },
           txMock,
         );

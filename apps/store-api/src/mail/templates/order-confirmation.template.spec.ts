@@ -24,6 +24,7 @@ const baseParams = (overrides: Partial<OrderConfirmationParams> = {}): OrderConf
   customerName: 'Olena',
   order: {
     id: '550e8400-e29b-41d4-a716-446655440000',
+    number: 10045,
     createdAt: new Date('2026-06-11T12:00:00.000Z'),
     items: [
       {
@@ -61,9 +62,20 @@ const hasHtmlTags = (s: string): boolean => /<[a-z][\s\S]*>/i.test(s);
 
 describe('buildOrderConfirmationEmail', () => {
   describe('subject', () => {
-    it('contains the first 8 characters of the order id (order number prefix)', () => {
+    it('names the order by its human number (TASK-2051)', () => {
       const { subject } = buildOrderConfirmationEmail(baseParams());
-      expect(subject).toContain('550E8400');
+      expect(subject).toBe('Замовлення #10045 прийнято');
+    });
+
+    it('falls back to the 8-character number for a row queued before TASK-2051', () => {
+      const params = baseParams();
+      delete params.order.number;
+
+      const { subject, html, text } = buildOrderConfirmationEmail(params);
+
+      expect(subject).toBe('Замовлення #550E8400 прийнято');
+      expect(html).toContain('#550E8400');
+      expect(text).toContain('#550E8400');
     });
 
     it('is written in Ukrainian', () => {
@@ -169,7 +181,7 @@ describe('buildOrderConfirmationEmail', () => {
   describe('text body', () => {
     it('contains the same key information with no HTML tags', () => {
       const { text } = buildOrderConfirmationEmail(baseParams());
-      expect(text).toContain('550E8400');
+      expect(text).toContain('#10045');
       expect(text).toContain('iPhone 15 Pro Case');
       expect(text).toContain('Screen Protector');
       expect(text).toContain('59,98');

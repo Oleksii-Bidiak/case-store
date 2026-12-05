@@ -23,7 +23,7 @@ import {
   moneyDueText,
   moneyKindLabel,
   OrderEntityPaymentMethod,
-  formatOrderNumber,
+  orderLabel,
   OrderEntityStatus,
   OrderStatusHistoryEntityNote,
   paymentStatusBadgeVariant,
@@ -514,7 +514,10 @@ function JournalRow({
             className="text-primary hover:underline"
           >
             {(isIn ? m.offsetFromOrder : m.offsetToOrder)(
-              formatOrderNumber(entry.counterpartOrderId),
+              orderLabel(
+                entry.counterpartOrderNumber,
+                entry.counterpartOrderId,
+              ),
             )}
           </Link>
         ) : null}

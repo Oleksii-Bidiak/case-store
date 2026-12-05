@@ -44,7 +44,7 @@ async function renderDetail(overrides: Partial<OrderEntity> = {}) {
   );
   await screen.findByRole("heading", {
     level: 1,
-    name: dict.account.dashboard.orderHeading("ORDER-1"),
+    name: dict.account.dashboard.orderHeading("#10045"),
   });
   return view;
 }
@@ -303,7 +303,7 @@ describe("OrderDetailView (TASK-217)", () => {
       expect(
         screen.getByRole("heading", {
           level: 1,
-          name: dict.account.dashboard.orderHeading("ORDER-1"),
+          name: dict.account.dashboard.orderHeading("#10045"),
         }),
       ).toHaveFocus();
     });
@@ -587,7 +587,7 @@ describe("OrderDetailView (TASK-217)", () => {
       await renderDetail({ status: "DELIVERED" });
       expect(
         screen.getByRole("button", {
-          name: dict.returnRequest.triggerAria("#ORDER-1"),
+          name: dict.returnRequest.triggerAria("#10045"),
         }),
       ).toBeInTheDocument();
       expect(

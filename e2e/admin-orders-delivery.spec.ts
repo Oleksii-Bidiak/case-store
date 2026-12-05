@@ -1,5 +1,8 @@
 import { test, expect } from "./fixtures/test";
-import { E2E_ORDER_PENDING_ID } from "./fixtures/seed-e2e";
+import {
+  E2E_ORDER_PENDING_ID,
+  E2E_ORDER_PENDING_NUMBER,
+} from "./fixtures/seed-e2e";
 import { loginAsAdmin } from "./fixtures/admin-session";
 import { waitForHydration } from "./fixtures/hydration";
 
@@ -24,7 +27,7 @@ import { waitForHydration } from "./fixtures/hydration";
  * apostrophe is `ʼ` (U+02BC).
  */
 
-const PENDING_ROW = E2E_ORDER_PENDING_ID.slice(0, 8).toUpperCase();
+const PENDING_ROW = String(E2E_ORDER_PENDING_NUMBER);
 
 const FILTERS = /^Фільтри/;
 const DELIVERY_GROUP = "Фільтр за способом доставки";

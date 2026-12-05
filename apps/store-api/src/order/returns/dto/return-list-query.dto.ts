@@ -42,12 +42,13 @@ export class ReturnListQueryDto {
 
   @ApiProperty({
     description:
-      'Free-text search across the return id, the order number (id prefix), the customer ' +
-      "email/phone and the customer's stated reason (TASK-423). The queue had no search at " +
-      'all, so an operator on the phone with a customer could only page through it.',
+      'Free-text search across the return id, the order number (`#10045`, or the id prefix ' +
+      "of an older one), the customer email/phone and the customer's stated reason " +
+      '(TASK-423). The queue had no search at all, so an operator on the phone with a ' +
+      'customer could only page through it.',
     required: false,
     maxLength: 120,
-    example: 'ABC12345',
+    example: '10045',
   })
   @IsOptional()
   @IsString()
@@ -55,11 +56,15 @@ export class ReturnListQueryDto {
   // Read the ORIGINAL value off `obj` (the API-wide `enableImplicitConversion`
   // guard), trim, and collapse an all-whitespace term to undefined — an empty
   // string would reach Prisma as `contains: ''`, which matches every row.
+  //
+  // TASK-2051: the queue prints the order as «#10045», so that is what an
+  // operator copies back. The leading "#" is presentation — strip it, exactly as
+  // the orders list does (TASK-1976).
   @Transform(({ obj, key }: { obj: Record<string, unknown>; key: string }) => {
     const raw = obj[key];
     if (typeof raw !== 'string') return undefined;
-    const trimmed = raw.trim();
-    return trimmed === '' ? undefined : trimmed;
+    const normalised = raw.trim().replace(/^#+\s*/, '');
+    return normalised === '' ? undefined : normalised;
   })
   search?: string;
 

@@ -154,6 +154,7 @@ export class ReturnService {
           {
             returnId: inserted.id,
             orderId: inserted.orderId,
+            orderNumber: order.number,
             itemsCount: inserted.items.reduce((sum, item) => sum + item.quantity, 0),
             reason: inserted.reason,
           },
@@ -209,6 +210,7 @@ export class ReturnService {
           {
             returnId: inserted.id,
             orderId: inserted.orderId,
+            orderNumber: order.number,
             itemsCount: inserted.items.reduce((sum, item) => sum + item.quantity, 0),
             reason: inserted.reason,
           },

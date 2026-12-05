@@ -59,6 +59,7 @@ const makeRow = (overrides: Partial<ReturnWithItems> = {}): ReturnWithItems => (
     guestEmail: 'g@x.test',
     status: 'DELIVERED',
     createdAt: orderCreatedAt,
+    number: 10045,
   },
   createdBy: operator,
   decidedBy: nameless,
@@ -256,6 +257,8 @@ describe('ReturnEntity — customer projection', () => {
       'decidedBy',
       'decisionHistory',
       'orderCreatedAt',
+      'orderNumber',
+      'replacementOrderNumber',
     ]) {
       expect(result).not.toHaveProperty(key);
     }
@@ -328,5 +331,32 @@ describe('ReturnEntity — paid out from the ledger (TASK-2339)', () => {
   it('keeps paidOutKop off the customer projection', () => {
     const row = makeRow({ moneyEntries: [out(100)] });
     expect(ReturnEntity.fromPrisma(row).paidOutKop).toBeUndefined();
+  });
+});
+
+/** TASK-2051: the admin prints orders by their human number. */
+describe('ReturnEntity — order numbers (TASK-2051)', () => {
+  const admin = (row: ReturnWithItems) => ReturnEntity.fromPrisma(row, { includeInternal: true });
+
+  it('admin: the number of the order the goods came from', () => {
+    expect(admin(makeRow()).orderNumber).toBe(10045);
+  });
+
+  it('admin: the replacement order number, as the digits of the new number', () => {
+    const entity = admin(
+      makeRow({
+        replacementOrderId: 'ab12cd34-0000-4000-8000-000000000000',
+        replacementOrder: { number: 10046 },
+      }),
+    );
+
+    expect(entity.replacementOrderNumber).toBe('10046');
+  });
+
+  it('admin: null while there is no replacement', () => {
+    expect(admin(makeRow({ replacementOrderId: null, replacementOrder: null }))).toMatchObject({
+      replacementOrderId: null,
+      replacementOrderNumber: null,
+    });
   });
 });

@@ -9,7 +9,6 @@ import {
 } from '@prisma/client';
 import { centsToString } from '../../../addon-service';
 import { ledgerTotals } from '../../order-money';
-import { orderNumber } from '../../../mail';
 import type {
   ReturnActorRow,
   ReturnDecisionEventRow,
@@ -219,6 +218,14 @@ export class ReturnEntity {
   @ApiProperty({ description: 'The order these goods came from', format: 'uuid' })
   orderId!: string;
 
+  @ApiProperty({
+    description: 'Admin only. The human number of `orderId` (TASK-2051).',
+    type: 'integer',
+    required: false,
+    example: 10045,
+  })
+  orderNumber?: number;
+
   @ApiProperty({ description: 'Return status', enum: ReturnStatus })
   status!: ReturnStatus;
 
@@ -321,12 +328,12 @@ export class ReturnEntity {
 
   @ApiProperty({
     description:
-      'Admin only. The human number of the replacement order — the same 8 characters every ' +
-      'letter and list shows; null while there is none.',
+      'Admin only. The human number of the replacement order — its digits, without the "#" ' +
+      '(TASK-2051); null while there is none.',
     required: false,
     type: String,
     nullable: true,
-    example: 'AB12CD34',
+    example: '10046',
   })
   replacementOrderNumber?: string | null;
 
@@ -509,12 +516,13 @@ export class ReturnEntity {
         );
       }
       if (row.order?.createdAt) entity.orderCreatedAt = row.order.createdAt;
+      if (row.order?.number !== undefined) entity.orderNumber = row.order.number;
       entity.creditKop = row.creditKop ?? null;
       entity.paidOutKop = paidOutKop;
       entity.creditReason = row.creditReason ?? null;
       entity.replacementOrderId = row.replacementOrderId ?? null;
-      entity.replacementOrderNumber = row.replacementOrderId
-        ? orderNumber(row.replacementOrderId)
+      entity.replacementOrderNumber = row.replacementOrder
+        ? String(row.replacementOrder.number)
         : null;
     }
     if (row.repairEvents) {

@@ -1348,6 +1348,8 @@ describe('Admin returns queue (e2e)', () => {
           ...fullRow(),
           decision: ReturnDecision.REPLACEMENT,
           replacementOrderId,
+          // TASK-2051: the joined replacement order, as the admin include reads it.
+          replacementOrder: { number: 10046 },
         });
 
       it('admin: the id and the human order number', async () => {
@@ -1360,7 +1362,7 @@ describe('Admin returns queue (e2e)', () => {
 
         expect(res.body.data).toMatchObject({
           replacementOrderId,
-          replacementOrderNumber: 'AB12CD34',
+          replacementOrderNumber: '10046',
         });
       });
 

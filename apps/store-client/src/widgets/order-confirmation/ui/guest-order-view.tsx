@@ -13,6 +13,7 @@ import {
   paymentLapsePoll,
   useGetGuestOrder,
   useNow,
+  formatOrderNumber,
 } from "@/entities/order";
 import { GuestOrderReturnHistory } from "@/entities/return";
 import { useAuth } from "@/entities/session";
@@ -207,7 +208,7 @@ export function GuestOrderView({ token, contact }: GuestOrderViewProps) {
     <div className="flex flex-col gap-8">
       <OrderConfirmationHeader
         headingRef={headingRef}
-        orderId={order.id}
+        orderNumber={order.number}
         status={order.status}
         paymentStatus={order.paymentStatus}
         money={order}
@@ -273,7 +274,7 @@ export function GuestOrderView({ token, contact }: GuestOrderViewProps) {
             <GuestReturnHelp contact={contact}>
               <ReturnRequestButton
                 source={{ kind: "guest", token }}
-                orderNumber={`#${order.id.slice(0, 8).toUpperCase()}`}
+                orderNumber={formatOrderNumber(order.number)}
                 items={order.items}
               />
             </GuestReturnHelp>
@@ -350,7 +351,7 @@ export function GuestOrderView({ token, contact }: GuestOrderViewProps) {
           {justPlaced && order.guest?.email && (
             <CheckoutTelegramCard
               token={token}
-              orderNumber={order.id.slice(0, 8).toUpperCase()}
+              orderNumber={formatOrderNumber(order.number)}
               email={order.guest.email}
             />
           )}

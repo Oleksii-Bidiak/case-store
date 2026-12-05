@@ -47,6 +47,11 @@ export const SHOP_EXCERPT_MAX_LENGTH = 300;
 /** Payload of a {@link SHOP_NEW_ORDER_TYPE} row. */
 export type ShopNewOrderPayload = {
   orderId: string;
+  /**
+   * The digits of `Order.number`, without the «#» (TASK-2051). Absent on a row
+   * queued before it — the message then falls back to the id.
+   */
+  orderNumber?: string | null;
   /** `Order.total` as stored — a 2-dp decimal string, UAH. */
   total: string;
   /** `PaymentMethod` value; null only on a row read without it. */
@@ -87,6 +92,8 @@ export type ShopContactMessagePayload = {
 export interface ShopReturnRequestedInput {
   returnId: string;
   orderId: string;
+  /** `Order.number` of the order the goods come back from (TASK-2051). */
+  orderNumber?: number | null;
   itemsCount: number;
   reason?: string | null;
 }
@@ -95,6 +102,8 @@ export interface ShopReturnRequestedInput {
 export type ShopReturnRequestedPayload = {
   returnId: string;
   orderId: string;
+  /** The digits of `Order.number` (TASK-2051); null on a row read without it. */
+  orderNumber: string | null;
   /** Units across all returned lines. */
   itemsCount: number;
   /** The reason, cut to {@link SHOP_EXCERPT_MAX_LENGTH}; null when none was given. */

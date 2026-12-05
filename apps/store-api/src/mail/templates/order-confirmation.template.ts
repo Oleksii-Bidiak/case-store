@@ -6,6 +6,7 @@
  * trivially unit-testable (no DI container) and free of any transport concern.
  */
 import type { DeliveryMethod, PaymentMethod } from '@prisma/client';
+import { orderLabel } from '../../common/utils';
 import type { MailRenderOptions } from './mail-render-options';
 import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
@@ -78,6 +79,11 @@ export interface OrderConfirmationParams {
   orderLookupUrl?: string;
   order: {
     id: string;
+    /**
+     * The human order number, `Order.number` (TASK-2051). Optional so outbox
+     * rows queued before it still render — they get the old 8-character name.
+     */
+    number?: number;
     createdAt: Date;
     items: OrderConfirmationItem[];
     subtotal: string;
@@ -125,13 +131,6 @@ export interface OrderConfirmationMailPayload {
   /** Public "check my order" form (TASK-483); sent to every buyer. */
   orderLookupUrl?: string;
   order: Omit<OrderConfirmationParams['order'], 'createdAt'> & { createdAt: string };
-}
-
-const ORDER_NUMBER_LENGTH = 8;
-
-/** Short, human-friendly order number — the first 8 chars of the id, uppercased. */
-export function orderNumber(id: string): string {
-  return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
 }
 
 /**
@@ -493,7 +492,7 @@ function renderHtml(params: OrderConfirmationParams, options: MailRenderOptions)
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">Дякуємо за ваше замовлення${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Ваше замовлення <strong>#${orderNumber(order.id)}</strong> прийнято та обробляється.
+      Ваше замовлення <strong>${escapeHtml(orderLabel(order.number, order.id))}</strong> прийнято та обробляється.
     </p>
     <table style="width:100%;border-collapse:collapse;margin-top:16px;">
       <thead>
@@ -571,7 +570,7 @@ function renderText(params: OrderConfirmationParams, options: MailRenderOptions)
 
   const sections = [
     `Дякуємо за ваше замовлення${greetingName}!`,
-    `Ваше замовлення #${orderNumber(order.id)} прийнято та обробляється.`,
+    `Ваше замовлення ${orderLabel(order.number, order.id)} прийнято та обробляється.`,
     '',
     'Товари:',
     renderItemsText(order.items),
@@ -618,7 +617,7 @@ export function buildOrderConfirmationEmail(
   options: MailRenderOptions = {},
 ): MailTemplate {
   return {
-    subject: `Замовлення #${orderNumber(params.order.id)} прийнято`,
+    subject: `Замовлення ${orderLabel(params.order.number, params.order.id)} прийнято`,
     html: renderHtml(params, options),
     text: renderTextLayout(renderText(params, options), options),
   };

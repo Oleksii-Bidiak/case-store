@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { test, expect, type Page } from "./fixtures/test";
 import {
   E2E_ORDER_PROCESSING_ID,
+  E2E_ORDER_PROCESSING_NUMBER,
   E2E_PRODUCT_SLUG,
   E2E_USER_EMAIL,
   E2E_USER_PASSWORD,
@@ -550,7 +551,7 @@ test.describe("plan 190 admin screens", () => {
     await capture("ad-order-detail", async () => {
       await page.goto(`/orders/${E2E_ORDER_PROCESSING_ID}`);
       await expect(
-        page.getByText(E2E_ORDER_PROCESSING_ID.slice(0, 8)).first(),
+        page.getByText(`#${E2E_ORDER_PROCESSING_NUMBER}`).first(),
       ).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
       await page.waitForTimeout(800);
       await shot(page, "ad-order-detail");

@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma';
+import type { ParsedOrderNumber } from './dto/order-lookup.dto';
 import type { PublicOrderRow } from './entities/public-order.entity';
 
 /**
  * Hard cap on how many orders one lookup may return (TASK-483).
  *
- * Several matches are legitimate — an 8-character UUID prefix can collide, and
+ * Several matches are legitimate — a legacy 8-character UUID prefix can collide, and
  * a matching phone means they all belong to the same person, so showing the list
  * is not a leak (B-5 §1). The cap is here because "several" must never become
  * "every order in the shop" if the query is ever loosened by a later edit.
@@ -67,12 +69,17 @@ export class OrderLookupRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Find the order(s) matching an EXACT 8-character id prefix and a phone.
+   * Find the order(s) matching an order number and a phone.
+   *
+   * ── What "an order number" is (TASK-2051) ─────────────────────────────────
+   * The human `number` (equality), the legacy 8-character id prefix, or — for
+   * eight decimal digits, which could be either — both, OR-ed. The shapes are
+   * decided by `parseOrderNumber`; the phone condition applies to all of them.
    *
    * ── The prefix is exact, not "starts with whatever was typed" ─────────────
    * The id is matched as a prefix RANGE (see {@link orderNumberIdRange}), and the prefix is always
-   * exactly `ORDER_NUMBER_LENGTH` (8) characters — the service refuses anything
-   * that is not, before this method is reached. That distinction is the
+   * exactly `ORDER_NUMBER_LENGTH` (8) characters — `parseOrderNumber` yields
+   * nothing else. That distinction is the
    * whole security property: a 3-character term would match hundreds of
    * unrelated orders, and since the phone of one of them is all an attacker
    * needs, a short prefix turns this form into a way to browse the shop's order
@@ -90,16 +97,27 @@ export class OrderLookupRepository {
    * Soft-deleted orders are excluded, which is why a deleted order and an
    * unknown one are indistinguishable from outside.
    */
-  findByNumberAndPhone(numberPrefix: string, phone: string): Promise<PublicOrderRow[]> {
+  findByNumberAndPhone(target: ParsedOrderNumber, phone: string): Promise<PublicOrderRow[]> {
+    const byNumber: Prisma.OrderWhereInput | null =
+      target.number === undefined ? null : { number: target.number };
+    // A range, not startsWith: see orderNumberIdRange (TASK-625).
+    const byIdPrefix: Prisma.OrderWhereInput | null =
+      target.idPrefix === undefined ? null : { id: orderNumberIdRange(target.idPrefix) };
+    // Neither shape names no order at all — never "every order with this phone".
+    const byTarget: Prisma.OrderWhereInput =
+      byNumber && byIdPrefix
+        ? { AND: [{ OR: [byNumber, byIdPrefix] }] }
+        : (byNumber ?? byIdPrefix ?? { id: { in: [] } });
+
     return this.prisma.order.findMany({
       where: {
         deletedAt: null,
-        // A range, not startsWith: see orderNumberIdRange (TASK-625).
-        id: orderNumberIdRange(numberPrefix),
+        ...byTarget,
         OR: [{ guestPhone: phone }, { user: { phone } }],
       },
       select: {
         id: true,
+        number: true,
         createdAt: true,
         status: true,
         paymentStatus: true,

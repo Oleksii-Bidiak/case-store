@@ -1,5 +1,5 @@
 import type { AuditEntry } from "@/entities/audit";
-import { formatOrderNumber } from "@/entities/order";
+import { formatShortId } from "@/shared/lib/short-id";
 import { dict } from "@/shared/config";
 import { countLabel, type PluralForms } from "@/shared/lib";
 import { NO_LINKS, entityTypeOf } from "./audit-changes";
@@ -88,7 +88,7 @@ export function auditSentence(
   } else if (id) {
     // Settings singletons (site contacts, SEO) live under fixed zero ids and
     // were excluded above: «контакти сайту #00000000» names nothing.
-    const named = [noun, formatOrderNumber(id)].filter(Boolean).join(" ");
+    const named = [noun, formatShortId(id)].filter(Boolean).join(" ");
     if (ref) {
       object = { text: d.refDeletedName(named) };
     } else {
@@ -120,7 +120,7 @@ export function auditObjectName(entry: AuditEntry): string | null {
   const id = entry.entityId;
   if (!id || NIL_ID.test(id)) return null;
   const ref = entry.refs.find((item) => item.id === id);
-  const name = ref?.name ?? formatOrderNumber(id);
+  const name = ref?.name ?? formatShortId(id);
   return ref?.deleted ? d.refDeletedName(name) : name;
 }
 

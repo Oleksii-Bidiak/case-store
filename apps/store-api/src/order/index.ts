@@ -48,7 +48,12 @@ export {
 export { PRE_SHIPMENT_STATUSES } from './order.constants';
 export { CreateOrderDto, UpdateOrderStatusDto, OrderListQueryDto, AddressDto } from './dto';
 // The public order-number format — the per-number lookup throttle keys on it.
-export { ORDER_NUMBER_PATTERN, normalizeOrderNumber } from './dto/order-lookup.dto';
+export {
+  ORDER_NUMBER_PATTERN,
+  normalizeOrderNumber,
+  parseOrderNumber,
+  type ParsedOrderNumber,
+} from './dto/order-lookup.dto';
 export type {
   OrderWithItems,
   OrderItemRow,

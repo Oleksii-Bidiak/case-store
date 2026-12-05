@@ -9,6 +9,7 @@ import {
   OrderTrackingNumber,
   orderUnitCount,
   type OrderEntity,
+  formatOrderNumber,
 } from "@/entities/order";
 import { CancelOrderButton } from "@/features/cancel-order";
 import {
@@ -61,7 +62,7 @@ export function OrderCard({
   returnSummary,
   awaitingMinutes,
 }: OrderCardProps) {
-  const ref = order.id.slice(0, 8).toUpperCase();
+  const ref = formatOrderNumber(order.number);
   const headingId = `order-${order.id}-title`;
   const href = `/account/orders/${order.id}`;
   const total = formatMoney(order.total);
@@ -232,7 +233,7 @@ export function OrderCard({
         {order.status === "DELIVERED" && (
           <ReturnRequestButton
             source={{ kind: "account", orderId: order.id }}
-            orderNumber={`#${ref}`}
+            orderNumber={ref}
             items={order.items}
             className={ACTION_CLASS}
           />

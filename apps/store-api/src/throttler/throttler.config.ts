@@ -5,10 +5,13 @@ import { JwtService } from '@nestjs/jwt';
 import type { ThrottlerModuleOptions, ThrottlerOptions } from '@nestjs/throttler';
 import Redis from 'ioredis';
 // eslint-disable-next-line local/no-deep-module-import -- cycle: order barrel > order.controller > throttler barrel > this file
-import { ORDER_NUMBER_PATTERN, normalizeOrderNumber } from '../order/dto/order-lookup.dto';
+import { normalizeOrderNumber, parseOrderNumber } from '../order/dto/order-lookup.dto';
+import { PHONE_MAX_DIGITS, PHONE_MIN_DIGITS, normalizeUaPhone } from '../common/validators';
 import {
   ORDER_LOOKUP_NUMBER_THROTTLER,
+  ORDER_LOOKUP_PHONE_THROTTLER,
   ORDER_TRACKER_PREFIX,
+  PHONE_TRACKER_PREFIX,
   isOrderLookupRoute,
 } from './order-lookup-throttle.decorator';
 import { RedisThrottlerStorage } from './redis-throttler-storage';
@@ -229,9 +232,9 @@ export type OrderNumberFingerprint = (orderNumber: string) => string;
 /**
  * A keyed, truncated fingerprint of an order number (TASK-624).
  *
- * Keyed, not a plain SHA-256: the input space is only 2^32 eight-hex-digit
- * numbers, so an unsalted hash in a log line is reversible in minutes on a
- * laptop — "hashed" in name only. An HMAC under a server secret is stable (the
+ * Keyed, not a plain SHA-256: the input space is tiny — 2^32 eight-hex-digit
+ * legacy numbers, far fewer sequential ones (TASK-2051) — so an unsalted hash
+ * in a log line is reversible in minutes on a laptop — "hashed" in name only. An HMAC under a server secret is stable (the
  * same number always yields the same fingerprint, which is what lets an operator
  * see one order hit from fifty addresses) and says nothing to anyone without the
  * secret. The label namespaces it so the value can never coincide with any
@@ -256,9 +259,17 @@ export function orderNumberFingerprint(secret: string): OrderNumberFingerprint {
  * hand an attacker three buckets for one order, so the tracker applies the SAME
  * `normalizeOrderNumber` the DTO and the service apply.
  *
+ * ## Both number shapes are targets (TASK-2051)
+ *
+ * `parseOrderNumber` decides what can name an order: the human `10045` and the
+ * legacy `94f5f971`. The sequential number is the one that can be walked in
+ * order, so it is the one that needs this cap most. The key is the normalised
+ * string itself, and each number has exactly one such spelling (no leading
+ * zeros are accepted), so one number is one bucket.
+ *
  * ## Why a malformed number falls back to the address
  *
- * Anything that is not eight hex digits cannot name an order (the service 404s
+ * Anything of neither shape cannot name an order (the service 404s
  * it without a query), so there is no target to protect. It must still not
  * collapse into one constant key — that would be TASK-386's shared bucket, with
  * one garbage request from anyone locking the form for everyone — so it degrades
@@ -276,7 +287,7 @@ export function createOrderNumberTracker(
 
     const raw = request.body?.number;
     const number = typeof raw === 'string' ? normalizeOrderNumber(raw) : '';
-    if (ORDER_NUMBER_PATTERN.test(number)) {
+    if (parseOrderNumber(number) !== null) {
       return Promise.resolve(`${ORDER_TRACKER_PREFIX}${fingerprint(number)}`);
     }
 
@@ -289,6 +300,88 @@ export function createOrderNumberTracker(
       new Error(
         'Cannot build an order-lookup tracker: the request carries neither an order ' +
           'number nor a client address. Refusing rather than counting every lookup ' +
+          'in one shared bucket.',
+      ),
+    );
+  };
+}
+
+// ─── TASK-2051: the per-phone lookup bucket ───────────────────────────────────
+
+/**
+ * Lookups one PHONE may receive per hour, from every address and for every
+ * order number combined (TASK-2051).
+ *
+ * The mirror of the per-number bucket above. Sequential numbers made the other
+ * walk cheap: someone who knows a person's phone tries 10001, 10002, … — each
+ * number a fresh per-number bucket, each address a fresh per-IP one. A cap on
+ * the phone is the one a rotating address cannot step around; at ten an hour a
+ * shop with thousands of orders takes weeks to walk, and the eleventh try is
+ * logged.
+ *
+ * Ten, like the number bucket: a customer checking a handful of their own
+ * orders, with the odd typo, fits. Every attempt counts, found or not — a cap
+ * that counted only misses would itself tell a guesser which numbers exist.
+ * The price is the same one, too: whoever knows a phone can keep its owner out
+ * of this form for an hour; the emailed link and the account still work.
+ */
+const ORDER_LOOKUPS_PER_PHONE_PER_HOUR = 10;
+
+/** Maps a normalised phone to the opaque token the bucket and the log use. */
+export type OrderPhoneFingerprint = (phone: string) => string;
+
+/**
+ * A keyed, truncated fingerprint of a phone (TASK-2051). Keyed for the reason
+ * {@link orderNumberFingerprint} is — a phone space is enumerable — and under
+ * its own label, so the same digits as an order number never give the same token.
+ */
+export function orderPhoneFingerprint(secret: string): OrderPhoneFingerprint {
+  return (phone) =>
+    createHmac('sha256', secret)
+      .update(`order-lookup-phone-throttle:${phone}`)
+      .digest('hex')
+      .slice(0, ORDER_NUMBER_FINGERPRINT_LENGTH);
+}
+
+/**
+ * Who the per-phone bucket counts: the normalised phone in the body (TASK-2051).
+ *
+ * Normalises by itself for the reason {@link createOrderNumberTracker} does —
+ * guards run before pipes — and with the SAME `normalizeUaPhone` that
+ * `OrderService.lookupOrders` compares by, so `050 111 22 33`, `+380501112233`
+ * and `0501112233` are one bucket. No shape check first: the service strips a
+ * non-phone-shaped value to its digits too, so it would still find the order.
+ *
+ * Anything outside 9–15 digits is no phone an order can be stored under
+ * (`IsInternationalPhone`), so there is no target to protect; it falls back to
+ * the caller's address, never to a constant (TASK-386), and a request with
+ * neither is refused.
+ */
+export function createOrderPhoneTracker(
+  fingerprint: OrderPhoneFingerprint,
+): (req: Record<string, unknown>) => Promise<string> {
+  return function trackOrderPhone(req: Record<string, unknown>): Promise<string> {
+    const request = req as {
+      body?: { phone?: unknown };
+      ip?: string;
+      socket?: { remoteAddress?: string };
+    };
+
+    const raw = request.body?.phone;
+    const phone = typeof raw === 'string' ? normalizeUaPhone(raw) : '';
+    if (phone.length >= PHONE_MIN_DIGITS && phone.length <= PHONE_MAX_DIGITS) {
+      return Promise.resolve(`${PHONE_TRACKER_PREFIX}${fingerprint(phone)}`);
+    }
+
+    const address = request.ip ?? request.socket?.remoteAddress;
+    if (address) {
+      return Promise.resolve(`ip:${address}`);
+    }
+
+    return Promise.reject(
+      new Error(
+        'Cannot build an order-lookup phone tracker: the request carries neither a ' +
+          'phone nor a client address. Refusing rather than counting every lookup ' +
           'in one shared bucket.',
       ),
     );
@@ -325,16 +418,25 @@ function buildCheckoutSignupThrottler(): ThrottlerOptions {
 
 const onlyOnOrderLookup: ThrottlerOptions['skipIf'] = (context) => !isOrderLookupRoute(context);
 
-function buildOrderLookupThrottler(configService: ConfigService): ThrottlerOptions {
+function buildOrderLookupThrottlers(configService: ConfigService): ThrottlerOptions[] {
   const secret = configService.getOrThrow<string>('JWT_SECRET');
 
-  return {
-    name: ORDER_LOOKUP_NUMBER_THROTTLER,
-    limit: ORDER_LOOKUPS_PER_NUMBER_PER_HOUR,
-    ttl: ONE_HOUR_MS,
-    getTracker: createOrderNumberTracker(orderNumberFingerprint(secret)),
-    skipIf: onlyOnOrderLookup,
-  };
+  return [
+    {
+      name: ORDER_LOOKUP_NUMBER_THROTTLER,
+      limit: ORDER_LOOKUPS_PER_NUMBER_PER_HOUR,
+      ttl: ONE_HOUR_MS,
+      getTracker: createOrderNumberTracker(orderNumberFingerprint(secret)),
+      skipIf: onlyOnOrderLookup,
+    },
+    {
+      name: ORDER_LOOKUP_PHONE_THROTTLER,
+      limit: ORDER_LOOKUPS_PER_PHONE_PER_HOUR,
+      ttl: ONE_HOUR_MS,
+      getTracker: createOrderPhoneTracker(orderPhoneFingerprint(secret)),
+      skipIf: onlyOnOrderLookup,
+    },
+  ];
 }
 
 /**
@@ -384,7 +486,7 @@ export async function buildThrottlerOptions(
   const throttlers: ThrottlerOptions[] = [
     { ttl: DEFAULT_TTL_MS, limit: DEFAULT_LIMIT },
     ...buildReviewSubmissionThrottlers(configService),
-    buildOrderLookupThrottler(configService),
+    ...buildOrderLookupThrottlers(configService),
     buildCheckoutSignupThrottler(),
   ];
   const redisHost = configService.get<string>('REDIS_HOST');

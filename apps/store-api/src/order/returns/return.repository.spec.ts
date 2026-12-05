@@ -224,6 +224,21 @@ describe('ReturnRepository — admin queue search (TASK-423)', () => {
     expect(issuedWhere().OR).toContainEqual({ order: { id: { startsWith: 'abc12345' } } });
   });
 
+  // TASK-2051: the queue prints the order as «#10045» — that number must find it.
+  it("matches the order's human number", async () => {
+    await repository.findAll({ search: '10045' });
+
+    expect(issuedWhere().OR).toContainEqual({ order: { number: 10045 } });
+  });
+
+  it('adds no number arm for a term that cannot be an order number', async () => {
+    await repository.findAll({ search: 'подряпина' });
+
+    expect(issuedWhere().OR).not.toContainEqual(
+      expect.objectContaining({ order: expect.objectContaining({ number: expect.anything() }) }),
+    );
+  });
+
   it('reaches the customer through the order — guest AND account email', async () => {
     await repository.findAll({ search: 'olena@example.com' });
 

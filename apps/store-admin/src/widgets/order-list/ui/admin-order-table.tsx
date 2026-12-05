@@ -250,7 +250,8 @@ function sortLabel(sortBy: string, sortOrder: "asc" | "desc"): string {
   return asc ? d.sortCreatedAsc : d.sortCreatedDesc;
 }
 
-const rowLabel = (order: OrderEntity) => d.rowAria(formatOrderNumber(order.id));
+const rowLabel = (order: OrderEntity) =>
+  d.rowAria(formatOrderNumber(order.number));
 const getRowId = (order: OrderEntity) => order.id;
 
 /* ── Cells ──────────────────────────────────────────────────────────────── */
@@ -364,7 +365,7 @@ export function buildColumns(
       rowLink: true,
       defaultWidth: 104,
       minWidth: 96,
-      cell: (order) => <OrderNumber id={order.id} />,
+      cell: (order) => <OrderNumber number={order.number} id={order.id} />,
     },
     {
       id: "created",
@@ -507,10 +508,10 @@ function renderCard(
             href={parts.href}
             className="rounded-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <OrderNumber id={order.id} />
+            <OrderNumber number={order.number} id={order.id} />
           </Link>
         ) : (
-          <OrderNumber id={order.id} />
+          <OrderNumber number={order.number} id={order.id} />
         )}
         <Badge variant={orderStatusBadgeVariant(order.status)}>
           {orderHeadlineStatusLabel(order)}
@@ -683,7 +684,7 @@ export function AdminOrderTable() {
 
   const rowActions = (order: OrderEntity): RowActionItem[] => {
     const href = orderHref(order);
-    const number = formatOrderNumber(order.id);
+    const number = formatOrderNumber(order.number);
     const items: RowActionItem[] = [
       { label: d.rowOpen, href },
       { label: d.rowOpenNewTab, href, newTab: true },

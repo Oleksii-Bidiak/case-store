@@ -1,4 +1,5 @@
 import type { NotificationOutbox } from '@prisma/client';
+import { formatOrderNumber, legacyOrderNumber } from '../../../common/utils';
 import { escapeHtml } from '../telegram-html';
 import type { TelegramRenderContext } from '../telegram-renderers';
 
@@ -23,6 +24,19 @@ export function payloadOf(row: NotificationOutbox): Record<string, unknown> {
 export function text(payload: Record<string, unknown>, key: string): string | null {
   const value = payload[key];
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+/**
+ * The order's name as the message prints it (TASK-2051): `#10045` from the
+ * payload's `orderNumber`, or the old 8-character form from `orderId` for a row
+ * queued before the number existed. Null when the payload names no order.
+ * NOT escaped — the caller escapes, like every other payload string.
+ */
+export function orderName(payload: Record<string, unknown>): string | null {
+  const number = text(payload, 'orderNumber');
+  if (number) return formatOrderNumber(number);
+  const orderId = text(payload, 'orderId');
+  return orderId ? legacyOrderNumber(orderId) : null;
 }
 
 /** A finite number field, or null. */

@@ -142,7 +142,11 @@ export interface ReturnWithItems {
     status: string;
     /** The purchase date — the 14-day clock starts there (TASK-1963). */
     createdAt?: Date;
+    /** The human order number (TASK-2051). */
+    number?: number;
   };
+  /** Admin reads only (TASK-2051): the replacement order's human number. */
+  replacementOrder?: { number: number } | null;
   /** Admin reads only (TASK-1963). Undefined when not joined; null when gone. */
   createdBy?: ReturnActorRow | null;
   /** Admin reads only (TASK-1963). Undefined when not joined; null when gone. */

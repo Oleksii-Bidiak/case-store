@@ -18,6 +18,7 @@
  * same wording as the Telegram notice.
  */
 
+import { orderLabel } from '../../common/utils';
 import type { MailRenderOptions } from './mail-render-options';
 import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
@@ -33,6 +34,8 @@ export interface OrderShippedParams {
   customerName?: string;
   order: {
     id: string;
+    /** `Order.number` (TASK-2051); absent on rows queued before it — they keep the 8-character name. */
+    number?: number;
     /**
      * Nova Poshta waybill. Optional because a parcel can ship by other means, or
      * be marked shipped before the courier hands the number over — and a customer
@@ -59,11 +62,9 @@ export interface OrderShippedMailPayload extends OrderShippedParams {
   to: string;
 }
 
-const ORDER_NUMBER_LENGTH = 8;
-
-/** Short, human-friendly order number — the first 8 chars of the id, uppercased. */
-function orderNumber(id: string): string {
-  return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
+/** The order's name: `#10045`, or the 8-character form for a row queued before TASK-2051. */
+function label(params: OrderShippedParams): string {
+  return orderLabel(params.order.number, params.order.id);
 }
 
 /**
@@ -130,7 +131,7 @@ function renderPickupHtml(params: OrderShippedParams, options: MailRenderOptions
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення готове до видачі${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Замовлення <strong>#${orderNumber(params.order.id)}</strong> чекає на вас у пункті самовивозу.
+      Замовлення <strong>${escapeHtml(label(params))}</strong> чекає на вас у пункті самовивозу.
     </p>
     <p style="margin:16px 0 0;color:#334155;">${PICKUP_BRING_NUMBER}</p>
     ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PICKUP_REPLY_NOTE, options)}`,
@@ -143,7 +144,7 @@ function renderPickupText(params: OrderShippedParams, options: MailRenderOptions
 
   const sections = [
     `Ваше замовлення готове до видачі${greetingName}!`,
-    `Замовлення #${orderNumber(params.order.id)} чекає на вас у пункті самовивозу.`,
+    `Замовлення ${label(params)} чекає на вас у пункті самовивозу.`,
     '',
     PICKUP_BRING_NUMBER,
   ];
@@ -162,7 +163,7 @@ function renderHtml(params: OrderShippedParams, options: MailRenderOptions): str
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">Ваше замовлення відправлено${greetingName}!</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Замовлення <strong>#${orderNumber(params.order.id)}</strong> передано перевізнику.
+      Замовлення <strong>${escapeHtml(label(params))}</strong> передано перевізнику.
     </p>
     ${renderTrackingHtml(params.order.trackingNumber)}
     ${renderStatusLinkHtml(params.orderStatusUrl)}${replyNoteHtml(PARCEL_REPLY_NOTE, options)}`,
@@ -175,7 +176,7 @@ function renderText(params: OrderShippedParams, options: MailRenderOptions): str
 
   const sections = [
     `Ваше замовлення відправлено${greetingName}!`,
-    `Замовлення #${orderNumber(params.order.id)} передано перевізнику.`,
+    `Замовлення ${label(params)} передано перевізнику.`,
   ];
 
   if (params.order.trackingNumber) {
@@ -202,13 +203,13 @@ export function buildOrderShippedEmail(
 ): MailTemplate {
   if (isPickup(params)) {
     return {
-      subject: `Замовлення #${orderNumber(params.order.id)} готове до видачі`,
+      subject: `Замовлення ${label(params)} готове до видачі`,
       html: renderPickupHtml(params, options),
       text: renderTextLayout(renderPickupText(params, options), options),
     };
   }
   return {
-    subject: `Замовлення #${orderNumber(params.order.id)} відправлено`,
+    subject: `Замовлення ${label(params)} відправлено`,
     html: renderHtml(params, options),
     text: renderTextLayout(renderText(params, options), options),
   };

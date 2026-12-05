@@ -327,6 +327,11 @@ describe('OrderRepository.createManualReplacement (integration, TASK-2049)', () 
       ]),
     );
     expect(await stockOf(product.same)).toBe(4);
+
+    // TASK-2051: the return card names both orders by their human number.
+    const card = await returns.adminGetReturn(returnId);
+    expect(card.orderNumber).toBe((await orderRow(originalId)).number);
+    expect(card.replacementOrderNumber).toBe(String((await orderRow(replacement.id)).number));
   });
 
   it('(б) a dearer replacement: part-paid by the credit, the difference is an ordinary debt paid by an ordinary receipt', async () => {

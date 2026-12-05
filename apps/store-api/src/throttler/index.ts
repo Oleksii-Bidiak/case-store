@@ -8,6 +8,7 @@ export {
 export {
   OrderLookupThrottle,
   ORDER_LOOKUP_NUMBER_THROTTLER,
+  ORDER_LOOKUP_PHONE_THROTTLER,
   ORDER_LOOKUP_THROTTLE_KEY,
 } from './order-lookup-throttle.decorator';
 export {
@@ -20,10 +21,13 @@ export {
   authorFromAccessToken,
   buildThrottlerOptions,
   createOrderNumberTracker,
+  createOrderPhoneTracker,
   createReviewAuthorTracker,
   orderNumberFingerprint,
+  orderPhoneFingerprint,
   verifyThrottlerRedis,
   type OrderNumberFingerprint,
+  type OrderPhoneFingerprint,
   type ReviewAuthorFromToken,
 } from './throttler.config';
 export { ThrottlerHealthModule } from './throttler-health.module';

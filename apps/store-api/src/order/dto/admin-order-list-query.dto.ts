@@ -59,14 +59,15 @@ export class AdminOrderListQueryDto extends OmitType(OrderListQueryDto, ['status
 
   @ApiProperty({
     description:
-      'Free-text search across order number (id prefix), email and phone — for account AND ' +
-      'guest orders (TASK-336). This is what an operator actually has when a customer rings ' +
-      'up: "my order ABC12345", or a phone number. Never a UUID. The number may be ' +
-      'pasted as the admin prints it — "#0871A795": surrounding spaces and a leading "#" ' +
-      'are dropped, and the id is matched case-insensitively (TASK-1976).',
+      'Free-text search across order number, email and phone — for account AND guest ' +
+      'orders (TASK-336). This is what an operator actually has when a customer rings up: ' +
+      '"my order 10045", or a phone number. Never a UUID. The number is the human one ' +
+      '(TASK-2051) or the 8-character id prefix of an older order, and may be pasted as the ' +
+      'admin prints it — "#10045", "#0871A795": surrounding spaces and a leading "#" are ' +
+      'dropped, and the id is matched case-insensitively (TASK-1976).',
     required: false,
     maxLength: 120,
-    example: 'ABC12345',
+    example: '10045',
   })
   @IsOptional()
   @IsString()

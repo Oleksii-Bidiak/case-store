@@ -579,7 +579,7 @@ describe("GuestOrderView — returns (TASK-1965)", () => {
     expect(block.getByText(contact.workingHours)).toBeInTheDocument();
     expect(
       block.getByRole("button", {
-        name: dict.returnRequest.triggerAria("#ORDER-1"),
+        name: dict.returnRequest.triggerAria("#10045"),
       }),
     ).toBeInTheDocument();
   });
@@ -641,7 +641,7 @@ describe("GuestOrderView — returns (TASK-1965)", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: dict.returnRequest.triggerAria("#ORDER-1"),
+        name: dict.returnRequest.triggerAria("#10045"),
       }),
     );
     const quantity = await screen.findByLabelText(
@@ -708,7 +708,7 @@ describe("GuestOrderView — returns (TASK-1965)", () => {
     ).toBeNull();
     expect(
       screen.queryByRole("button", {
-        name: dict.returnRequest.triggerAria("#ORDER-1"),
+        name: dict.returnRequest.triggerAria("#10045"),
       }),
     ).toBeNull();
   });

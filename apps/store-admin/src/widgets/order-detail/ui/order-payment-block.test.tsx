@@ -937,11 +937,11 @@ describe("OrderPaymentBlock — «Залік» of a copy (TASK-2048)", () => {
   const ORIGINAL = "7c1e9a42-0000-4000-8000-000000000001";
 
   it.each([
-    ["OUT", "OFFSET_TO_ORDER", COPY, m.offsetToOrder("#A1B2C3D4")],
-    ["IN", "OFFSET_FROM_ORDER", ORIGINAL, m.offsetFromOrder("#7C1E9A42")],
+    ["OUT", "OFFSET_TO_ORDER", COPY, 10046, m.offsetToOrder("#10046")],
+    ["IN", "OFFSET_FROM_ORDER", ORIGINAL, 10045, m.offsetFromOrder("#10045")],
   ])(
     "links the other order of a %s %s row",
-    async (direction, kind, other, label) => {
+    async (direction, kind, other, otherNumber, label) => {
       serveMoney(
         makeMoney({
           totals: { paidKop: 50000, balanceKop: 0 },
@@ -951,6 +951,7 @@ describe("OrderPaymentBlock — «Залік» of a copy (TASK-2048)", () => {
               direction,
               kind,
               counterpartOrderId: other,
+              counterpartOrderNumber: otherNumber,
             }),
           ],
         }),
@@ -983,6 +984,7 @@ describe("OrderPaymentBlock — «Залік» of a copy (TASK-2048)", () => {
             kind: "OFFSET_TO_ORDER",
             returnId: "return-uuid-1",
             counterpartOrderId: COPY,
+            counterpartOrderNumber: 10046,
           }),
         ],
       }),
@@ -998,7 +1000,7 @@ describe("OrderPaymentBlock — «Залік» of a copy (TASK-2048)", () => {
       within(row).getByRole("link", { name: m.forReturn }),
     ).toHaveAttribute("href", "/returns/return-uuid-1");
     expect(
-      within(row).getByRole("link", { name: m.offsetToOrder("#A1B2C3D4") }),
+      within(row).getByRole("link", { name: m.offsetToOrder("#10046") }),
     ).toHaveAttribute("href", `/orders/${COPY}`);
   });
 });

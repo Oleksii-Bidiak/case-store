@@ -3,12 +3,14 @@ import {
   OrderStatusBadge,
   type OrderEntityStatus,
   type OrderEntityPaymentStatus,
+  formatOrderNumber,
 } from "@/entities/order";
 import { dict, H1_CLASS } from "@/shared/config";
 import { formatDate } from "@/shared/lib/format";
 
 interface OrderConfirmationHeaderProps {
-  orderId: string;
+  /** The human order number (TASK-2051). */
+  orderNumber: number;
   status: OrderEntityStatus;
   paymentStatus: OrderEntityPaymentStatus;
   /** Ledger totals — tell a refund from money moved to a replacement (TASK-2048). */
@@ -28,12 +30,12 @@ interface OrderConfirmationHeaderProps {
 
 /**
  * OrderConfirmationHeader — top block of the confirmation page. Shows the
- * thank-you heading, a short order-number reference (first 8 chars of the UUID),
+ * thank-you heading, the human order number («#10045», TASK-2051),
  * the placed date, and colour-coded order + payment status badges.
  * Pure presentational; all data arrives via props.
  */
 export function OrderConfirmationHeader({
-  orderId,
+  orderNumber,
   status,
   paymentStatus,
   money,
@@ -42,8 +44,6 @@ export function OrderConfirmationHeader({
   heading = dict.order.thankYou,
   headingRef,
 }: OrderConfirmationHeaderProps) {
-  const orderNumber = orderId.slice(0, 8).toUpperCase();
-
   return (
     <header className="flex flex-col gap-3">
       {/* Focusable from script only (`tabIndex={-1}`), never by Tab. */}
@@ -58,7 +58,9 @@ export function OrderConfirmationHeader({
       <dl className="flex flex-col gap-1 text-sm">
         <div className="flex gap-2">
           <dt className="text-muted-foreground">{dict.order.orderNumber}</dt>
-          <dd className="font-medium text-foreground">#{orderNumber}</dd>
+          <dd className="font-medium text-foreground">
+            {formatOrderNumber(orderNumber)}
+          </dd>
         </div>
         <div className="flex gap-2">
           <dt className="text-muted-foreground">{dict.order.placedOn}</dt>

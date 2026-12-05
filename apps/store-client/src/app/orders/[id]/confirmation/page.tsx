@@ -11,18 +11,15 @@ interface OrderConfirmationPageProps {
   params: Promise<{ id: string }>;
 }
 
-export async function generateMetadata({
-  params,
-}: OrderConfirmationPageProps): Promise<Metadata> {
-  const { id } = await params;
-  return {
-    title: dict.meta.orderTitle(id.slice(0, 8).toUpperCase()),
-    // Defense-in-depth alongside robots.txt's /orders Disallow (plan 143): a
-    // confirmation link shared/bookmarked by a customer bypasses the crawl
-    // block but still respects an in-page noindex. Not redundant — keep it.
-    robots: { index: false, follow: false },
-  };
-}
+// TASK-2051: the server knows the id, not the human number — the tab starts
+// without it and `OrderConfirmationView` adds «#10045» once loaded.
+export const metadata: Metadata = {
+  title: dict.meta.orderTitlePending,
+  // Defense-in-depth alongside robots.txt's /orders Disallow (plan 143): a
+  // confirmation link shared/bookmarked by a customer bypasses the crawl
+  // block but still respects an in-page noindex. Not redundant — keep it.
+  robots: { index: false, follow: false },
+};
 
 export default async function OrderConfirmationPage({
   params,

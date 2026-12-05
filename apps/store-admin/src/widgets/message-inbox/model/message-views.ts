@@ -93,20 +93,33 @@ export function topicLabel(topic: string | null | undefined): string {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORDER_PREFIX = /^#?([0-9a-f]{8})$/i;
+// The human number (TASK-2051): 5–9 digits, no leading zero — the same shape
+// the API's order search accepts.
+const ORDER_NUMBER = /^#?([1-9][0-9]{4,8})$/;
 
 /**
  * What a customer-typed order reference points at (З1: «замовлення
- * посиланням»). `orderRef` is free text, so only two shapes are trusted: a
- * full order id (opens the card) and the eight-character number the panel
- * prints, «#7C1E9A42» (opens the order list searched by it — the order search
- * matches the id prefix). Anything else («ORD-10231») stays text: a link that
- * guesses would send the operator to the wrong order.
+ * посиланням»). `orderRef` is free text, so only three shapes are trusted: a
+ * full order id (opens the card), the human number from the letter, «#10045»
+ * (TASK-2051), and the eight-character number older letters carry,
+ * «#7C1E9A42» — the last two open the order list searched by them. Anything
+ * else («ORD-10231») stays text: a link that guesses would send the operator
+ * to the wrong order.
+ *
+ * `number` is set only for the human number; `id` is then the reference as
+ * typed, for the tooltip.
  */
 export function orderRefTarget(
   orderRef: string | null | undefined,
-): { id: string; href: string } | null {
+): { id: string; number?: string; href: string } | null {
   const ref = orderRef?.trim() ?? "";
   if (UUID.test(ref)) return { id: ref, href: `/orders/${ref}` };
+  // Before the prefix: eight digits fit both shapes, and the order search
+  // looks them up as a number AND as an id prefix either way.
+  const human = ORDER_NUMBER.exec(ref);
+  if (human) {
+    return { id: ref, number: human[1], href: `/orders?search=${human[1]}` };
+  }
   const prefix = ORDER_PREFIX.exec(ref);
   if (prefix) {
     return {

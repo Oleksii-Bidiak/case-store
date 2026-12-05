@@ -142,6 +142,15 @@ export class OrderEntity {
 
   @ApiProperty({
     description:
+      'The human order number, printed as «#10045» (TASK-2051). Sequential from 10001; the ' +
+      'id stays the key in every URL.',
+    type: 'integer',
+    example: 10045,
+  })
+  number!: number;
+
+  @ApiProperty({
+    description:
       'Owning user ID, or null for a guest order (TASK-338). A null `userId` always comes ' +
       'with a `guest` block; the reverse does not hold — an order placed as a guest and ' +
       'later claimed by a registering account carries both, and keeps its contact snapshot.',
@@ -469,12 +478,34 @@ export class OrderEntity {
 
   @ApiProperty({
     description:
+      'TASK-2051: the human number of `copiedFromId`, or null when this is not a copy. ' +
+      'Admin reads only — absent elsewhere.',
+    type: 'integer',
+    nullable: true,
+    required: false,
+    example: 10045,
+  })
+  copiedFromNumber?: number | null;
+
+  @ApiProperty({
+    description:
       'TASK-2048: the copies made of this order, oldest first («Замінено на #нове» / «Копії»). ' +
       'Admin reads only — absent elsewhere.',
     type: [String],
     required: false,
   })
   copyIds?: string[];
+
+  @ApiProperty({
+    description:
+      'TASK-2051: the human numbers of `copyIds`, in the same order. Admin reads only — ' +
+      'absent elsewhere.',
+    type: 'array',
+    items: { type: 'integer' },
+    required: false,
+    example: [10046],
+  })
+  copyNumbers?: number[];
 
   @ApiProperty({
     description:
@@ -487,6 +518,17 @@ export class OrderEntity {
     format: 'uuid',
   })
   replacedById?: string | null;
+
+  @ApiProperty({
+    description:
+      'TASK-2051: the human number of `replacedById`, or null. Admin reads only — absent ' +
+      'elsewhere.',
+    type: 'integer',
+    nullable: true,
+    required: false,
+    example: 10046,
+  })
+  replacedByNumber?: number | null;
 
   @ApiProperty({
     description:
@@ -548,6 +590,7 @@ export class OrderEntity {
   ): OrderEntity {
     const entity = new OrderEntity();
     entity.id = order.id;
+    entity.number = order.number;
     entity.userId = order.userId;
     entity.status = order.status;
     entity.paymentStatus = order.paymentStatus;
@@ -644,17 +687,24 @@ export class OrderEntity {
     entity.restockedAt = order.restockedAt;
     // TASK-2048: the copy links. `copies` only on reads that joined them.
     entity.copiedFromId = order.copiedFromId ?? null;
+    // TASK-2051: only on reads that joined the original (admin).
+    if (order.copiedFrom !== undefined) {
+      entity.copiedFromNumber = order.copiedFrom?.number ?? null;
+    }
     if (order.copies) {
       entity.copyIds = order.copies.map((copy) => copy.id);
+      entity.copyNumbers = order.copies.map((copy) => copy.number);
       // The cancel and the copy share one transaction, so the replacing copy is
       // the first one created at or after that cancel row; copies made before
       // it (no cancel) and after it (of a cancelled order) are plain copies.
       const cancelledAt = order.statusHistory?.[0]?.changedAt;
-      entity.replacedById = cancelledAt
-        ? (order.copies.find(
+      const replacer = cancelledAt
+        ? order.copies.find(
             (copy) => copy.createdAt && copy.createdAt.getTime() >= cancelledAt.getTime(),
-          )?.id ?? null)
-        : null;
+          )
+        : undefined;
+      entity.replacedById = replacer?.id ?? null;
+      entity.replacedByNumber = replacer?.number ?? null;
     }
     entity.trackingNumber = order.trackingNumber ?? null;
     // TASK-336: opt-in, never automatic — see the docblock above.

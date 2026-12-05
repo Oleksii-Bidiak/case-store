@@ -443,9 +443,14 @@ describe('MoneyFlowRepository (integration, TASK-2395)', () => {
         [MoneyEntryKind.PAID_TO_COURIER, 50_000, false],
         [MoneyEntryKind.PAID_TO_COURIER, -50_000, true],
       ]);
+      const { number } = await prisma.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: { number: true },
+      });
       expect(rows[0]).toMatchObject({
         orderId,
-        orderNumber: orderId.slice(0, 8).toUpperCase(),
+        // TASK-2051: the digits of the human number, still a string.
+        orderNumber: String(number),
         direction: MoneyDirection.OUT,
         providerState: MoneyProviderState.REQUESTED,
         actorName: null,

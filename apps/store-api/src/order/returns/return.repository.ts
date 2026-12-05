@@ -23,6 +23,7 @@ import {
   PRODUCT_LIST_PREFIX,
 } from '../../cache';
 import { normalizeUaPhone, phoneDigits } from '../../common/validators';
+import { parseOrderNumber } from '../dto/order-lookup.dto';
 import { ProductIndexer } from '../../search';
 import { RETURN_SORT_FIELDS } from './dto';
 import type { ReturnSortField } from './dto';
@@ -102,7 +103,18 @@ const RETURNS_INCLUDE = {
  */
 const ADMIN_RETURNS_INCLUDE = {
   ...RETURN_LINES_INCLUDE,
-  order: { select: { id: true, userId: true, guestEmail: true, status: true, createdAt: true } },
+  order: {
+    select: {
+      id: true,
+      number: true,
+      userId: true,
+      guestEmail: true,
+      status: true,
+      createdAt: true,
+    },
+  },
+  // TASK-2051: «Заміна → #10046» is printed from the number.
+  replacementOrder: { select: { number: true } },
   createdBy: { select: ACTOR_SELECT },
   decidedBy: { select: ACTOR_SELECT },
 } satisfies Prisma.ReturnInclude;
@@ -333,6 +345,12 @@ export class ReturnRepository {
         // that is free text and the one an operator searches by topic.
         { reason: { contains: term, mode: 'insensitive' } },
       ];
+
+      // TASK-2051: the human order number, the one the queue itself prints.
+      const orderNumber = parseOrderNumber(term)?.number;
+      if (orderNumber !== undefined) {
+        or.push({ order: { number: orderNumber } });
+      }
 
       if (phoneDigits(term).length >= SEARCH_PHONE_MIN_DIGITS) {
         const phoneTerm = normalizeUaPhone(term);

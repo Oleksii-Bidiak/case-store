@@ -17,6 +17,7 @@ const money = (value: string) => ({ toString: () => value });
 function makeRow(overrides: Partial<PublicOrderRow> = {}): PublicOrderRow {
   return {
     id: '94f5f971-1111-2222-3333-444455556666',
+    number: 10045,
     createdAt: new Date('2026-09-01T10:00:00.000Z'),
     status: OrderStatus.CONFIRMED,
     paymentStatus: PaymentStatus.PENDING,
@@ -42,6 +43,15 @@ function makeRow(overrides: Partial<PublicOrderRow> = {}): PublicOrderRow {
     ...overrides,
   };
 }
+
+describe('PublicOrderEntity.fromRow — number (TASK-2051)', () => {
+  it('shows the human number as a string of digits, not the id prefix', () => {
+    const entity = PublicOrderEntity.fromRow(makeRow());
+
+    expect(entity.number).toBe('10045');
+    expect(JSON.stringify(entity)).not.toContain('94f5f971');
+  });
+});
 
 describe('PublicOrderEntity.fromRow — delivery (TASK-1023 / TASK-1030)', () => {
   it('names a Nova Poshta order with its city and branch', () => {

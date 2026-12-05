@@ -102,7 +102,24 @@ describe("MessageDetailSheet — the panel (MessagesProposal З5)", () => {
     expect(within(panel).getByText("ORD-10231")).toBeInTheDocument();
   });
 
-  it("links an order number the panel can resolve", () => {
+  // TASK-2051: the number the buyer copies from the letter since «#10045».
+  it.each([["#10045"], ["10045"]])(
+    "links the human order number %s to the order search",
+    (orderRef) => {
+      renderSheet(makeMessage({ orderRef }), [
+        PERM.messagesRead,
+        PERM.ordersRead,
+      ]);
+
+      const link = screen.getByRole("link", {
+        name: d.orderLinkAria("#10045"),
+      });
+      expect(link).toHaveAttribute("href", "/orders?search=10045");
+      expect(link).toHaveTextContent("#10045");
+    },
+  );
+
+  it("still links the 8-character number of an older letter", () => {
     renderSheet(makeMessage({ orderRef: "#7c1e9a42" }), [
       PERM.messagesRead,
       PERM.ordersRead,

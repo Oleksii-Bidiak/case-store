@@ -14,6 +14,7 @@
  */
 
 import type { MailTemplate } from './order-shipped.template';
+import { orderLabel } from '../../common/utils';
 import type { MailRenderOptions } from './mail-render-options';
 import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
@@ -22,6 +23,8 @@ export interface OrderPaymentExpiredParams {
   customerName?: string;
   order: {
     id: string;
+    /** `Order.number` (TASK-2051); absent on rows queued before it — they keep the 8-character name. */
+    number?: number;
     /** What was in the order; `url` is the storefront product page when known. */
     items: Array<{ name: string; quantity: number; url?: string }>;
   };
@@ -34,10 +37,9 @@ export interface OrderPaymentExpiredMailPayload extends OrderPaymentExpiredParam
   to: string;
 }
 
-const ORDER_NUMBER_LENGTH = 8;
-
-function orderNumber(id: string): string {
-  return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
+/** The order's name: `#10045`, or the 8-character form for a row queued before TASK-2051. */
+function label(params: OrderPaymentExpiredParams): string {
+  return orderLabel(params.order.number, params.order.id);
 }
 
 const LEAD = 'оплату не отримано, тому замовлення скасовано, а товар повернуто в продаж.';
@@ -73,7 +75,7 @@ function renderHtml(params: OrderPaymentExpiredParams, options: MailRenderOption
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">Оплату не отримано${greetingName}</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Замовлення <strong>#${orderNumber(params.order.id)}</strong>: ${LEAD}
+      Замовлення <strong>${escapeHtml(label(params))}</strong>: ${LEAD}
     </p>
     ${renderItemsHtml(params.order.items)}
     ${button}${replyNote}`,
@@ -83,10 +85,7 @@ function renderHtml(params: OrderPaymentExpiredParams, options: MailRenderOption
 
 function renderText(params: OrderPaymentExpiredParams, options: MailRenderOptions): string {
   const greetingName = params.customerName ? `, ${params.customerName}` : '';
-  const sections = [
-    `Оплату не отримано${greetingName}`,
-    `Замовлення #${orderNumber(params.order.id)}: ${LEAD}`,
-  ];
+  const sections = [`Оплату не отримано${greetingName}`, `Замовлення ${label(params)}: ${LEAD}`];
 
   if (params.order.items.length > 0) {
     sections.push('', ...params.order.items.map((item) => `${item.name} × ${item.quantity}`));
@@ -108,7 +107,7 @@ export function buildOrderPaymentExpiredEmail(
   options: MailRenderOptions = {},
 ): MailTemplate {
   return {
-    subject: `Замовлення #${orderNumber(params.order.id)} скасовано: оплату не отримано`,
+    subject: `Замовлення ${label(params)} скасовано: оплату не отримано`,
     html: renderHtml(params, options),
     text: renderTextLayout(renderText(params, options), options),
   };

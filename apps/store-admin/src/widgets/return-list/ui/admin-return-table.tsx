@@ -13,7 +13,9 @@ import {
   type AdminReturnControllerFindAllParams,
   type ReturnEntity,
 } from "@/entities/return";
-import { OrderNumber, formatOrderNumber } from "@/entities/order";
+import { OrderNumber, orderLabel } from "@/entities/order";
+import { formatShortId } from "@/shared/lib/short-id";
+import { ShortId } from "@/shared/ui/short-id";
 import { useUrlParams } from "@/shared/lib/use-url-params";
 import { useTableSort } from "@/shared/lib/use-table-sort";
 import { OPERATIONAL_LIST_QUERY } from "@/shared/lib/query-freshness";
@@ -47,7 +49,7 @@ const d = dict.returns;
 
 const returnHref = (rma: ReturnEntity) => `/returns/${rma.id}`;
 const orderHref = (rma: ReturnEntity) => `/orders/${rma.orderId}`;
-const rowLabel = (rma: ReturnEntity) => d.rowAria(formatOrderNumber(rma.id));
+const rowLabel = (rma: ReturnEntity) => d.rowAria(formatShortId(rma.id));
 const getRowId = (rma: ReturnEntity) => rma.id;
 
 /** What the goods coming back are worth — «—» when a line has no price. */
@@ -170,7 +172,7 @@ export function buildReturnColumns(
       rowLink: true,
       defaultWidth: 104,
       minWidth: 96,
-      cell: (rma) => <OrderNumber id={rma.id} />,
+      cell: (rma) => <ShortId id={rma.id} />,
     },
     {
       id: "order",
@@ -182,7 +184,7 @@ export function buildReturnColumns(
           href={orderHref(rma)}
           className="rounded-xs text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          <OrderNumber id={rma.orderId} />
+          <OrderNumber number={rma.orderNumber} id={rma.orderId} />
         </Link>
       ),
     },
@@ -264,10 +266,10 @@ function renderCard(rma: ReturnEntity, parts: RegistryCardParts, now: number) {
             href={parts.href}
             className="rounded-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <OrderNumber id={rma.id} />
+            <ShortId id={rma.id} />
           </Link>
         ) : (
-          <OrderNumber id={rma.id} />
+          <ShortId id={rma.id} />
         )}
         <StatusBadge status={rma.status} />
       </div>
@@ -285,7 +287,8 @@ function renderCard(rma: ReturnEntity, parts: RegistryCardParts, now: number) {
       </div>
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground tabular-nums">
-          {formatDate(rma.requestedAt)} · {formatOrderNumber(rma.orderId)}
+          {formatDate(rma.requestedAt)} ·{" "}
+          {orderLabel(rma.orderNumber, rma.orderId)}
         </span>
         {parts.actions}
       </div>
@@ -362,7 +365,7 @@ export function AdminReturnTable() {
 
   const rowActions = (rma: ReturnEntity): RowActionItem[] => {
     const href = returnHref(rma);
-    const number = formatOrderNumber(rma.id);
+    const number = formatShortId(rma.id);
     return [
       { label: d.rowOpen, href },
       { label: d.rowOpenNewTab, href, newTab: true },

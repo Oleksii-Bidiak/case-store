@@ -20,8 +20,8 @@ export class MoneyFlowEntryEntity {
   orderId!: string;
 
   @ApiProperty({
-    description: 'Short order number (first 8 id characters, uppercased), without "#"',
-    example: '0871A795',
+    description: 'The human order number — its digits, without "#" (TASK-2051)',
+    example: '10045',
   })
   orderNumber!: string;
 

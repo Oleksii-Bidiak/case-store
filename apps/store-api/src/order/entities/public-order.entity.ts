@@ -1,7 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { DeliveryMethod, OrderStatus, PaymentStatus, PaymentMethod } from '@prisma/client';
 import { centsToString, toCents, toTwoDecimals } from '../../addon-service';
-import { ORDER_NUMBER_LENGTH } from '../dto/order-lookup.dto';
 import type { ShippingAddressData } from '../order.types';
 
 /**
@@ -13,6 +12,7 @@ import type { ShippingAddressData } from '../order.types';
  */
 export interface PublicOrderRow {
   id: string;
+  number: number;
   createdAt: Date;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
@@ -187,8 +187,10 @@ export function isShippingCostPending(
  */
 export class PublicOrderEntity {
   @ApiProperty({
-    description: 'The 8-character order number printed on the confirmation email',
-    example: '94F5F971',
+    description:
+      'The order number as the buyer reads it (TASK-2051): the digits of the sequential ' +
+      'number, without the "#". A string, as it was when it held the 8-character code',
+    example: '10045',
   })
   number!: string;
 
@@ -273,7 +275,7 @@ export class PublicOrderEntity {
     const address = (row.shippingAddress as ShippingAddressData | null) ?? null;
 
     const entity = new PublicOrderEntity();
-    entity.number = row.id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
+    entity.number = String(row.number);
     entity.createdAt = row.createdAt;
     entity.status = row.status;
     entity.paymentStatus = row.paymentStatus;

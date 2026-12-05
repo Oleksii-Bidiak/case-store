@@ -6,6 +6,8 @@ export { Checkbox } from "./checkbox";
 // TASK-484: the project's only `navigator.clipboard` caller — one place that
 // knows the API can refuse, so no call site has to remember.
 export { CopyButton, type CopyButtonProps } from "./copy-button";
+// «#7C1E9A42» for a record without a number of its own (a return).
+export { ShortId, type ShortIdProps } from "./short-id";
 export { Switch } from "./switch";
 export {
   Dialog,

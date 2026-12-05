@@ -13,11 +13,11 @@ import {
   type ReturnEntity,
 } from "@/entities/return";
 import {
-  formatOrderNumber,
   returnPayoutDueKop,
   useAdminOrderMoneyControllerGet,
 } from "@/entities/order";
 import { PERM } from "@/entities/permission";
+import { formatShortId } from "@/shared/lib/short-id";
 import { useAuth } from "@/entities/session";
 import { Badge, InfoHint } from "@/shared/ui";
 import { dict } from "@/shared/config";
@@ -96,7 +96,7 @@ interface OrderReturnsSectionProps {
  *
  * TASK-1962: each row also carries its lines with quantities, the decision,
  * its date and the reason the customer sees, and names the return the way its
- * own page header does (`formatOrderNumber`) — all from the same list request.
+ * own page header does (`formatShortId`) — all from the same list request.
  *
  * Asked only with `returns:read` — the whole endpoint sits behind it — and not
  * rendered at all without it. The query key is the one `OrderStatusSelect`
@@ -170,7 +170,7 @@ export function OrderReturnsSection({ orderId }: OrderReturnsSectionProps) {
         <ul className="flex flex-col divide-y divide-border">
           {returns.map((rma) => {
             const byOperator = rma.channel === ReturnChannel.OPERATOR;
-            const number = formatOrderNumber(rma.id);
+            const number = formatShortId(rma.id);
             const dueKop = dueOn(rma);
             const replacementKop = replacementCreditOn(rma);
             return (

@@ -112,6 +112,13 @@ export class OrderCopyDraftEntity {
   @ApiProperty({ format: 'uuid' })
   sourceOrderId!: string;
 
+  @ApiProperty({
+    description: 'The human number of the source order (TASK-2051)',
+    type: 'integer',
+    example: 10045,
+  })
+  sourceOrderNumber!: number;
+
   @ApiProperty({ enum: OrderStatus, enumName: 'OrderStatus' })
   sourceStatus!: OrderStatus;
 
