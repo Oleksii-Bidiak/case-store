@@ -90,6 +90,10 @@ docker run --rm caddy caddy hash-password --plaintext 'ваш-пароль'
 Логін: `staging`. Адреса `/health` навмисно **не** під паролем — щоб працювали smoke-check
 і uptime-моніторинг. Вона не віддає нічого, крім «живий/мертвий + чи відповідає база».
 
+Другий виняток — `POST /api/payments/liqpay/callback`: його викликає сервер LiqPay, а не
+браузер, тож пароль ввести нікому. Без винятку оплата в sandbox доїжджала б лише кроном
+звірки. Запит усе одно перевіряється — підписом, зробленим нашим приватним ключем.
+
 ---
 
 ## 3. Заповнити середовище `staging`
@@ -110,7 +114,7 @@ GitHub → репозиторій → **Settings → Environments → `staging`*
 
 | Ім'я                                                     | Приклад                  |
 | -------------------------------------------------------- | ------------------------ |
-| `STAGING_DOMAIN`                                         | `staging.shop.<домен>`   |
+| `STAGING_DOMAIN`                                         | `staging.<домен>`        |
 | `NEXT_PUBLIC_CURRENCY`                                   | `UAH` _(необов'язково)_  |
 | `NEXT_PUBLIC_PAYMENT_METHODS`                            | `ON_DELIVERY,ONLINE`     |
 | `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED`                        | `true` _(необов'язково)_ |
@@ -137,7 +141,7 @@ GitHub → репозиторій → **Settings → Environments → `staging`*
 | -------- | ------------------------------------------- | ------------------------------------------------- |
 | Secret   | `SSH_HOST` / `SSH_USER` / `SSH_PRIVATE_KEY` | доступ до **прод**-сервера                        |
 | Secret   | `PROD_ENV_FILE`                             | увесь `.env.production` прод-сервера одним блоком |
-| Variable | `PROD_DOMAIN`                               | `shop.<домен>` (**без** `staging.`)               |
+| Variable | `PROD_DOMAIN`                               | `<домен>` (**без** `staging.`)                    |
 
 Решта `NEXT_PUBLIC_*` Variables — ті самі, що й у таблиці staging вище, з
 прод-значеннями. Їх треба завести **окремо**: середовища не успадковують змінних одне

@@ -1,7 +1,7 @@
 # Caddyfile — PRODUCTION reverse proxy for the case-store stack (TASK-270).
 #
 # Caddy provisions and renews Let's Encrypt (or ZeroSSL) certificates
-# automatically for all three sites, provided the domains' A/AAAA records point
+# automatically for every site below, provided the domains' A/AAAA records point
 # at this host and ports 80/443 are publicly reachable. No manual certbot/nginx.
 #
 # {$DOMAIN} / {$PORT} are substituted from the container environment (sourced
@@ -33,6 +33,18 @@
 
 	encode zstd gzip
 	reverse_proxy store-client:3000
+}
+
+# ─── www → root domain ──────────────────────────────────────────────────────
+# The storefront lives on the root domain, and people type `www.` out of habit
+# (TASK-2597). Without this block that name has no certificate and simply does
+# not open. A permanent redirect rather than a second copy of the site: one
+# canonical origin for search engines, and the cookies are host-bound anyway.
+# The `www` A record must exist (docs/deploy/02-domain-dns.md §4) — Caddy asks
+# for a certificate for every name listed here. Production only: staging has no
+# use for `www`, so Caddyfile.staging deliberately does not mirror this block.
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
 }
 
 # ─── Admin panel (admin. subdomain) ─────────────────────────────────────────

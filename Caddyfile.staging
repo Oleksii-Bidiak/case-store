@@ -20,6 +20,8 @@
 # Caddy adapts the config BEFORE any request matcher runs, so a `basic_auth`
 # block with an empty password fails to parse at start-up. It cannot be switched
 # off from the environment — hence two files. Keep the site blocks in sync.
+# One block is NOT mirrored on purpose: the production `www.{$DOMAIN}` redirect
+# (TASK-2597) — staging has no `www` name and no A record for one.
 #
 # ─── Setting the password ──────────────────────────────────────────────────
 # Generate the hash on the server:
@@ -64,7 +66,21 @@ api.{$DOMAIN} {
 	# /health is deliberately EXEMPT from the password: the deploy smoke check
 	# and the uptime monitor must reach it, and it exposes nothing but
 	# up/down + whether the database answers.
-	@protected not path /health
+	#
+	# The LiqPay callback is exempt as well (TASK-2596): LiqPay's servers call it,
+	# not a browser, so nobody is there to type the password, and a 401 here means
+	# a sandbox payment only ever lands through the reconcile cron while the
+	# callback path itself goes untested. It is not left unguarded — the request is
+	# verified against the signature made with our private key
+	# (`liqpay-webhook.controller.ts`). Only the POST is let through; any other
+	# method on that path still asks for the password.
+	@protected {
+		not path /health
+		not {
+			method POST
+			path /api/payments/liqpay/callback
+		}
+	}
 	basic_auth @protected {
 		staging {$STAGING_BASIC_AUTH}
 	}
