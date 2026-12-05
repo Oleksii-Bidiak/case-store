@@ -839,7 +839,8 @@ const VARS = [
     validated: "optional",
     code: "used",
     effect: "Потрібен, коли MAIL_ENABLED=true.",
-    howTo: "Пароль або app-password провайдера.",
+    howTo:
+      "Пароль або API-ключ провайдера. Staging — свій окремий ключ і свій домен `mail.staging.<домен>` (docs/deploy/02-domain-dns.md §5).",
   },
   {
     name: "MAIL_FROM",
