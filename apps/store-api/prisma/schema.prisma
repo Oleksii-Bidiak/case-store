@@ -2844,8 +2844,10 @@ model Return {
   creditKop        Int?            @map("credit_kop")
   creditReason     String?         @map("credit_reason")
   /// The order created to replace these goods (TASK-2049), paid with this
-  /// return's credit as a «Залік» pair. Unique: one replacement per return — the
-  /// guard against a double click. While set, the decision cannot change.
+  /// return's credit as a «Залік» pair. Unique: an order replaces at most one
+  /// return. One replacement per return (the double click) is guarded in
+  /// `createManualReplacement`: the order-row lock plus a write conditional on
+  /// this column still being NULL. While set, the decision cannot change.
   /// Restrict for the same reason as Order.copiedFromId.
   replacementOrderId String?       @unique @map("replacement_order_id")
   replacementOrder   Order?        @relation("ReturnReplacementOrder", fields: [replacementOrderId], references: [id], onDelete: Restrict)
