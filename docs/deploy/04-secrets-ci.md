@@ -114,7 +114,7 @@ GitHub → репозиторій → **Settings → Environments → `staging`*
 
 | Ім'я                                                     | Приклад                  |
 | -------------------------------------------------------- | ------------------------ |
-| `STAGING_DOMAIN`                                         | `staging.shop.<домен>`   |
+| `STAGING_DOMAIN`                                         | `staging.<домен>`        |
 | `NEXT_PUBLIC_CURRENCY`                                   | `UAH` _(необов'язково)_  |
 | `NEXT_PUBLIC_PAYMENT_METHODS`                            | `ON_DELIVERY,ONLINE`     |
 | `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED`                        | `true` _(необов'язково)_ |
@@ -141,7 +141,7 @@ GitHub → репозиторій → **Settings → Environments → `staging`*
 | -------- | ------------------------------------------- | ------------------------------------------------- |
 | Secret   | `SSH_HOST` / `SSH_USER` / `SSH_PRIVATE_KEY` | доступ до **прод**-сервера                        |
 | Secret   | `PROD_ENV_FILE`                             | увесь `.env.production` прод-сервера одним блоком |
-| Variable | `PROD_DOMAIN`                               | `shop.<домен>` (**без** `staging.`)               |
+| Variable | `PROD_DOMAIN`                               | `<домен>` (**без** `staging.`)                    |
 
 Решта `NEXT_PUBLIC_*` Variables — ті самі, що й у таблиці staging вище, з
 прод-значеннями. Їх треба завести **окремо**: середовища не успадковують змінних одне

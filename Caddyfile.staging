@@ -20,6 +20,8 @@
 # Caddy adapts the config BEFORE any request matcher runs, so a `basic_auth`
 # block with an empty password fails to parse at start-up. It cannot be switched
 # off from the environment — hence two files. Keep the site blocks in sync.
+# One block is NOT mirrored on purpose: the production `www.{$DOMAIN}` redirect
+# (TASK-2597) — staging has no `www` name and no A record for one.
 #
 # ─── Setting the password ──────────────────────────────────────────────────
 # Generate the hash on the server:

@@ -28,7 +28,7 @@
 (див. [02-domain-dns.md](02-domain-dns.md), розділ 1). Дочекайтесь, поки він резолвиться:
 
 ```bash
-nslookup analytics.shop.<домен>
+nslookup analytics.<домен>
 ```
 
 Caddy побачить блок `analytics.{$DOMAIN}` у `Caddyfile` і сам випише сертифікат при
@@ -62,10 +62,10 @@ COMPOSE="docker compose -f docker-compose.prod.yml --env-file .env.production"
 
 У Umami: **Settings → Websites → Add website**.
 
-| Поле   | Значення                        |
-| ------ | ------------------------------- |
-| Name   | назва магазину                  |
-| Domain | `shop.<домен>` (без `https://`) |
+| Поле   | Значення                   |
+| ------ | -------------------------- |
+| Name   | назва магазину             |
+| Domain | `<домен>` (без `https://`) |
 
 Після збереження відкрийте сайт → **Edit** (або «Tracking code»). Вам потрібні два значення:
 
@@ -94,11 +94,11 @@ COMPOSE="docker compose -f docker-compose.prod.yml --env-file .env.production"
 
 ```bash
 # Вітрина: сам лічильник (вшивається у збірку)
-NEXT_PUBLIC_UMAMI_SRC=https://analytics.shop.<домен>/script.js
+NEXT_PUBLIC_UMAMI_SRC=https://analytics.<домен>/script.js
 NEXT_PUBLIC_UMAMI_WEBSITE_ID=<UUID з кроку 3>
 
 # Адмінка: посилання «Відкрити Umami» (вшивається у збірку)
-NEXT_PUBLIC_UMAMI_DASHBOARD_URL=https://analytics.shop.<домен>/websites/<UUID>
+NEXT_PUBLIC_UMAMI_DASHBOARD_URL=https://analytics.<домен>/websites/<UUID>
 
 # API: цифри в картці «Відвідуваність» (читається під час роботи, НЕ при збірці)
 UMAMI_API_URL=http://umami:3000
@@ -107,7 +107,7 @@ UMAMI_API_PASSWORD=<пароль із кроку 4>
 UMAMI_WEBSITE_ID=<той самий UUID>
 
 # CSP самого API. На завантаження лічильника не впливає — у вітрини CSP немає.
-UMAMI_ORIGIN=https://analytics.shop.<домен>
+UMAMI_ORIGIN=https://analytics.<домен>
 ```
 
 > **`UMAMI_WEBSITE_ID` і `NEXT_PUBLIC_UMAMI_WEBSITE_ID` — те саме значення.** Розійдуться —
@@ -142,7 +142,7 @@ $COMPOSE up -d store-client store-admin store-api
 **7.1 Скрипт віддається.** З ноутбука:
 
 ```bash
-curl -sI https://analytics.shop.<домен>/script.js | head -1
+curl -sI https://analytics.<домен>/script.js | head -1
 ```
 
 Має бути `200`. Якщо `404` — Umami піднялась, але адреса скрипта інша; якщо не резолвиться —

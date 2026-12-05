@@ -228,7 +228,7 @@ const VARS = [
     effect:
       "Caddy не підніметься: не знає, для яких доменів просити сертифікат.",
     howTo:
-      "Кореневий домен магазину, напр. `shop.example.com`. `admin.` / `api.` Caddy додає сам.",
+      "Кореневий домен магазину, напр. `example.com`. `admin.` / `api.` Caddy додає сам.",
   },
   {
     name: "STAGING_BASIC_AUTH",
