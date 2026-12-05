@@ -10,6 +10,7 @@ const baseParams = (overrides: Partial<OrderShippedParams['order']> = {}): Order
   customerName: 'Олена',
   order: {
     id: '550e8400-e29b-41d4-a716-446655440000',
+    number: 10045,
     trackingNumber: WAYBILL,
     ...overrides,
   },
@@ -38,7 +39,15 @@ describe('novaPoshtaTrackingUrl', () => {
 
 describe('buildOrderShippedEmail', () => {
   it('names the order in the subject', () => {
-    expect(buildOrderShippedEmail(baseParams()).subject).toBe('Замовлення #550E8400 відправлено');
+    expect(buildOrderShippedEmail(baseParams()).subject).toBe('Замовлення #10045 відправлено');
+  });
+
+  it('falls back to the 8-character number for a row queued before TASK-2051', () => {
+    const { subject, html, text } = buildOrderShippedEmail(baseParams({ number: undefined }));
+
+    expect(subject).toBe('Замовлення #550E8400 відправлено');
+    expect(html).toContain('#550E8400');
+    expect(text).toContain('#550E8400');
   });
 
   // TASK-2649 E1: «відправлено Олена!» read as «sent to Olena».
@@ -103,7 +112,7 @@ describe('buildOrderShippedEmail', () => {
     (deliveryMethod) => {
       const { subject, html } = buildOrderShippedEmail(baseParams({ deliveryMethod }));
 
-      expect(subject).toBe('Замовлення #550E8400 відправлено');
+      expect(subject).toBe('Замовлення #10045 відправлено');
       expect(html).toContain('Ваше замовлення відправлено');
     },
   );
@@ -121,7 +130,7 @@ describe('buildOrderShippedEmail — pickup', () => {
   it('says «готове до видачі» in the subject and the heading', () => {
     const { subject, html, text } = pickup();
 
-    expect(subject).toBe('Замовлення #550E8400 готове до видачі');
+    expect(subject).toBe('Замовлення #10045 готове до видачі');
     // TASK-2649 E1: the comma — without it the line read as «handed over to Olena».
     expect(html).toContain('Ваше замовлення готове до видачі, Олена!');
     expect(text.split('\n')[0]).toBe('Ваше замовлення готове до видачі, Олена!');

@@ -3,7 +3,6 @@ import { NotificationAudience, NotificationChannel, OrderStatus, Prisma } from '
 import { PinoLogger } from 'nestjs-pino';
 // eslint-disable-next-line local/no-deep-module-import -- cycle: notification-outbox barrel > notification-outbox.module > notification.module > this file
 import { NotificationOutboxRepository } from '../notification-outbox/notification-outbox.repository';
-import { orderNumber } from '../mail';
 import {
   NotificationBindingRepository,
   type CustomerBindingOwner,
@@ -99,7 +98,7 @@ export class CustomerNotifier {
     const recipients = await this.recipients(CUSTOMER_ORDER_SHIPPED_TYPE, order.orderId, owner, tx);
     const payload: CustomerOrderShippedPayload = {
       orderId: order.orderId,
-      orderNumber: orderNumber(order.orderId),
+      orderNumber: String(order.orderNumber),
       trackingNumber: order.trackingNumber?.trim() || null,
       deliveryMethod: order.deliveryMethod ?? null,
       recipientOwner: ownerOf(owner, order.orderId),
@@ -172,6 +171,7 @@ export class CustomerNotifier {
       confirmationPayload(
         {
           orderId: order.id,
+          orderNumber: order.number,
           total: order.total,
           itemsCount: order.itemsCount,
           deliveryMethod: order.deliveryMethod,
@@ -235,7 +235,7 @@ function confirmationPayload(
 ): CustomerOrderConfirmationPayload {
   return {
     orderId: order.orderId,
-    orderNumber: orderNumber(order.orderId),
+    orderNumber: String(order.orderNumber),
     total: order.total,
     itemsCount: order.itemsCount,
     deliveryMethod: order.deliveryMethod ?? null,

@@ -201,7 +201,7 @@ describe('TelegramAdapter', () => {
             type,
             payload: {
               orderId: 'ab12cd34-0000-4000-8000-000000000001',
-              orderNumber: 'AB12CD34',
+              orderNumber: '10045',
               total: '100.00',
               itemsCount: 1,
               trackingNumber: null,

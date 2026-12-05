@@ -64,6 +64,8 @@ export type BindingCreatedHook = (
 /** The few order fields a customer notification is built from (TASK-680). */
 export interface CustomerOrderSummary {
   id: string;
+  /** `Order.number` — what the message names the order by (TASK-2051). */
+  number: number;
   userId: string | null;
   /** `Order.total` as stored — a 2-dp decimal string. */
   total: string;
@@ -394,6 +396,7 @@ export class NotificationBindingRepository {
       where: { id: orderId, deletedAt: null },
       select: {
         id: true,
+        number: true,
         userId: true,
         total: true,
         deliveryMethod: true,
@@ -405,6 +408,7 @@ export class NotificationBindingRepository {
     if (order === null) return null;
     return {
       id: order.id,
+      number: order.number,
       userId: order.userId,
       total: order.total.toString(),
       itemsCount: order.items.reduce((sum, item) => sum + item.quantity, 0),

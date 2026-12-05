@@ -270,6 +270,8 @@ function unavailableItemsWhere(): Prisma.OrderWhereInput {
  */
 const ORDER_EXPORT_SELECT = {
   id: true,
+  // TASK-2051: the `orderNumber` column.
+  number: true,
   createdAt: true,
   status: true,
   paymentStatus: true,
@@ -301,6 +303,7 @@ const ORDER_EXPORT_SELECT = {
  */
 export interface AdminOrderExportRow {
   id: string;
+  number: number;
   createdAt: Date;
   status: OrderStatus;
   paymentStatus: PaymentStatus;

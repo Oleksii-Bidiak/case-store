@@ -11,6 +11,7 @@
  */
 
 import type { MailTemplate } from './order-shipped.template';
+import { orderLabel } from '../../common/utils';
 import type { MailRenderOptions } from './mail-render-options';
 import { escapeHtml, renderButton, renderLayout, renderTextLayout } from './mail-layout';
 
@@ -19,6 +20,9 @@ export interface OrderReplacedParams {
   customerName?: string;
   oldOrderId: string;
   newOrderId: string;
+  /** `Order.number` of each (TASK-2051); absent on rows queued before it. */
+  oldOrderNumber?: number;
+  newOrderNumber?: number;
   /** The guest's status link of the NEW order; absent → no button. */
   orderStatusUrl?: string;
 }
@@ -28,15 +32,22 @@ export interface OrderReplacedMailPayload extends OrderReplacedParams {
   to: string;
 }
 
-const ORDER_NUMBER_LENGTH = 8;
-
-function orderNumber(id: string): string {
-  return id.slice(0, ORDER_NUMBER_LENGTH).toUpperCase();
+/** Both orders' names: `#10045`, or the 8-character form for a row queued before TASK-2051. */
+function labels(params: OrderReplacedParams): { old: string; new: string } {
+  return {
+    old: orderLabel(params.oldOrderNumber, params.oldOrderId),
+    new: orderLabel(params.newOrderNumber, params.newOrderId),
+  };
 }
 
-function lead(params: OrderReplacedParams): string {
+/** `mark` wraps each number — the HTML body makes them bold, the text leaves them bare. */
+function lead(
+  params: OrderReplacedParams,
+  mark: (label: string) => string = (label) => label,
+): string {
+  const label = labels(params);
   return (
-    `замовлення #${orderNumber(params.oldOrderId)} замінено на #${orderNumber(params.newOrderId)}. ` +
+    `замовлення ${mark(label.old)} замінено на ${mark(label.new)}. ` +
     'Старе замовлення скасовано — далі стежте за новим.'
   );
 }
@@ -63,7 +74,7 @@ function renderHtml(params: OrderReplacedParams, options: MailRenderOptions): st
   return renderLayout(
     `    <h1 style="margin:0 0 8px;font-size:22px;">${heading}</h1>
     <p style="margin:0 0 16px;color:#475569;">
-      Ваше ${lead(params).replace(/#([0-9A-F]{8})/g, '<strong>#$1</strong>')}
+      Ваше ${lead(params, (label) => `<strong>${escapeHtml(label)}</strong>`)}
     </p>
     <p style="margin:0;color:#475569;">${MONEY_NOTE}</p>
     ${button}${replyNote}`,
@@ -92,7 +103,7 @@ export function buildOrderReplacedEmail(
   options: MailRenderOptions = {},
 ): MailTemplate {
   return {
-    subject: `Замовлення #${orderNumber(params.oldOrderId)} замінено на #${orderNumber(params.newOrderId)}`,
+    subject: `Замовлення ${labels(params).old} замінено на ${labels(params).new}`,
     html: renderHtml(params, options),
     text: renderTextLayout(renderText(params, options), options),
   };

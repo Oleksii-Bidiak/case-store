@@ -221,6 +221,7 @@ describe('NotificationBindingRepository', () => {
         order: {
           findFirst: jest.fn().mockResolvedValue({
             id: 'order-a',
+            number: 10045,
             userId: null,
             total: { toString: () => '499.00' },
             deliveryMethod: 'PICKUP',
@@ -233,6 +234,8 @@ describe('NotificationBindingRepository', () => {
 
       await expect(repository.findOrderSummary('order-a', client as never)).resolves.toEqual({
         id: 'order-a',
+        // TASK-2051: the guest's summary names the order by its human number.
+        number: 10045,
         userId: null,
         total: '499.00',
         itemsCount: 3,
@@ -245,6 +248,7 @@ describe('NotificationBindingRepository', () => {
       expect(client.order.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           select: expect.objectContaining({
+            number: true,
             deliveryMethod: true,
             status: true,
             trackingNumber: true,

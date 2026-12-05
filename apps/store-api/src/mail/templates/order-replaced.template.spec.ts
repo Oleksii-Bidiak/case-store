@@ -4,6 +4,8 @@ const baseParams = (overrides: Partial<OrderReplacedParams> = {}): OrderReplaced
   customerName: 'Олена <script>',
   oldOrderId: '550e8400-e29b-41d4-a716-446655440000',
   newOrderId: '7c1e9a42-0000-4000-8000-000000000001',
+  oldOrderNumber: 10045,
+  newOrderNumber: 10046,
   orderStatusUrl: 'https://shop.test/orders/guest/abc?x=1&y=2',
   ...overrides,
 });
@@ -18,17 +20,34 @@ describe('buildOrderReplacedEmail', () => {
   it('names the old and the new number in the subject', () => {
     const { subject } = buildOrderReplacedEmail(baseParams());
 
-    expect(subject).toBe('Замовлення #550E8400 замінено на #7C1E9A42');
+    expect(subject).toBe('Замовлення #10045 замінено на #10046');
   });
 
   it('says it in both bodies, with the new order as the one to follow', () => {
     const { html, text } = buildOrderReplacedEmail(baseParams());
 
     for (const body of [html, text]) {
-      expect(body).toContain('#550E8400');
-      expect(body).toContain('#7C1E9A42');
+      expect(body).toContain('#10045');
+      expect(body).toContain('#10046');
       expect(body).toContain('замінено');
     }
+  });
+
+  it('keeps both numbers bold in HTML, whatever their shape (TASK-2051)', () => {
+    const { html } = buildOrderReplacedEmail(baseParams());
+
+    expect(html).toContain('<strong>#10045</strong>');
+    expect(html).toContain('<strong>#10046</strong>');
+  });
+
+  it('falls back to the 8-character numbers for a row queued before TASK-2051', () => {
+    const { subject, html, text } = buildOrderReplacedEmail(
+      baseParams({ oldOrderNumber: undefined, newOrderNumber: undefined }),
+    );
+
+    expect(subject).toBe('Замовлення #550E8400 замінено на #7C1E9A42');
+    expect(html).toContain('<strong>#550E8400</strong>');
+    expect(text).toContain('#7C1E9A42');
   });
 
   it('escapes the name and the link in HTML, never in the plain text', () => {

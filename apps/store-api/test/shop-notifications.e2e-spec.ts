@@ -110,6 +110,7 @@ describe('Shop notifications (e2e, TASK-677)', () => {
 
   const deliveredOrder = {
     id: ORDER_ID,
+    number: 10045,
     userId: testCustomer.id,
     status: OrderStatus.DELIVERED,
     restockedAt: null,
@@ -327,6 +328,8 @@ describe('Shop notifications (e2e, TASK-677)', () => {
           payload: {
             returnId: RETURN_ID,
             orderId: ORDER_ID,
+            // TASK-2051: the ping names the order by its human number.
+            orderNumber: '10045',
             itemsCount: 2,
             reason: 'Не підійшов розмір',
           },

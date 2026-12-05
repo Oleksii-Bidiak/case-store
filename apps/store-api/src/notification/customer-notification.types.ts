@@ -11,7 +11,7 @@ import type { RecipientOwnerPayload } from './recipient-scope';
  * module imports this one; `customer-notifier.service.spec.ts` pins the two
  * pairs equal, so they cannot drift apart.
  *
- * The payloads are SMALL and carry nothing secret: ids, the short number, the
+ * The payloads are SMALL and carry nothing secret: ids, the order number, the
  * sum, the parcel. Never the e-mail payload (an address, a name, the guest's
  * status-link token) — a chat is a weaker place to keep things than a mailbox,
  * and the message only needs to say what happened and where to look.
@@ -29,6 +29,8 @@ export type CustomerNotificationType =
 /** What an order event gives the notifier for a confirmation. */
 export interface CustomerOrderConfirmationInput {
   orderId: string;
+  /** `Order.number` — the human number the message names the order by (TASK-2051). */
+  orderNumber: number;
   /** `Order.total` as stored — a 2-dp decimal string, UAH. */
   total: string;
   /** Units across all lines. */
@@ -54,6 +56,8 @@ export interface CustomerOrderConfirmationInput {
 /** What an order event gives the notifier for «відправлено». */
 export interface CustomerOrderShippedInput {
   orderId: string;
+  /** `Order.number` (TASK-2051). */
+  orderNumber: number;
   /** The waybill, when the operator has entered it. */
   trackingNumber?: string | null;
   /** `DeliveryMethod` value — who carries the parcel. */
@@ -68,7 +72,11 @@ export interface CustomerOrderShippedInput {
 /** Payload of a TELEGRAM {@link CUSTOMER_ORDER_CONFIRMATION_TYPE} row. */
 export type CustomerOrderConfirmationPayload = RecipientOwnerPayload & {
   orderId: string;
-  /** What the customer reads in the letter and on the site — first 8 of the id. */
+  /**
+   * What the customer reads in the letter and on the site: the digits of
+   * `Order.number`, without the «#» (TASK-2051). A string because rows queued
+   * before it hold the first 8 characters of the id here — both print as is.
+   */
   orderNumber: string;
   total: string;
   itemsCount: number;

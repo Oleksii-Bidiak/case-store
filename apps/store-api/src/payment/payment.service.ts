@@ -24,6 +24,7 @@ import {
   moneyRefundExceedsPaidError,
   OrderService,
 } from '../order';
+import { formatOrderNumber } from '../common/utils';
 import { PAYMENT_CLOCK, type Clock } from './payment.clock';
 import {
   checkoutBankTransferError,
@@ -155,7 +156,8 @@ export class PaymentService implements ProviderRefundPort {
       paymentId: payment.id,
       amount: payment.amount.toString(),
       currency: payment.currency,
-      description: `Замовлення №${order.id.slice(0, 8)}`,
+      // TASK-2051: the number the buyer knows from the letter, not a third format.
+      description: `Замовлення ${formatOrderNumber(order.number)}`,
       resultUrl: `${this.storefrontOrigin()}${options.resultPath ?? `/orders/${order.id}/confirmation`}`,
       callbackUrl: `${this.apiOrigin()}/api/payments/${this.provider.key}/callback`,
       // TASK-352 (a): the page stops taking money when the reservation lapses,

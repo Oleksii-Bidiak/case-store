@@ -1,5 +1,5 @@
 import type { NotificationOutbox } from '@prisma/client';
-import { formatMoney, orderNumber } from '../../../mail';
+import { formatMoney } from '../../../mail';
 import { escapeHtml } from '../telegram-html';
 import type { TelegramRenderContext } from '../telegram-renderers';
 import {
@@ -8,6 +8,7 @@ import {
   deliveryMethodLabel,
   joinDot,
   lines,
+  orderName,
   paymentMethodLabel,
   payloadOf,
   text,
@@ -16,14 +17,14 @@ import {
 /**
  * `shop-new-order` (TASK-677) — «a customer placed an order».
  *
- *   🛒 <b>Нове замовлення #AB12CD34</b>
+ *   🛒 <b>Нове замовлення #10045</b>
  *   Сума: 1 299 ₴ · 2 шт.
  *   Оплата: післяплата · Доставка: Нова Пошта
  *   Покупець: Іван · Київ
  *   <a href="…/orders/<id>">Відкрити в адмінці</a>
  *
- * The number is the one the customer sees in their letter (the first 8
- * characters of the id), and the sum is formatted exactly as the letter does.
+ * The number is the one the customer sees in their letter (`Order.number`,
+ * TASK-2051), and the sum is formatted exactly as the letter does.
  */
 export function renderShopNewOrder(
   row: NotificationOutbox,
@@ -31,6 +32,7 @@ export function renderShopNewOrder(
 ): string {
   const payload = payloadOf(row);
   const orderId = text(payload, 'orderId');
+  const name = orderName(payload);
   const total = text(payload, 'total');
   const itemsCount = count(payload, 'itemsCount');
   const paymentMethod = text(payload, 'paymentMethod');
@@ -41,9 +43,7 @@ export function renderShopNewOrder(
   const customer = joinDot(customerName && escapeHtml(customerName), city && escapeHtml(city));
 
   return lines(
-    orderId
-      ? `🛒 <b>Нове замовлення #${escapeHtml(orderNumber(orderId))}</b>`
-      : '🛒 <b>Нове замовлення</b>',
+    name ? `🛒 <b>Нове замовлення ${escapeHtml(name)}</b>` : '🛒 <b>Нове замовлення</b>',
     joinDot(
       total && `Сума: ${escapeHtml(formatMoney(total))}`,
       itemsCount !== null && `${itemsCount} шт.`,

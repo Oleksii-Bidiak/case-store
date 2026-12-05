@@ -41,7 +41,7 @@ describe('Telegram customer messages (TASK-680)', () => {
   describe('order-confirmation', () => {
     const payload = {
       orderId: ORDER_ID,
-      orderNumber: 'AB12CD34',
+      orderNumber: '10045',
       total: '1299.00',
       itemsCount: 2,
       ...OWNER,
@@ -52,7 +52,7 @@ describe('Telegram customer messages (TASK-680)', () => {
 
       expect(text).toBe(
         [
-          '✅ <b>Замовлення #AB12CD34 прийнято</b>',
+          '✅ <b>Замовлення #10045 прийнято</b>',
           'Сума: 1 299 ₴ · 2 шт.',
           'Ми повідомимо, коли посилка вирушить.',
           '<a href="https://shop.example.com/orders/status">Статус замовлення</a>',
@@ -73,13 +73,22 @@ describe('Telegram customer messages (TASK-680)', () => {
       expect(text).not.toContain('Статус замовлення');
     });
 
-    it('derives the number from the id when an older row has none', () => {
+    it('derives the 8-character number from the id when an older row has none', () => {
       const text = renderOrderConfirmation(
         row('order-confirmation', { orderId: ORDER_ID, total: '10.00', itemsCount: 1 }),
         withoutStore,
       );
 
       expect(text).toContain('#AB12CD34');
+    });
+
+    it('still prints the 8-character number a row queued before TASK-2051 carries', () => {
+      const text = renderOrderConfirmation(
+        row('order-confirmation', { ...payload, orderNumber: 'AB12CD34' }),
+        withoutStore,
+      );
+
+      expect(text).toContain('Замовлення #AB12CD34 прийнято');
     });
 
     it('escapes a hostile number rather than break the HTML parse', () => {
@@ -154,7 +163,7 @@ describe('Telegram customer messages (TASK-680)', () => {
       );
 
       expect(text.split('\n')).toEqual([
-        '✅ <b>Замовлення #AB12CD34 прийнято</b>',
+        '✅ <b>Замовлення #10045 прийнято</b>',
         expect.stringContaining('Сума:'),
         'Посилка вже вирушила.',
         'ТТН: <code>2045&lt;0001&gt;</code>',
@@ -175,7 +184,7 @@ describe('Telegram customer messages (TASK-680)', () => {
   describe('order-shipped', () => {
     const payload = {
       orderId: ORDER_ID,
-      orderNumber: 'AB12CD34',
+      orderNumber: '10045',
       trackingNumber: '20450000000001',
       deliveryMethod: 'NOVA_POSHTA',
       ...OWNER,
@@ -186,7 +195,7 @@ describe('Telegram customer messages (TASK-680)', () => {
 
       expect(text).toBe(
         [
-          '🚚 <b>Замовлення #AB12CD34 відправлено</b>',
+          '🚚 <b>Замовлення #10045 відправлено</b>',
           'Доставка: Нова Пошта · ТТН: <code>20450000000001</code>',
           '<a href="https://novaposhta.ua/tracking/20450000000001">Відстежити посилку</a>',
           '<a href="https://shop.example.com/orders/status">Статус замовлення</a>',
@@ -201,7 +210,7 @@ describe('Telegram customer messages (TASK-680)', () => {
       );
 
       expect(text).toBe(
-        ['🚚 <b>Замовлення #AB12CD34 відправлено</b>', 'Доставка: Нова Пошта'].join('\n'),
+        ['🚚 <b>Замовлення #10045 відправлено</b>', 'Доставка: Нова Пошта'].join('\n'),
       );
     });
 
@@ -244,7 +253,7 @@ describe('Telegram customer messages (TASK-680)', () => {
 
       expect(text).toBe(
         [
-          '📦 <b>Замовлення #AB12CD34 готове до видачі</b>',
+          '📦 <b>Замовлення #10045 готове до видачі</b>',
           'Візьміть із собою номер замовлення.',
           '<a href="https://shop.example.com/orders/status">Статус замовлення</a>',
         ].join('\n'),

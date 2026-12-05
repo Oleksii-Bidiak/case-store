@@ -334,6 +334,8 @@ export class MailService {
       ...(params.orderLookupUrl !== undefined ? { orderLookupUrl: params.orderLookupUrl } : {}),
       order: {
         id: order.id,
+        // TASK-2051: the letter names the order by its human number.
+        number: order.number,
         createdAt: order.createdAt.toISOString(),
         items: order.items.map((item) => ({
           productName: item.productName,

@@ -285,7 +285,12 @@ describe('CustomerNotifier (integration, TASK-680)', () => {
           failedOrderId = created.id;
           await expect(
             notifier.enqueueOrderConfirmation(
-              { orderId: created.id, total: created.total.toString(), itemsCount: 2 },
+              {
+                orderId: created.id,
+                orderNumber: created.number,
+                total: created.total.toString(),
+                itemsCount: 2,
+              },
               { userId },
               tx,
             ),
@@ -304,7 +309,12 @@ describe('CustomerNotifier (integration, TASK-680)', () => {
 
       const created = await orders.createFromCart(params, async (tx, order) => {
         await notifier.enqueueOrderConfirmation(
-          { orderId: order.id, total: order.total.toString(), itemsCount: 2 },
+          {
+            orderId: order.id,
+            orderNumber: order.number,
+            total: order.total.toString(),
+            itemsCount: 2,
+          },
           { userId },
           tx,
         );
@@ -318,7 +328,8 @@ describe('CustomerNotifier (integration, TASK-680)', () => {
         channel: NotificationChannel.TELEGRAM,
         payload: {
           orderId: created.id,
-          orderNumber: created.id.slice(0, 8).toUpperCase(),
+          // TASK-2051: the digits of the human number.
+          orderNumber: String(created.number),
           // Prisma's Decimal string, as the shop ping carries it.
           total: expect.stringMatching(/^299(\.00?)?$/),
           itemsCount: 2,
@@ -410,6 +421,7 @@ describe('CustomerNotifier (integration, TASK-680)', () => {
 
   describe('the guest summary on connect', () => {
     let guestOrderId = '';
+    let guestOrderNumber = 0;
 
     beforeAll(async () => {
       const order = await prisma.order.create({
@@ -427,6 +439,7 @@ describe('CustomerNotifier (integration, TASK-680)', () => {
         },
       });
       guestOrderId = order.id;
+      guestOrderNumber = order.number;
       createdOrderIds.push(order.id);
     });
 
@@ -445,7 +458,8 @@ describe('CustomerNotifier (integration, TASK-680)', () => {
         type: 'order-confirmation',
         payload: {
           orderId: guestOrderId,
-          orderNumber: guestOrderId.slice(0, 8).toUpperCase(),
+          // TASK-2051: read from the order row by `findOrderSummary`.
+          orderNumber: String(guestOrderNumber),
           total: expect.stringMatching(/^449(\.00?)?$/),
           itemsCount: 3,
           // Read from the order at connect time — the renderer words the next step by them.
@@ -490,6 +504,7 @@ describe('CustomerNotifier (integration, TASK-680)', () => {
         notifier.enqueueOrderShipped(
           {
             orderId: guestOrderId,
+            orderNumber: guestOrderNumber,
             trackingNumber: '20450000000001',
             deliveryMethod: 'NOVA_POSHTA',
           },

@@ -61,6 +61,8 @@ describe('CustomerNotifier (TASK-680)', () => {
   describe('enqueueOrderConfirmation', () => {
     const order = {
       orderId: ORDER_ID,
+      // TASK-2051: the human number travels as digits; the template adds the «#».
+      orderNumber: 10045,
       total: '1299.00',
       itemsCount: 2,
       deliveryMethod: 'PICKUP',
@@ -91,7 +93,7 @@ describe('CustomerNotifier (TASK-680)', () => {
         recipientAddress: '111',
         payload: {
           orderId: ORDER_ID,
-          orderNumber: 'AB12CD34',
+          orderNumber: '10045',
           total: '1299.00',
           itemsCount: 2,
           // A pickup is worded as a pickup, not a parcel.
@@ -155,7 +157,12 @@ describe('CustomerNotifier (TASK-680)', () => {
 
       await expect(
         notifier.enqueueOrderShipped(
-          { orderId: ORDER_ID, trackingNumber: ' 20450000000001 ', deliveryMethod: 'NOVA_POSHTA' },
+          {
+            orderId: ORDER_ID,
+            orderNumber: 10045,
+            trackingNumber: ' 20450000000001 ',
+            deliveryMethod: 'NOVA_POSHTA',
+          },
           { userId: USER_ID, orderId: ORDER_ID },
         ),
       ).resolves.toBe(2);
@@ -170,7 +177,7 @@ describe('CustomerNotifier (TASK-680)', () => {
       expect(params.type).toBe(CUSTOMER_ORDER_SHIPPED_TYPE);
       expect(params.payload).toEqual({
         orderId: ORDER_ID,
-        orderNumber: 'AB12CD34',
+        orderNumber: '10045',
         trackingNumber: '20450000000001',
         deliveryMethod: 'NOVA_POSHTA',
         recipientOwner: { userId: USER_ID, orderId: ORDER_ID },
@@ -181,7 +188,7 @@ describe('CustomerNotifier (TASK-680)', () => {
       bindings.findActiveForCustomer.mockResolvedValue([binding('333', { userId: null })]);
 
       await notifier.enqueueOrderShipped(
-        { orderId: ORDER_ID, trackingNumber: null },
+        { orderId: ORDER_ID, orderNumber: 10045, trackingNumber: null },
         { userId: null, orderId: ORDER_ID },
       );
 
@@ -198,7 +205,10 @@ describe('CustomerNotifier (TASK-680)', () => {
       bindings.findActiveForCustomer.mockResolvedValue([]);
 
       await expect(
-        notifier.enqueueOrderShipped({ orderId: ORDER_ID }, { userId: null, orderId: ORDER_ID }),
+        notifier.enqueueOrderShipped(
+          { orderId: ORDER_ID, orderNumber: 10045 },
+          { userId: null, orderId: ORDER_ID },
+        ),
       ).resolves.toBe(0);
       expect(outbox.enqueue).not.toHaveBeenCalled();
     });
@@ -210,6 +220,7 @@ describe('CustomerNotifier (TASK-680)', () => {
     it('queues ONE confirmation row for exactly the new chat, through the exchange tx', async () => {
       bindings.findOrderSummary.mockResolvedValue({
         id: ORDER_ID,
+        number: 10045,
         userId: null,
         total: '499.00',
         itemsCount: 3,
@@ -230,7 +241,7 @@ describe('CustomerNotifier (TASK-680)', () => {
           recipientAddress: '555',
           payload: {
             orderId: ORDER_ID,
-            orderNumber: 'AB12CD34',
+            orderNumber: '10045',
             total: '499.00',
             itemsCount: 3,
             deliveryMethod: 'NOVA_POSHTA',
@@ -281,6 +292,7 @@ describe('CustomerNotifier (TASK-680)', () => {
       async (status) => {
         bindings.findOrderSummary.mockResolvedValue({
           id: ORDER_ID,
+          number: 10045,
           userId: null,
           total: '499.00',
           itemsCount: 3,
@@ -306,6 +318,7 @@ describe('CustomerNotifier (TASK-680)', () => {
     it('still sends the summary for an order already shipped — worded by its status', async () => {
       bindings.findOrderSummary.mockResolvedValue({
         id: ORDER_ID,
+        number: 10045,
         userId: null,
         total: '499.00',
         itemsCount: 3,
@@ -323,6 +336,7 @@ describe('CustomerNotifier (TASK-680)', () => {
     it('carries the waybill of a SHIPPED order — its «відправлено» went out before the chat', async () => {
       bindings.findOrderSummary.mockResolvedValue({
         id: ORDER_ID,
+        number: 10045,
         userId: null,
         total: '499.00',
         itemsCount: 3,
@@ -343,6 +357,7 @@ describe('CustomerNotifier (TASK-680)', () => {
       async (status) => {
         bindings.findOrderSummary.mockResolvedValue({
           id: ORDER_ID,
+          number: 10045,
           userId: null,
           total: '499.00',
           itemsCount: 3,

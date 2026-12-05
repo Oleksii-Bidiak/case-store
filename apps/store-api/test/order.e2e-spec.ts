@@ -1475,6 +1475,7 @@ describe('OrderController (e2e)', () => {
     /** One row of the slim export read (see ORDER_EXPORT_SELECT). */
     const makeExportRow = (overrides: Record<string, unknown> = {}) => ({
       id: 'abc12345-0000-0000-0000-000000000001',
+      number: 10045,
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       status: OrderStatus.PENDING,
       paymentStatus: PaymentStatus.PENDING,
@@ -1545,9 +1546,9 @@ describe('OrderController (e2e)', () => {
         'total',
         'trackingNumber',
       ]);
-      // The order NUMBER is the uppercased id prefix the customer reads off their
-      // email, and the full uuid is beside it for support.
-      expect(row).toContain('ABC12345,abc12345-0000-0000-0000-000000000001');
+      // The order NUMBER is the human one the customer reads off their email
+      // (TASK-2051), and the full uuid is beside it for support.
+      expect(row.startsWith('10045,abc12345-0000-0000-0000-000000000001,')).toBe(true);
       expect(row).toContain('ON_DELIVERY,Нова Пошта,');
       expect(row).toContain('ACCOUNT');
       expect(row).toContain('buyer@example.com');
@@ -3668,7 +3669,7 @@ describe('OrderController (e2e)', () => {
         recipientAddress: BUYER_CHAT,
         payload: {
           orderId: 'order-e2e-1',
-          orderNumber: 'ORDER-E2',
+          orderNumber: '10045',
           total: '59.98',
           itemsCount: 2,
           // Worded as a parcel; a PICKUP order would get the pickup line.
@@ -3772,7 +3773,7 @@ describe('OrderController (e2e)', () => {
             channel: 'TELEGRAM',
             payload: {
               orderId: 'order-e2e-1',
-              orderNumber: 'ORDER-E2',
+              orderNumber: '10045',
               trackingNumber: '20450000000001',
               deliveryMethod: 'NOVA_POSHTA',
               recipientOwner: { userId: userA.id, orderId: 'order-e2e-1' },

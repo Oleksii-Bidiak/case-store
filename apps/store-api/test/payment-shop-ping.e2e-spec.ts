@@ -144,6 +144,7 @@ describe('Shop ping on a confirmed online payment (e2e, TASK-678)', () => {
   /** The full order the repository re-reads inside the transaction. */
   const fullOrder = () => ({
     id: ORDER_ID,
+    number: 10045,
     userId: USER_ID,
     guestName: null,
     restockedAt: null,
@@ -359,6 +360,8 @@ describe('Shop ping on a confirmed online payment (e2e, TASK-678)', () => {
         recipientAddress: SHOP_CHAT_ID,
         payload: {
           orderId: ORDER_ID,
+          // TASK-2051: the digits of the human number.
+          orderNumber: '10045',
           // Prisma.Decimal's own toString — the template formats it.
           total: new Prisma.Decimal(CHARGED).toString(),
           paymentMethod: PaymentMethod.ONLINE,

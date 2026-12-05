@@ -166,7 +166,7 @@ export const ORDER_EXPORT_MAX_ROWS = 5000;
  * Machine-readable keys and RAW enum values, matching the newsletter export: the
  * file is as often re-imported or pivoted as it is read, and a column translated
  * to «Очікує підтвердження» cannot be filtered back to PENDING. `orderNumber` is
- * the 8-character number printed on the customer's email; `orderId` is the full
+ * the human number printed on the customer's email (`10045`); `orderId` is the full
  * uuid support needs. `notes` is deliberately absent — free text with newlines
  * in it is what turns a CSV into an unopenable file.
  */
@@ -668,6 +668,7 @@ export class OrderService {
           await this.customerNotifier.enqueueOrderConfirmation(
             {
               orderId: created.id,
+              orderNumber: created.number,
               total: created.total.toString(),
               itemsCount: countUnits(created),
               deliveryMethod: created.deliveryMethod,
@@ -1021,6 +1022,7 @@ export class OrderService {
     return this.shopNotifier.enqueueNewOrder(
       {
         orderId: order.id,
+        orderNumber: String(order.number),
         total: order.total.toString(),
         paymentMethod: order.paymentMethod ?? null,
         deliveryMethod: order.deliveryMethod ?? null,
@@ -1350,9 +1352,9 @@ export class OrderService {
 
     return (
       [
-        // The number the customer reads off their email — uppercased id prefix,
-        // exactly what the storefront and the admin search show.
-        row.id.slice(0, 8).toUpperCase(),
+        // The number the customer reads off their email (TASK-2051) — the digits
+        // alone: a «#» would turn the column into text in a spreadsheet.
+        String(row.number),
         row.id,
         row.createdAt.toISOString(),
         row.status,
@@ -2242,6 +2244,8 @@ export class OrderService {
                 ...(replacedTo.name ? { customerName: replacedTo.name } : {}),
                 oldOrderId: copySource.id,
                 newOrderId: created.id,
+                oldOrderNumber: copySource.number,
+                newOrderNumber: created.number,
                 // A guest's only way to the new order; an account has its cabinet.
                 ...(!dto.userId && accessUrl ? { orderStatusUrl: accessUrl } : {}),
               },
@@ -2580,6 +2584,7 @@ export class OrderService {
       await this.customerNotifier.enqueueOrderConfirmation(
         {
           orderId: order.id,
+          orderNumber: order.number,
           total: order.total.toString(),
           itemsCount: countUnits(order),
           deliveryMethod: order.deliveryMethod,
@@ -2712,6 +2717,7 @@ export class OrderService {
         ...(recipient.name ? { customerName: recipient.name } : {}),
         order: {
           id: order.id,
+          number: order.number,
           trackingNumber: order.trackingNumber ?? null,
           // TASK-1883: a pickup order gets «готове до видачі», not a parcel letter.
           deliveryMethod: order.deliveryMethod ?? null,
@@ -2740,6 +2746,7 @@ export class OrderService {
       await this.customerNotifier.enqueueOrderShipped(
         {
           orderId: order.id,
+          orderNumber: order.number,
           trackingNumber: order.trackingNumber ?? null,
           deliveryMethod: order.deliveryMethod ?? null,
         },
@@ -2784,6 +2791,7 @@ export class OrderService {
         ...(recipient.name ? { customerName: recipient.name } : {}),
         order: {
           id: order.id,
+          number: order.number,
           items: order.items.map((item) => ({
             name: item.productName,
             quantity: item.quantity,

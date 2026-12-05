@@ -1,15 +1,22 @@
 import type { NotificationOutbox } from '@prisma/client';
-import { novaPoshtaTrackingUrl, orderNumber } from '../../../mail';
+import { novaPoshtaTrackingUrl } from '../../../mail';
 import { escapeHtml } from '../telegram-html';
 import type { TelegramRenderContext } from '../telegram-renderers';
-import { deliveryMethodLabel, joinDot, lines, payloadOf, text } from './shop-template.helpers';
+import {
+  deliveryMethodLabel,
+  joinDot,
+  lines,
+  orderName,
+  payloadOf,
+  text,
+} from './shop-template.helpers';
 import { orderStatusLinkLine } from './customer-template.helpers';
 
 /**
  * `order-shipped` on TELEGRAM (TASK-680) — «замовлення відправлено», next to
  * the letter of TASK-335.
  *
- *   🚚 <b>Замовлення #AB12CD34 відправлено</b>
+ *   🚚 <b>Замовлення #10045 відправлено</b>
  *   Доставка: Нова Пошта · ТТН: <code>20450000000000</code>
  *   <a href="https://novaposhta.ua/tracking/20450000000000">Відстежити посилку</a>
  *   <a href="…/orders/status">Статус замовлення</a>
@@ -28,8 +35,7 @@ export function renderOrderShipped(
   context: TelegramRenderContext,
 ): string {
   const payload = payloadOf(row);
-  const orderId = text(payload, 'orderId');
-  const number = text(payload, 'orderNumber') ?? (orderId ? orderNumber(orderId) : null);
+  const name = orderName(payload);
   const trackingNumber = text(payload, 'trackingNumber');
   const deliveryMethod = text(payload, 'deliveryMethod');
 
@@ -37,8 +43,8 @@ export function renderOrderShipped(
   // send the buyer looking for a parcel. It is ready at the point instead.
   if (deliveryMethod === 'PICKUP') {
     return lines(
-      number
-        ? `📦 <b>Замовлення #${escapeHtml(number)} готове до видачі</b>`
+      name
+        ? `📦 <b>Замовлення ${escapeHtml(name)} готове до видачі</b>`
         : '📦 <b>Замовлення готове до видачі</b>',
       'Візьміть із собою номер замовлення.',
       orderStatusLinkLine(context),
@@ -54,8 +60,8 @@ export function renderOrderShipped(
     : null;
 
   return lines(
-    number
-      ? `🚚 <b>Замовлення #${escapeHtml(number)} відправлено</b>`
+    name
+      ? `🚚 <b>Замовлення ${escapeHtml(name)} відправлено</b>`
       : '🚚 <b>Замовлення відправлено</b>',
     joinDot(
       deliveryMethod && `Доставка: ${deliveryMethodLabel(deliveryMethod)}`,
