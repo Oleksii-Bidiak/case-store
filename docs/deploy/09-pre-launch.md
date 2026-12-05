@@ -25,6 +25,8 @@
 - [ ] **Приватний `age`-ключ у ДВОХ тримачів** — у вас і в замовника. Не дві копії в одного
 - [ ] **Резервний SSH-ключ** покладено на обидва сервери, приватна частина — в менеджері
       паролів ([03-server.md](03-server.md) §3)
+- [ ] **Панель Hetzner** ([03-server.md](03-server.md) §4а): Cloud Firewall застосовано до
+      обох серверів, Backups увімкнено на проді, Auto delete у Primary IP вимкнено на обох
 - [ ] **Branch protection на `main`** ([04-secrets-ci.md](04-secrets-ci.md) §5) — зараз
       захищає лише локальний хук на вашій машині
 - [ ] **Required reviewers на `production`** ([04-secrets-ci.md](04-secrets-ci.md) §4) — це
